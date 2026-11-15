@@ -1,0 +1,5 @@
+/*
+ * 面板完全复用宿主的 Setting.addItem 结构：行是 config-item，分组标题是 config-title，
+ * 控件是 b3-switch / b3-select，样式全部来自宿主与主题。
+ * 这个文件只为满足插件产物的 index.css 契约。
+ */

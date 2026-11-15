@@ -1,0 +1,9 @@
+# 逐条检查本次 push 覆盖的提交；远端已有该 ref 时只查新增部分，新分支直接放行。
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_sha" = "0000000000000000000000000000000000000000" ] && continue
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "commitlint: $remote_ref 是非快进更新，跳过提交信息检查"
+    continue
+  fi
+  pnpm exec commitlint --from "$remote_sha" --to "$local_sha" --verbose || exit 1
+done

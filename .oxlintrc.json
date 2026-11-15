@@ -1,0 +1,12 @@
+{
+  "plugins": ["typescript", "import"],
+  "env": {
+    "browser": true,
+    "es2023": true,
+    "node": true
+  },
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**"],
+  "rules": {
+    "no-debugger": "error"
+  }
+}

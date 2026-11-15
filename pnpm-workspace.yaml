@@ -1,0 +1,9 @@
+# 本仓库不是 pnpm workspace（只有一个包）。这里只放 pnpm 11 的安装选项。
+allowBuilds:
+  '@parcel/watcher': false
+minimumReleaseAgeExclude:
+  - vite-plugin-siyuan@0.1.0
+  - siyuan-devtools@0.1.0
+overrides:
+  siyuan-devtools: link:../siyuan-devtools
+  vite-plugin-siyuan: link:../vite-plugin-siyuan

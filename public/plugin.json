@@ -1,0 +1,24 @@
+{
+  "name": "theme-settings",
+  "author": "Seven Chor",
+  "url": "https://github.com/svchord/theme-settings",
+  "version": "0.1.0",
+  "minAppVersion": "3.8.0",
+  "backends": [
+    "all"
+  ],
+  "frontends": [
+    "all"
+  ],
+  "disabledInPublish": true,
+  "displayName": {
+    "default": "Theme Settings",
+    "zh-CN": "主题设置",
+    "zh-TW": "主題設定"
+  },
+  "description": {
+    "default": "Theme settings driven by theme-setting.json, rendered in the plugin settings panel",
+    "zh-CN": "读取主题目录下的 theme-setting.json，在插件设置面板中渲染主题开关",
+    "zh-TW": "讀取主題目錄下的 theme-setting.json，在插件設定面板中渲染主題開關"
+  }
+}

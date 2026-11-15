@@ -1,0 +1,11 @@
+{
+  "noConfig": {
+    "title": "This theme ships no settings",
+    "description": "Add a theme-setting.json next to theme.json in the theme folder, then reopen this panel. Current theme: {theme}"
+  },
+  "warnings": "{count} setting(s) were skipped; check theme-setting.json in the theme folder.",
+  "settings": {
+    "title": "Theme settings"
+  },
+  "commandOpen": "Open theme settings"
+}

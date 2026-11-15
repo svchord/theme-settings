@@ -1,0 +1,39 @@
+{
+  "name": "theme-settings",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Theme settings driven by theme-setting.json, rendered in the plugin settings panel",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "pnpm run type-check && vite build",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run type-check && pnpm run test",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint --deny-warnings src tests vite.config.ts vitest.config.ts",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "open": "siyuan-devtools open --frontend desktop",
+    "shot": "siyuan-devtools shot",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
+    "@types/node": "^26.6.6",
+    "husky": "^9.1.7",
+    "jsdom": "^30.1.3",
+    "oxfmt": "^0.75.0",
+    "oxlint": "^1.90.0",
+    "siyuan": "^1.3.0",
+    "siyuan-devtools": "^0.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5",
+    "vite-plugin-siyuan": "^0.4.1",
+    "vitest": "^5.0.5"
+  }
+}

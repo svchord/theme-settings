@@ -1,0 +1,11 @@
+{
+  "noConfig": {
+    "title": "当前主题没有提供配置",
+    "description": "在主题目录下放置 theme-setting.json 后重新打开这个面板。当前主题：{theme}"
+  },
+  "warnings": "有 {count} 项配置被跳过，请检查主题目录下的 theme-setting.json。",
+  "settings": {
+    "title": "主题设置"
+  },
+  "commandOpen": "打开主题设置"
+}
