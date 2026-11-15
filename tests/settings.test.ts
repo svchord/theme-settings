@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isVisible, resolveValue, ThemeApplier } from '@/apply';
+import { m3PaletteCss } from '@/palette';
 import { createSettingItems } from '@/setting-items';
 import { defaultValues, normalizeValues, normalizeStore, themeValues } from '@/settings';
 import { parseThemeConfig, resolveText, themeNameFromHref } from '@/theme-config';
@@ -278,5 +279,33 @@ describe('normalizeStore', () => {
   it('themeValues 无该主题记录时回退默认', () => {
     const config = loadConfig();
     expect(themeValues({ version: 1, themes: {} }, 'X', config)).toEqual(defaultValues(config));
+  });
+});
+describe('m3PaletteCss', () => {
+  it('默认种子与主题内置色板一致', () => {
+    const css = m3PaletteCss('#1a73e8');
+    // 主题 src/tokens/material/_palette.scss 由同一颗种子生成，这几档必须逐字相同。
+    expect(css).toContain('--md-ref-palette-primary40: #005bc0;');
+    expect(css).toContain('--md-ref-palette-primary50: #1b73e8;');
+    expect(css).toContain('--md-ref-palette-neutral98: #f9f9ff;');
+  });
+
+  it('换种子会改变主色，且 error 色族不随种子变化', () => {
+    const a = m3PaletteCss('#1a73e8');
+    const b = m3PaletteCss('#6750a4');
+    expect(a).not.toBe(b);
+    // SchemeContent 保留种子色自身 chroma，tone40 恰好等于种子本身。
+    expect(b).toContain('--md-ref-palette-primary40: #6750a4;');
+    expect(a).toContain('--md-ref-palette-error40: #ba1a1a;');
+    expect(b).toContain('--md-ref-palette-error40: #ba1a1a;');
+  });
+
+  it('6 个色族 × 24 档 = 144 条声明', () => {
+    expect((m3PaletteCss('#6750a4').match(/--md-ref-palette-/g) || []).length).toBe(144);
+  });
+
+  it('相同种子命中缓存，输出字符串相同', () => {
+    expect(m3PaletteCss('#6750a4')).toBe(m3PaletteCss('#6750a4'));
+    expect(m3PaletteCss('#6750A4')).toBe(m3PaletteCss('#6750a4'));
   });
 });

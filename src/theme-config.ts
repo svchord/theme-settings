@@ -50,17 +50,25 @@ export function resolveText(value: I18nText | undefined, lang: string, table?: T
 }
 
 export interface ApplyRule {
-  /** attribute: 写 <html> 属性；class: 切 <html> 的类名；variable: 注入 CSS 自定义属性。 */
-  kind: 'attribute' | 'class' | 'variable';
+  /**
+   * attribute: 写 <html> 属性；class: 切 <html> 的类名；variable: 注入 CSS 自定义属性；
+   * palette: 用种子色生成整套 M3 调色板，覆盖 --md-ref-palette-*（主题的 --rc-color-* 通过 var() 自动跟随）。
+   */
+  kind: 'attribute' | 'class' | 'variable' | 'palette';
+  /** palette 目标不需要 name。 */
   name: string;
   /** switch 打开/关闭时写入的值；select 只用 name + 选中值。 */
   on?: string;
   off?: string;
+  /** palette 的生成器；目前只有 m3。 */
+  generator?: 'm3';
+  /** palette 要输出的 tone 档位；缺省用插件内置的 M3 标准集合。 */
+  tones?: number[];
 }
 
 export interface ConfigItem {
   id: string;
-  type: 'switch' | 'select';
+  type: 'switch' | 'select' | 'color';
   title: I18nText;
   description?: I18nText;
   default: SettingValue;
@@ -84,6 +92,11 @@ export interface LoadResult {
 }
 
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+/** color 类型的取值必须是 #rrggbb；不接受简写与命名色，避免下游解析分叉。 */
+export const isHexColor = (value: string): boolean => HEX_PATTERN.test(value);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -125,6 +138,16 @@ function parseText(raw: unknown): I18nText | null {
 function parseApply(raw: unknown): ApplyRule | null {
   if (!isRecord(raw)) return null;
   const kind = raw['kind'];
+  if (kind === 'palette') {
+    // 生成器名必须显式写：以后要加别的色板体系时，不写就等于选错实现。
+    const generator = raw['generator'];
+    if (generator !== 'm3') return null;
+    const tonesRaw = raw['tones'];
+    const tones = Array.isArray(tonesRaw)
+      ? tonesRaw.filter((tone): tone is number => typeof tone === 'number' && tone >= 0 && tone <= 100)
+      : undefined;
+    return { kind, name: '', generator, ...(tones?.length ? { tones } : {}) };
+  }
   const name = raw['name'];
   if (kind !== 'attribute' && kind !== 'class' && kind !== 'variable') return null;
   if (typeof name !== 'string' || !name.trim()) return null;
@@ -167,8 +190,8 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   }
   const label = `"${id}"`;
   const type = raw['type'];
-  if (type !== 'switch' && type !== 'select') {
-    warnings.push(`${label} 的 type 必须是 switch 或 select，已跳过`);
+  if (type !== 'switch' && type !== 'select' && type !== 'color') {
+    warnings.push(`${label} 的 type 必须是 switch、select 或 color，已跳过`);
     return null;
   }
   const title = parseText(raw['title']);
@@ -185,9 +208,34 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     warnings.push(`${label} 的 class 目标只支持 switch，已跳过`);
     return null;
   }
+  if (apply.kind === 'palette' && type !== 'color') {
+    warnings.push(`${label} 的 palette 目标只支持 color，已跳过`);
+    return null;
+  }
+  if (type === 'color' && apply.kind !== 'palette') {
+    warnings.push(`${label} 的 color 类型只支持 palette 目标，已跳过`);
+    return null;
+  }
 
   const description = parseText(raw['description']) ?? undefined;
   const showWhen = parseShowWhen(raw['showWhen']);
+
+  if (type === 'color') {
+    const fallback = raw['default'];
+    if (typeof fallback !== 'string' || !isHexColor(fallback)) {
+      warnings.push(`${label} 的 default 必须是 #rrggbb 形式，已跳过`);
+      return null;
+    }
+    return {
+      id,
+      type,
+      title,
+      ...(description ? { description } : {}),
+      default: fallback,
+      apply,
+      ...(showWhen ? { showWhen } : {}),
+    };
+  }
 
   if (type === 'switch') {
     // class 目标靠「加了类才有样式」表达开关，默认开会让首次加载没有可移除的状态。

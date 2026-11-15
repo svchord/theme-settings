@@ -1,4 +1,5 @@
 import type { Plugin } from 'siyuan';
+import { isHexColor } from './theme-config';
 import type { SettingValues, ThemeConfig } from './theme-config';
 
 export const STORAGE_NAME = 'theme-settings';
@@ -34,6 +35,8 @@ export function normalizeValues(config: ThemeConfig | null, raw: unknown): Setti
       typeof value === 'string' &&
       item.options?.some((option) => option.value === value)
     ) {
+      values[item.id] = value;
+    } else if (item.type === 'color' && typeof value === 'string' && isHexColor(value)) {
       values[item.id] = value;
     }
   }

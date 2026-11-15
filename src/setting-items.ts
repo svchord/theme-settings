@@ -1,7 +1,7 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from './theme-config';
 import { isVisible } from './apply';
 import { escapeHtml } from './html';
-import { resolveText } from './theme-config';
+import { isHexColor, resolveText } from './theme-config';
 
 export interface SettingItem {
   title: string;
@@ -42,7 +42,11 @@ export function createSettingItems(options: SettingItemsOptions): SettingItemsHa
     description: escapeHtml(item.description ? resolveText(item.description, options.lang, options.config.texts) : ''),
     createActionElement: () => {
       const control =
-        item.type === 'switch' ? createSwitch(item, current, options) : createSelect(item, current, options);
+        item.type === 'switch'
+          ? createSwitch(item, current, options)
+          : item.type === 'color'
+            ? createColor(item, current, options)
+            : createSelect(item, current, options);
       live.push({ config: item, control });
       // 依赖显隐要拿到宿主生成的行，只能等控件入 DOM 后反查。
       queueMicrotask(() => {
@@ -94,4 +98,22 @@ function createSelect(item: ConfigItem, values: SettingValues, options: SettingI
   select.value = String(values[item.id] ?? item.default);
   select.addEventListener('change', () => options.onChange(item.id, select.value));
   return select;
+}
+/** 颜色用宿主文本输入框承载：设置页没有原生取色器，type=color 在各端的控件外观不一致。 */
+function createColor(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): HTMLInputElement {
+  const input = document.createElement('input');
+  input.className = 'b3-text-field fn__size200';
+  input.type = 'text';
+  input.placeholder = '#rrggbb';
+  input.spellcheck = false;
+  input.value = String(values[item.id] ?? item.default);
+  input.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
+  input.addEventListener('change', () => {
+    if (!isHexColor(input.value)) {
+      input.value = String(values[item.id] ?? item.default);
+      return;
+    }
+    options.onChange(item.id, input.value.toLowerCase());
+  });
+  return input;
 }

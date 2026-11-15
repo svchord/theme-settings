@@ -49,13 +49,37 @@
 | 字段                  | 必填        | 说明                                                                |
 | --------------------- | ----------- | ------------------------------------------------------------------- |
 | `items[].id`          | 是          | 存储键，只允许字母、数字、`-`、`_`；同一文件内唯一                  |
-| `items[].type`        | 是          | `switch`（开关）或 `select`（下拉）                                 |
+| `items[].type`        | 是          | `switch`（开关）、`select`（下拉）或 `color`（颜色）                |
 | `items[].title`       | 是          | 显示名                                                              |
 | `items[].description` | 否          | 说明文字                                                            |
 | `items[].default`     | 是          | switch 为布尔；select 为选项值（不在 options 里会回退第一个并告警） |
 | `items[].options`     | select 必填 | `[{ "value": "...", "label": "..." }]`                              |
 | `items[].apply`       | 是          | 见下                                                                |
 | `items[].showWhen`    | 否          | 依赖，见下                                                          |
+
+## 种子色生成调色板
+
+`type: "color"` 配 `apply.kind: "palette"`，用一颗种子色生成整套 M3 调色板：
+
+```json
+{
+  "id": "seed",
+  "type": "color",
+  "title": "种子色",
+  "default": "#1a73e8",
+  "apply": { "kind": "palette", "generator": "m3" }
+}
+```
+
+插件只覆盖 `--md-ref-palette-<family><tone>`（6 个动态色族 × 24 档），主题的
+`--rc-color-*` 通过 `var()` 自动跟随，因此不需要重算 48 个颜色角色，也不必分别写亮暗两份——
+调色板与明暗无关（见主题侧 `docs/architecture.md` §6.3）。
+
+`tones` 可选，缺省用插件内置的 M3 标准档位集合（0–100 的并集，含 neutral 用到的
+4/6/12/17/22/24/87/92/94/96）。
+
+约定同其它类型：**取值等于 `default` 时什么都不注入**，主题自身的内置调色板生效。
+所以 `default` 应当填与主题内置色板相同的种子色，改回默认等于零成本。
 
 ## 文案国际化
 

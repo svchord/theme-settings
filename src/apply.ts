@@ -1,3 +1,5 @@
+import { m3PaletteCss } from './palette';
+import { isHexColor } from './theme-config';
 import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from './theme-config';
 
 const STYLE_ID = 'theme-settings-vars';
@@ -10,6 +12,8 @@ export class ThemeApplier {
   private attributes = new Set<string>();
   private classes = new Set<string>();
   private variables = new Map<string, string>();
+  /** palette 目标的声明串；与 variables 一起写进同一个 <style>。 */
+  private palettes: string[] = [];
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -31,6 +35,7 @@ export class ThemeApplier {
     for (const name of this.classes) this.root.classList.remove(name);
     this.classes.clear();
     this.variables.clear();
+    this.palettes = [];
     this.flushVariables();
   }
 
@@ -54,6 +59,11 @@ export class ThemeApplier {
       return;
     }
 
+    if (rule.kind === 'palette') {
+      if (typeof value === 'string') this.palettes.push(m3PaletteCss(value, rule.tones));
+      return;
+    }
+
     const written = item.type === 'switch' ? (value === true ? rule.on : rule.off) : String(value);
     // switch 用 variable 目标时，parse 阶段已强制要求 on/off 都存在；这里只兜类型。
     if (typeof written !== 'string') return;
@@ -61,7 +71,10 @@ export class ThemeApplier {
   }
 
   private flushVariables(): void {
-    const css = [...this.variables].map(([name, value]) => `${name}: ${value};`).join(' ');
+    const css = [...this.variables]
+      .map(([name, value]) => `${name}: ${value};`)
+      .concat(this.palettes)
+      .join(' ');
     let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
     if (!css) {
       style?.remove();
@@ -80,6 +93,8 @@ export function resolveValue(item: ConfigItem, values: SettingValues): SettingVa
   const value = values[item.id];
   if (item.type === 'switch') return typeof value === 'boolean' ? value : item.default;
   if (typeof value !== 'string') return item.default;
+  // color 没有 options，取值合法性用同一套 hex 规则；否则会一路落到下面的兜底。
+  if (item.type === 'color') return isHexColor(value) ? value : item.default;
   return item.options?.some((option) => option.value === value) ? value : item.default;
 }
 
