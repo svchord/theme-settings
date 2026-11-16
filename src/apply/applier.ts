@@ -1,6 +1,7 @@
+import { allItems } from '../config/parse';
+import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { m3PaletteCss } from './palette';
-import { allItems, isHexColor } from './theme-config';
-import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from './theme-config';
+import { isVisible, resolveValue } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
 
@@ -12,7 +13,6 @@ export class ThemeApplier {
   private attributes = new Set<string>();
   private classes = new Set<string>();
   private variables = new Map<string, string>();
-  /** palette 目标的声明串；与 variables 一起写进同一个 <style>。 */
   private palettes: string[] = [];
 
   constructor(private readonly root: HTMLElement) {}
@@ -28,7 +28,6 @@ export class ThemeApplier {
     this.flushVariables();
   }
 
-  /** 卸载或切换主题时清干净，避免上一套主题的属性残留。 */
   reset(): void {
     for (const name of this.attributes) this.root.removeAttribute(name);
     this.attributes.clear();
@@ -39,8 +38,7 @@ export class ThemeApplier {
     this.flushVariables();
   }
 
-  private applyRule(item: ConfigItem, rule: ApplyRule, value: SettingValue): void {
-    // 统一约定：默认值 = 不写属性，主题侧用 :root:not([data-rc-x]) 表达默认分支。
+  private applyRule(item: ConfigItem, rule: ConfigItem['apply'], value: SettingValue): void {
     if (value === item.default) return;
 
     if (rule.kind === 'attribute') {
@@ -65,7 +63,6 @@ export class ThemeApplier {
     }
 
     const written = item.type === 'switch' ? (value === true ? rule.on : rule.off) : String(value);
-    // switch 用 variable 目标时，parse 阶段已强制要求 on/off 都存在；这里只兜类型。
     if (typeof written !== 'string') return;
     this.variables.set(rule.name, written);
   }
@@ -87,30 +84,4 @@ export class ThemeApplier {
     }
     style.textContent = `:root:root { ${css} }`;
   }
-}
-
-export function resolveValue(item: ConfigItem, values: SettingValues): SettingValue {
-  const value = values[item.id];
-  if (item.type === 'switch') return typeof value === 'boolean' ? value : item.default;
-  if (typeof value !== 'string') return item.default;
-  // color 没有 options，取值合法性用同一套 hex 规则；否则会一路落到下面的兜底。
-  if (item.type === 'color') return isHexColor(value) ? value : item.default;
-  return item.options?.some((option) => option.value === value) ? value : item.default;
-}
-
-/** 依赖判定：所有 showWhen 键都命中才算可见；数组表示「命中其一」。 */
-export function isVisible(item: ConfigItem, config: ThemeConfig, values: SettingValues): boolean {
-  if (!item.showWhen) return true;
-  for (const [depId, expected] of Object.entries(item.showWhen)) {
-    const dependency = findItem(config, depId);
-    if (!dependency) return false;
-    const actual = resolveValue(dependency, values);
-    const allowed = Array.isArray(expected) ? expected : [expected];
-    if (!allowed.includes(actual)) return false;
-  }
-  return true;
-}
-
-export function findItem(config: ThemeConfig, id: string): ConfigItem | undefined {
-  return allItems(config).find((item) => item.id === id);
 }

@@ -1,0 +1,117 @@
+import type { LoadResult, SettingValue, SettingValues, ThemeConfig } from '../config/types';
+import { normalizeValues, pruneTheme, themeValues, type Store } from '../store';
+
+const SAVE_DELAY_MS = 200;
+
+export interface ThemeSessionHost {
+  getThemeName(): string | null;
+  loadStore(): Promise<Store>;
+  saveStore(store: Store): Promise<void>;
+  loadConfig(themeName: string): Promise<LoadResult>;
+  apply(config: ThemeConfig | null, values: SettingValues): void;
+}
+
+/**
+ * 主题状态机：持有「当前主题 + 配置 + 值 + 待保存值」，插件类只负责装配和面板。
+ * pending 按主题名分桶，避免切主题时把上一套主题的改动写进新主题。
+ */
+export class ThemeSession {
+  private store: Store = {};
+  private config: ThemeConfig | null = null;
+  private warnings: string[] = [];
+  private values: SettingValues = {};
+  private themeName: string | null = null;
+  private pending = new Map<string, SettingValues>();
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private generation = 0;
+
+  constructor(private readonly host: ThemeSessionHost) {}
+
+  get currentConfig(): ThemeConfig | null {
+    return this.config;
+  }
+
+  get currentValues(): SettingValues {
+    return this.values;
+  }
+
+  get currentWarnings(): readonly string[] {
+    return this.warnings;
+  }
+
+  async init(): Promise<void> {
+    this.store = await this.host.loadStore();
+    await this.refresh(true);
+  }
+
+  async reload(): Promise<void> {
+    await this.flush();
+    this.store = await this.host.loadStore();
+    await this.refresh(false);
+  }
+
+  async refresh(force = false): Promise<void> {
+    const generation = ++this.generation;
+    await this.flush();
+    if (generation !== this.generation) return;
+
+    const themeName = this.host.getThemeName();
+    const previous = this.themeName;
+    this.themeName = themeName;
+
+    if (force || themeName !== previous || !this.config) {
+      if (!themeName) {
+        this.config = null;
+        this.warnings = [];
+      } else {
+        const result = await this.host.loadConfig(themeName);
+        if (generation !== this.generation) return;
+        this.config = result.config;
+        this.warnings = result.warnings;
+      }
+    }
+
+    if (generation !== this.generation) return;
+    this.values = themeValues(this.store, this.themeName, this.config);
+    this.host.apply(this.config, this.values);
+
+    if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) {
+      await this.host.saveStore(this.store);
+    }
+  }
+
+  setValue(id: string, value: SettingValue): boolean {
+    if (!this.config) return false;
+    const next = normalizeValues(this.config, { ...this.values, [id]: value });
+    if (next[id] === this.values[id]) return false;
+
+    this.values = next;
+    this.host.apply(this.config, this.values);
+    if (this.themeName) this.pending.set(this.themeName, next);
+    this.scheduleSave();
+    return true;
+  }
+
+  async flush(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
+    if (!this.pending.size) return;
+    for (const [theme, values] of this.pending) this.store[theme] = values;
+    this.pending.clear();
+    await this.host.saveStore(this.store);
+  }
+
+  async dispose(): Promise<void> {
+    await this.flush();
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      void this.flush();
+    }, SAVE_DELAY_MS);
+  }
+}

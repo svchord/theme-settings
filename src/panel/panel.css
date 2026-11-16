@@ -2,6 +2,11 @@
  * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button），只有颜色块需要自定义外观：
  * 宿主没有颜色控件，且原生 input[type=color] 默认会在色块周围画一圈内边距和描边。
  */
+.theme-settings-color-row {
+  align-items: center;
+  gap: 8px;
+}
+
 .theme-settings-color {
   width: 36px;
   height: 36px;
@@ -32,4 +37,8 @@
 .theme-settings-color:focus-visible {
   outline: 2px solid var(--b3-theme-primary);
   outline-offset: 2px;
+}
+
+.theme-settings-filtered {
+  display: none !important;
 }

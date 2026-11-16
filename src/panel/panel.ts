@@ -1,19 +1,15 @@
 import { Dialog } from 'siyuan';
-import type { SettingItem } from './setting-items';
 
 /**
  * 面板外壳。
  *
- * 桌面：复刻思源设置弹窗——.config__panel 里左侧 228px 页签栏 + 右侧内容区。
+ * 桌面：复刻思源设置弹窗——.config__panel 里左侧页签栏 + 右侧内容区。
  * 移动：复刻移动端的全屏抽屉（.side-panel--all），从右滑入，顶部工具栏带返回箭头。
- *
- * 页签由主题配置决定（theme-setting.json 的 tabs），面板只负责渲染。
  */
-/** 一个分组：对应原生的 .config-group（标题 + 一组行）。 */
 export interface PanelGroup {
   id?: string;
   title?: string;
-  items: SettingItem[];
+  items: HTMLElement[];
 }
 
 export interface PanelTab {
@@ -24,7 +20,6 @@ export interface PanelTab {
 }
 
 export interface SettingPanelOptions {
-  /** 侧栏顶部标题。 */
   title: string;
   searchPlaceholder?: string;
 }
@@ -45,11 +40,21 @@ export class SettingPanel {
   private sideList: HTMLElement | null = null;
   private panes = new Map<string, HTMLElement>();
   private active: string | null = null;
+  private searchTerm = '';
 
   constructor(private readonly options: SettingPanelOptions) {}
 
   setTabs(tabs: PanelTab[]): void {
     this.tabs = tabs;
+  }
+
+  isOpen(): boolean {
+    return Boolean(this.dialog || this.drawer);
+  }
+
+  /** 面板已打开时按新的 tabs 重建内容。 */
+  refresh(): void {
+    if (this.isOpen()) this.open();
   }
 
   /** 每次打开重建 DOM：配置可能已经变了，旧节点不能复用。 */
@@ -67,6 +72,7 @@ export class SettingPanel {
     this.sideList = null;
     this.panes.clear();
     this.active = null;
+    this.searchTerm = '';
   }
 
   private openDesktop(): void {
@@ -76,7 +82,6 @@ export class SettingPanel {
     panel.append(this.buildSide(), this.buildPanels());
 
     this.dialog = new Dialog({
-      // 原生设置弹窗没有可见标题栏，靠 .b3-dialog__body 撑满。
       title: '',
       content: '<div></div>',
       width: 'min(1120px, 92vw)',
@@ -88,7 +93,6 @@ export class SettingPanel {
       body.textContent = '';
       body.append(panel);
     }
-    // 主题常把 .b3-dialog__container 限到 560px；宿主的设置页也是靠内联样式放宽的。
     const container = this.dialog.element.querySelector<HTMLElement>('.b3-dialog__container');
     if (container) container.style.maxWidth = '1280px';
     this.dialog.element.setAttribute('data-key', 'dialog-theme-setting');
@@ -118,7 +122,6 @@ export class SettingPanel {
     config.style.flex = '1';
     config.style.minHeight = '0';
 
-    // 移动端没有页签栏，按顺序把所有页签的所有分组摊平渲染；分组标题用配置里的。
     for (const tab of this.tabs) {
       for (const group of tab.groups) config.append(this.buildGroup(group));
     }
@@ -140,7 +143,6 @@ export class SettingPanel {
     };
     toolbar.querySelector('.toolbar__icon')?.addEventListener('click', close);
 
-    // 搜索走工具栏：点右上角图标把标题换成输入框，再点一次还原。
     const toggle = toolbar.querySelector<SVGElement>('[data-search-toggle]');
     const searchIcon = toggle?.querySelector('use');
     let search: HTMLInputElement | null = null;
@@ -175,12 +177,11 @@ export class SettingPanel {
 
     const title = document.createElement('div');
     title.className = 'config__tab-title resize__move';
-    title.innerHTML =
-      '<svg class="b3-list-item__graphic"><use xlink:href="#' +
-      DEFAULT_ICON +
-      '"></use></svg><span class="b3-list-item__text"></span>';
-    const titleText = title.querySelector('.b3-list-item__text');
-    if (titleText) titleText.textContent = this.options.title;
+    const titleIcon = createIcon(DEFAULT_ICON);
+    const titleText = document.createElement('span');
+    titleText.className = 'b3-list-item__text';
+    titleText.textContent = this.options.title;
+    title.append(titleIcon, titleText);
 
     const search = document.createElement('input');
     search.className = 'b3-text-field fn__block';
@@ -200,12 +201,10 @@ export class SettingPanel {
       item.dataset.name = tab.id;
       item.tabIndex = 0;
       item.setAttribute('role', 'button');
-      item.innerHTML =
-        '<svg class="b3-list-item__graphic"><use xlink:href="#' +
-        (tab.icon ?? DEFAULT_ICON) +
-        '"></use></svg><span class="b3-list-item__text"></span>';
-      const label = item.querySelector('.b3-list-item__text');
-      if (label) label.textContent = tab.title;
+      const label = document.createElement('span');
+      label.className = 'b3-list-item__text';
+      label.textContent = tab.title;
+      item.append(createIcon(tab.icon ?? DEFAULT_ICON), label);
       item.addEventListener('click', () => this.activate(tab.id));
       list.append(item);
     }
@@ -229,7 +228,6 @@ export class SettingPanel {
 
       tab.groups.forEach((group, index) => {
         const element = this.buildGroup(group);
-        element.classList.add('config-group');
         if (index === 0) element.classList.add('config-group--first');
         if (index === tab.groups.length - 1) element.classList.add('config-group--last');
         pane.append(element);
@@ -249,6 +247,7 @@ export class SettingPanel {
     for (const item of Array.from(this.sideList?.children ?? []) as HTMLElement[]) {
       item.classList.toggle('b3-list-item--focus', item.dataset.name === id);
     }
+    this.filter(this.searchTerm);
   }
 
   /** 一个分组：与原生同构，group > (config-title + config-items)。 */
@@ -262,15 +261,8 @@ export class SettingPanel {
       title.textContent = group.title;
       element.append(title);
     }
-    element.append(this.buildItems(group.items));
+    element.append(...group.items);
     return element;
-  }
-
-  private buildItems(source: SettingItem[]): HTMLElement {
-    const items = document.createElement('div');
-    items.className = 'config-items';
-    for (const item of source) items.append(buildRow(item));
-    return items;
   }
 
   /** 移动端：过滤所有分组的行，整组都被过滤掉时连标题一起隐藏。 */
@@ -281,8 +273,8 @@ export class SettingPanel {
       for (const row of Array.from(group.querySelectorAll<HTMLElement>('.config-item'))) {
         const text = row.textContent?.toLowerCase() ?? '';
         const hit = !needle || text.includes(needle);
-        row.classList.toggle('fn__none', !hit);
-        if (hit) visible += 1;
+        row.classList.toggle('theme-settings-filtered', !hit);
+        if (hit && !row.classList.contains('fn__none')) visible += 1;
       }
       group.classList.toggle('fn__none', visible === 0);
     }
@@ -290,39 +282,22 @@ export class SettingPanel {
 
   /** 搜索只过滤当前页签，和原生设置页一致。 */
   private filter(keyword: string): void {
+    this.searchTerm = keyword;
     const needle = keyword.trim().toLowerCase();
     const pane = this.active ? this.panes.get(this.active) : null;
     for (const row of Array.from(pane?.querySelectorAll<HTMLElement>('.config-item') ?? [])) {
       const text = row.textContent?.toLowerCase() ?? '';
-      row.classList.toggle('fn__none', Boolean(needle) && !text.includes(needle));
+      row.classList.toggle('theme-settings-filtered', Boolean(needle) && !text.includes(needle));
     }
   }
 }
 
-/** 行结构照抄宿主的 config-item：main 包住标题与说明，控件是兄弟节点。 */
-function buildRow(item: SettingItem): HTMLElement {
-  const row = document.createElement(item.type === 'switch' ? 'label' : 'div');
-  row.className = 'fn__flex b3-label config-item';
-
-  const main = document.createElement('div');
-  main.className = 'fn__flex-1 config-item__main';
-
-  const name = document.createElement('div');
-  name.className = 'config-name';
-  name.innerHTML = item.title;
-  main.append(name);
-
-  if (item.description) {
-    const desc = document.createElement('div');
-    desc.className = 'b3-label__text';
-    desc.innerHTML = item.description;
-    main.append(desc);
-  }
-
-  const space = document.createElement('span');
-  space.className = 'fn__space';
-
-  row.append(main, space);
-  if (item.createActionElement) row.append(item.createActionElement());
-  return row;
+function createIcon(id: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('b3-list-item__graphic');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', `#${id}`);
+  svg.append(use);
+  return svg;
 }

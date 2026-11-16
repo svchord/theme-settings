@@ -1,15 +1,12 @@
 import type { Plugin } from 'siyuan';
-import { allItems, isHexColor } from './theme-config';
-import type { SettingValues, ThemeConfig } from './theme-config';
+import { allItems } from './config/parse';
+import { isHexColor } from './config/util';
+import type { SettingValues, ThemeConfig } from './config/types';
 
 export const STORAGE_NAME = 'theme-settings';
 
 /** 直接用主题名做键：换主题不应带走上一套主题的开关值。 */
 export type Store = Record<string, SettingValues>;
-
-export function emptyStore(): Store {
-  return {};
-}
 
 export function defaultValues(config: ThemeConfig | null): SettingValues {
   const values: SettingValues = {};
@@ -78,6 +75,5 @@ export async function loadStore(plugin: Plugin): Promise<Store> {
 }
 
 export async function saveStore(plugin: Plugin, store: Store): Promise<void> {
-  // 只读/发布会话写不进去；内存里的值已经生效，不需要打扰用户。
   await plugin.saveData(STORAGE_NAME, store).catch(() => undefined);
 }
