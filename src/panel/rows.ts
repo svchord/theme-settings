@@ -1,7 +1,7 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { isHexColor } from '../config/util';
 import { isVisible } from '../apply/values';
+import { openColorPicker } from './color-panel';
 import { escapeHtml } from './html';
 
 export interface SettingRowsOptions {
@@ -119,36 +119,40 @@ function createColor(item: ConfigItem, values: SettingValues, options: SettingRo
   const wrap = document.createElement('div');
   wrap.className = 'fn__flex theme-settings-color-row';
 
-  const current = String(values[item.id] ?? item.default);
+  let current = String(values[item.id] ?? item.default);
 
-  const swatch = document.createElement('input');
-  swatch.type = 'color';
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
   swatch.className = 'theme-settings-color';
-  swatch.value = current;
+  swatch.style.backgroundColor = current;
   swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-  swatch.addEventListener('change', () => {
-    const value = swatch.value.toLowerCase();
-    if (isHexColor(value)) options.onChange(item.id, value);
+  swatch.addEventListener('click', () => {
+    openColorPicker({
+      title: resolveText(item.title, options.lang, options.config.texts),
+      value: current,
+      defaultValue: String(item.default),
+      anchor: swatch,
+      t: options.t,
+      onChange: (next) => {
+        current = next;
+        paint(next);
+        options.onChange(item.id, next);
+      },
+    });
   });
 
-  const hex = document.createElement('code');
-  hex.className = 'fn__code';
-  hex.textContent = current;
+  const paint = (value: string) => {
+    swatch.style.backgroundColor = value;
+  };
 
-  const reset = document.createElement('button');
-  reset.type = 'button';
-  reset.className = 'b3-button b3-button--text';
-  reset.textContent = options.t('settings.reset');
-  reset.addEventListener('click', () => options.onChange(item.id, item.default));
-
-  wrap.append(swatch, hex, reset);
+  wrap.append(swatch);
 
   return {
     element: wrap,
-    control: swatch,
+    control: null,
     sync: (value) => {
-      swatch.value = String(value);
-      hex.textContent = String(value);
+      current = String(value);
+      paint(current);
     },
   };
 }

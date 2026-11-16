@@ -1,6 +1,6 @@
 /*
- * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button），只有颜色块需要自定义外观：
- * 宿主没有颜色控件，且原生 input[type=color] 默认会在色块周围画一圈内边距和描边。
+ * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button），
+ * 颜色块是唯一需要自定义外观的部分：宿主没有颜色控件。
  */
 .theme-settings-color-row {
   align-items: center;
@@ -15,19 +15,7 @@
   cursor: pointer;
   border: 1px solid var(--b3-border-color);
   border-radius: 10px;
-  background: none;
-  appearance: none;
-  -webkit-appearance: none;
   transition: box-shadow 120ms ease;
-}
-
-.theme-settings-color::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-
-.theme-settings-color::-webkit-color-swatch {
-  border: none;
-  border-radius: 9px;
 }
 
 .theme-settings-color:hover {

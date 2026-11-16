@@ -7,7 +7,14 @@
   "settings": {
     "title": "主题设置",
     "reset": "重置",
-    "search": "搜索…"
+    "search": "搜索…",
+    "color": {
+      "hue": "色相",
+      "chroma": "彩度",
+      "tone": "明度",
+      "hex": "种子色",
+      "confirm": "确定"
+    }
   },
   "commandOpen": "打开主题设置"
 }

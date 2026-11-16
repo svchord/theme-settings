@@ -7,7 +7,14 @@
   "settings": {
     "title": "Theme settings",
     "reset": "Reset",
-    "search": "Search…"
+    "search": "Search…",
+    "color": {
+      "hue": "Hue",
+      "chroma": "Chroma",
+      "tone": "Tone",
+      "hex": "Seed color",
+      "confirm": "OK"
+    }
   },
   "commandOpen": "Open theme settings"
 }
