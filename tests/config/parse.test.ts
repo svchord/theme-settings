@@ -67,6 +67,14 @@ describe('parseThemeConfig', () => {
     expect(warnings.some((w) => w.includes('不在 options'))).toBe(true);
   });
 
+  it('解析 features 配置', () => {
+    const { config } = parseThemeConfig({
+      ...wrap([ITEMS[0]]),
+      features: { ripple: { selector: '.b3-button' }, m3: true },
+    });
+    expect(config?.features).toEqual({ ripple: { selector: '.b3-button' }, m3: {} });
+  });
+
   it('重复页签 id 只保留第一个', () => {
     const { config, warnings } = parseThemeConfig({
       tabs: [

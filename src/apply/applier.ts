@@ -1,6 +1,6 @@
 import { allItems } from '../config/parse';
-import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { m3PaletteCss } from './palette';
+import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
+import type { PaletteExtension } from './types';
 import { isVisible, resolveValue } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
@@ -15,17 +15,24 @@ export class ThemeApplier {
   private variables = new Map<string, string>();
   private palettes: string[] = [];
 
-  constructor(private readonly root: HTMLElement) {}
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map()
+  ) {}
 
-  apply(config: ThemeConfig, values: SettingValues): void {
+  apply(config: ThemeConfig, values: SettingValues): string[] {
     this.reset();
+    const warnings: string[] = [];
 
     for (const item of allItems(config)) {
       if (!isVisible(item, config, values)) continue;
-      this.applyRule(item, item.apply, resolveValue(item, values));
+      if (!item.apply) continue;
+      const warning = this.applyRule(item, item.apply, resolveValue(item, values));
+      if (warning) warnings.push(warning);
     }
 
     this.flushVariables();
+    return warnings;
   }
 
   reset(): void {
@@ -38,7 +45,7 @@ export class ThemeApplier {
     this.flushVariables();
   }
 
-  private applyRule(item: ConfigItem, rule: ConfigItem['apply'], value: SettingValue): void {
+  private applyRule(item: ConfigItem, rule: ApplyRule, value: SettingValue): string | undefined {
     if (value === item.default) return;
 
     if (rule.kind === 'attribute') {
@@ -58,7 +65,11 @@ export class ThemeApplier {
     }
 
     if (rule.kind === 'palette') {
-      if (typeof value === 'string') this.palettes.push(m3PaletteCss(value, rule.tones));
+      if (typeof value !== 'string') return;
+      const generator = rule.generator ?? '';
+      const extension = this.paletteExtensions.get(generator);
+      if (!extension) return `"${item.id}" 使用未知的调色板生成器 "${generator}"`;
+      this.palettes.push(extension.generate(value, rule));
       return;
     }
 

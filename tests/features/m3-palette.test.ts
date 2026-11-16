@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { m3PaletteCss } from '@/apply/palette';
+import { m3PaletteCss } from '@/features/m3-palette';
 
 describe('m3PaletteCss', () => {
   it('默认种子与主题内置色板一致', () => {

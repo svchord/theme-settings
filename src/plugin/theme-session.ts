@@ -8,7 +8,7 @@ export interface ThemeSessionHost {
   loadStore(): Promise<Store>;
   saveStore(store: Store): Promise<void>;
   loadConfig(themeName: string): Promise<LoadResult>;
-  apply(config: ThemeConfig | null, values: SettingValues): void;
+  apply(config: ThemeConfig | null, values: SettingValues): string[];
 }
 
 /**
@@ -18,7 +18,8 @@ export interface ThemeSessionHost {
 export class ThemeSession {
   private store: Store = {};
   private config: ThemeConfig | null = null;
-  private warnings: string[] = [];
+  private configWarnings: string[] = [];
+  private applyWarnings: string[] = [];
   private values: SettingValues = {};
   private themeName: string | null = null;
   private pending = new Map<string, SettingValues>();
@@ -36,7 +37,7 @@ export class ThemeSession {
   }
 
   get currentWarnings(): readonly string[] {
-    return this.warnings;
+    return [...this.configWarnings, ...this.applyWarnings];
   }
 
   async init(): Promise<void> {
@@ -62,18 +63,19 @@ export class ThemeSession {
     if (force || themeName !== previous || !this.config) {
       if (!themeName) {
         this.config = null;
-        this.warnings = [];
+        this.configWarnings = [];
+        this.applyWarnings = [];
       } else {
         const result = await this.host.loadConfig(themeName);
         if (generation !== this.generation) return;
         this.config = result.config;
-        this.warnings = result.warnings;
+        this.configWarnings = result.warnings;
       }
     }
 
     if (generation !== this.generation) return;
     this.values = themeValues(this.store, this.themeName, this.config);
-    this.host.apply(this.config, this.values);
+    this.applyWarnings = this.host.apply(this.config, this.values);
 
     if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) {
       await this.host.saveStore(this.store);
@@ -86,7 +88,7 @@ export class ThemeSession {
     if (next[id] === this.values[id]) return false;
 
     this.values = next;
-    this.host.apply(this.config, this.values);
+    this.applyWarnings = this.host.apply(this.config, this.values);
     if (this.themeName) this.pending.set(this.themeName, next);
     this.scheduleSave();
     return true;

@@ -11,7 +11,7 @@ export interface ApplyRule {
   name: string;
   on?: string;
   off?: string;
-  generator?: 'm3';
+  generator?: string;
   tones?: number[];
 }
 
@@ -22,7 +22,8 @@ export interface ConfigItem {
   description?: I18nText;
   default: SettingValue;
   options?: Array<{ value: string; label: I18nText }>;
-  apply: ApplyRule;
+  /** feature 自带的设置项可以没有 apply，只用于取值。 */
+  apply?: ApplyRule;
   showWhen?: Record<string, SettingValue | SettingValue[]>;
 }
 
@@ -41,6 +42,8 @@ export interface ConfigTab {
 
 export interface ThemeConfig {
   title?: I18nText;
+  /** feature id -> feature options；插件按注册表启用，不按主题名判断。 */
+  features?: Record<string, Record<string, unknown>>;
   tabs: ConfigTab[];
   texts: TextTable;
 }

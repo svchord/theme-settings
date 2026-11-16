@@ -1,4 +1,6 @@
 import { Hct, SchemeContent, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
+import type { ApplyRule } from '../config/types';
+import type { PaletteExtension } from '../apply/types';
 
 const DEFAULT_TONES = [0, 4, 6, 10, 12, 17, 20, 22, 24, 30, 40, 50, 60, 70, 80, 87, 90, 92, 94, 95, 96, 98, 99, 100];
 
@@ -44,3 +46,10 @@ export function m3PaletteCss(seed: string, tones: readonly number[] = DEFAULT_TO
   cache.set(key, css);
   return css;
 }
+
+export const m3PaletteExtension: PaletteExtension = {
+  id: 'm3',
+  generate(seed: string, rule: ApplyRule): string {
+    return m3PaletteCss(seed, rule.tones);
+  },
+};

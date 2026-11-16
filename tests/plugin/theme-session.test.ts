@@ -14,7 +14,10 @@ function makeHost(theme: string, config: ThemeConfig, store: Store) {
       store = next;
     },
     loadConfig: async () => ({ config, warnings: [] }),
-    apply: (_config: ThemeConfig | null, values: Record<string, unknown>) => applied.push(values),
+    apply: (_config: ThemeConfig | null, values: Record<string, unknown>) => {
+      applied.push(values);
+      return [];
+    },
   };
 }
 

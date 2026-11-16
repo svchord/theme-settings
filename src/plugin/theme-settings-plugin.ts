@@ -3,6 +3,8 @@ import { ThemeApplier } from '../apply/applier';
 import { loadThemeConfig } from '../config/load';
 import { resolveText } from '../config/text';
 import type { SettingValue } from '../config/types';
+import { FeatureManager, mergeFeatureSettings } from '../features/manager';
+import { paletteExtensions, themeFeatures } from '../features/registry';
 import { createMessageRow, createSettingRows, type SettingRowsHandle } from '../panel/rows';
 import { SettingPanel, type PanelTab } from '../panel/panel';
 import { loadStore, saveStore } from '../store';
@@ -15,7 +17,9 @@ export default class ThemeSettingsPlugin extends Plugin {
   private session: ThemeSession | null = null;
   private panel: SettingPanel | null = null;
   private settingRows: SettingRowsHandle[] = [];
-  private applier = new ThemeApplier(document.documentElement);
+  private applier = new ThemeApplier(document.documentElement, paletteExtensions);
+  private featureManager = new FeatureManager(document.documentElement, themeFeatures);
+  private featureWarnings: string[] = [];
   private stopThemeWatch?: () => void;
 
   async onload() {
@@ -27,10 +31,14 @@ export default class ThemeSettingsPlugin extends Plugin {
       getThemeName: currentThemeName,
       loadStore: () => loadStore(this),
       saveStore: (store) => saveStore(this, store),
-      loadConfig: loadThemeConfig,
+      loadConfig: async (themeName) => {
+        const result = await loadThemeConfig(themeName);
+        return result.config ? { ...result, config: mergeFeatureSettings(result.config, themeFeatures) } : result;
+      },
       apply: (config, values) => this.applier.apply(config ?? { tabs: [], texts: {} }, values),
     });
     await this.session.init();
+    this.syncFeatures();
     this.buildPanel();
 
     this.stopThemeWatch = watchThemeChange(() => void this.refresh());
@@ -42,6 +50,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   async onDataChanged() {
     if (!this.session) return;
     await this.session.reload();
+    this.syncFeatures();
     this.buildPanel();
     this.panel?.refresh();
   }
@@ -49,6 +58,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   async onunload() {
     this.panel?.destroy();
     this.panel = null;
+    this.featureManager.dispose();
     this.stopThemeWatch?.();
     this.stopThemeWatch = undefined;
     await this.session?.dispose();
@@ -58,6 +68,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   private async refresh(force = false): Promise<void> {
     if (!this.session) return;
     await this.session.refresh(force);
+    this.syncFeatures();
     this.buildPanel();
     this.panel?.refresh();
   }
@@ -80,9 +91,19 @@ export default class ThemeSettingsPlugin extends Plugin {
     });
   }
 
+  private syncFeatures(): void {
+    this.featureManager.sync(this.session?.currentConfig ?? null, () => this.session?.currentValues ?? {});
+    this.featureWarnings = [...this.featureManager.currentWarnings];
+  }
+
+  private allWarnings(): string[] {
+    return [...(this.session?.currentWarnings ?? []), ...this.featureWarnings];
+  }
+
   private buildPanel(): void {
     if (!this.panel || !this.session) return;
     const config = this.session.currentConfig;
+    const warnings = this.allWarnings();
     this.settingRows = [];
 
     if (!config) {
@@ -92,12 +113,9 @@ export default class ThemeSettingsPlugin extends Plugin {
           this.t('noConfig.description').replace('{theme}', currentThemeName() ?? '')
         ),
       ];
-      if (this.session.currentWarnings.length) {
+      if (warnings.length) {
         items.push(
-          createMessageRow(
-            this.t('warnings').replace('{count}', String(this.session.currentWarnings.length)),
-            this.session.currentWarnings.join('；')
-          )
+          createMessageRow(this.t('warnings').replace('{count}', String(warnings.length)), warnings.join('；'))
         );
       }
       this.panel.setTabs([{ id: 'main', title: this.t('settings.title'), groups: [{ items }] }]);
@@ -127,10 +145,10 @@ export default class ThemeSettingsPlugin extends Plugin {
       }),
     }));
 
-    if (this.session.currentWarnings.length) {
+    if (warnings.length) {
       const warning = createMessageRow(
-        this.t('warnings').replace('{count}', String(this.session.currentWarnings.length)),
-        this.session.currentWarnings.join('；')
+        this.t('warnings').replace('{count}', String(warnings.length)),
+        warnings.join('；')
       );
       if (tabs[0]) tabs[0] = { ...tabs[0], groups: [{ items: [warning] }, ...tabs[0].groups] };
     }

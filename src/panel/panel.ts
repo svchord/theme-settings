@@ -85,7 +85,7 @@ export class SettingPanel {
       title: '',
       content: '<div></div>',
       width: 'min(1120px, 92vw)',
-      height: '80vh',
+      height: '90vh',
     });
 
     const body = this.dialog.element.querySelector<HTMLElement>('.b3-dialog__body');
@@ -221,6 +221,14 @@ export class SettingPanel {
     const wrap = document.createElement('div');
     wrap.className = 'config__tab-wrap';
 
+    // 宿主在内容区顶部放一条拖动条，弹窗才能被拖动；缺了它内容会整体上移。
+    const anchor = document.createElement('div');
+    anchor.className = 'config__drag-anchor';
+    const drag = document.createElement('div');
+    drag.className = 'config__drag resize__move';
+    anchor.append(drag);
+    wrap.append(anchor);
+
     for (const tab of this.tabs) {
       const pane = document.createElement('div');
       pane.className = 'config__tab-container fn__none';
@@ -250,7 +258,7 @@ export class SettingPanel {
     this.filter(this.searchTerm);
   }
 
-  /** 一个分组：与原生同构，group > (config-title + config-items)。 */
+  /** 一个分组：与原生同构，group > (config-title + config-items 卡片)。 */
   private buildGroup(group: PanelGroup): HTMLElement {
     const element = document.createElement('div');
     element.className = 'config-group';
@@ -261,7 +269,10 @@ export class SettingPanel {
       title.textContent = group.title;
       element.append(title);
     }
-    element.append(...group.items);
+    const items = document.createElement('div');
+    items.className = 'config-items';
+    items.append(...group.items);
+    element.append(items);
     return element;
   }
 

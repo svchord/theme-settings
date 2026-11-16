@@ -21,7 +21,7 @@ function parseApply(raw: unknown): ApplyRule | null {
   const kind = raw['kind'];
   if (kind === 'palette') {
     const generator = raw['generator'];
-    if (generator !== 'm3') return null;
+    if (typeof generator !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(generator)) return null;
     const tonesRaw = raw['tones'];
     const tones = Array.isArray(tonesRaw)
       ? tonesRaw.filter((tone): tone is number => typeof tone === 'number' && tone >= 0 && tone <= 100)
@@ -172,11 +172,22 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   };
 }
 
+function parseFeatures(raw: unknown): Record<string, Record<string, unknown>> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const features: Record<string, Record<string, unknown>> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    if (value === true) features[id] = {};
+    else if (isRecord(value)) features[id] = value;
+  }
+  return Object.keys(features).length ? features : undefined;
+}
+
 export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResult {
   const warnings: string[] = [];
   if (!isRecord(raw)) return { config: null, warnings: ['theme-setting.json 的根节点不是对象'] };
 
   const title = parseText(raw['title']) ?? undefined;
+  const features = parseFeatures(raw['features']);
   const seenItems = new Set<string>();
   const seenTabs = new Set<string>();
 
@@ -262,5 +273,5 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
     }
   }
 
-  return { config: { ...(title ? { title } : {}), tabs, texts }, warnings };
+  return { config: { ...(title ? { title } : {}), ...(features ? { features } : {}), tabs, texts }, warnings };
 }

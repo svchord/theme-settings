@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ThemeApplier } from '@/apply/applier';
+import { parseThemeConfig } from '@/config/parse';
 import { loadConfig } from '../fixtures';
 
 describe('ThemeApplier', () => {
@@ -24,6 +25,42 @@ describe('ThemeApplier', () => {
     const applier = new ThemeApplier(root);
     applier.apply(config, { density: 'comfortable', motion: true, 'compact-radius': 'large', accent: false });
     expect(document.getElementById('theme-settings-vars')).toBeNull();
+  });
+
+  it('palette 规则交给扩展，未知生成器返回 warning', () => {
+    const paletteConfig = parseThemeConfig({
+      tabs: [
+        {
+          id: 'main',
+          title: 'Main',
+          groups: [
+            {
+              items: [
+                {
+                  id: 'seed',
+                  type: 'color',
+                  title: 'Seed',
+                  default: '#123456',
+                  apply: { kind: 'palette', generator: 'demo' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }).config!;
+    const root = document.createElement('div');
+    const applier = new ThemeApplier(
+      root,
+      new Map([['demo', { id: 'demo', generate: (seed: string) => `--seed: ${seed};` }]])
+    );
+    expect(applier.apply(paletteConfig, { seed: '#abcdef' })).toEqual([]);
+    expect(document.getElementById('theme-settings-vars')?.textContent).toContain('--seed: #abcdef');
+    applier.reset();
+
+    const unknown = new ThemeApplier(root);
+    expect(unknown.apply(paletteConfig, { seed: '#abcdef' })[0]).toContain('未知');
+    unknown.reset();
   });
 
   it('reset 清掉自己写过的一切', () => {
