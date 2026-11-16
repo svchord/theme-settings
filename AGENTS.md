@@ -17,10 +17,15 @@
 
 ## 设置面板
 
-- 用官方的 `Plugin.setting` + `Setting.addItem` 渲染面板，控件用宿主原生结构。
-- `addItem` 用 `createActionElement` 而不是 `actionElement`：`Setting.open()` 每次打开都会重新调用它，面板才能读到最新值。
-- 控件只用宿主的 `b3-switch` / `b3-select`，分组标题用宿主的 `config-title`，不要自己画控件或写插件 CSS。
-- `addItem` 的 title/description 走 innerHTML，主题文件里的文本必须先过 `escapeHtml`。
+- 面板外壳自己实现（`src/setting-panel.ts`），不用 `Plugin.setting`：`Setting` 只产扁平 `config-item`，
+  没法复刻设置弹窗的侧栏与分组结构，标题、宽度也改不了。
+- 桌面复刻设置弹窗：`.config__panel` = `.config__side`（228px 页签栏）+ `.config__tab-wrap > .config__tab-container > .config-group`。
+- 移动端复刻抽屉：`.side-panel.side-panel--all` 全屏面板，从右滑入，顶部 `.toolbar` 带返回箭头。
+- 入口是顶部图标，不注册宿主的插件设置入口（那里只会打开 `Setting` 的扁平面板）：
+  桌面用 `addTopBar`，移动端 `addTopBar` 会直接 return，所以往 `#mobileTopBar` 补一个 `.toolbar__button`。
+- 行结构照抄宿主：`.config-item > .config-item__main > (.config-name + .b3-label__text)`，控件是兄弟节点；switch 行用 `<label>`。
+- 控件只用宿主的 `b3-switch` / `b3-select` / `b3-button`；颜色块是唯一需要自定义外观的控件（宿主没有）。
+- 行标题与说明走 innerHTML（宿主同款结构），主题文件里的文本必须先过 `escapeHtml`。
 
 ## 样式验证
 

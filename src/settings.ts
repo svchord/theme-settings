@@ -1,23 +1,20 @@
 import type { Plugin } from 'siyuan';
-import { isHexColor } from './theme-config';
+import { allItems, isHexColor } from './theme-config';
 import type { SettingValues, ThemeConfig } from './theme-config';
 
 export const STORAGE_NAME = 'theme-settings';
 
-/** 按主题名分桶：换主题不应带走上一套主题的开关值。 */
-export interface Store {
-  version: 1;
-  themes: Record<string, SettingValues>;
-}
+/** 直接用主题名做键：换主题不应带走上一套主题的开关值。 */
+export type Store = Record<string, SettingValues>;
 
 export function emptyStore(): Store {
-  return { version: 1, themes: {} };
+  return {};
 }
 
 export function defaultValues(config: ThemeConfig | null): SettingValues {
   const values: SettingValues = {};
   if (!config) return values;
-  for (const item of config.items) values[item.id] = item.default;
+  for (const item of allItems(config)) values[item.id] = item.default;
   return values;
 }
 
@@ -27,7 +24,7 @@ export function normalizeValues(config: ThemeConfig | null, raw: unknown): Setti
   if (!config || !raw || typeof raw !== 'object') return values;
 
   const record = raw as Record<string, unknown>;
-  for (const item of config.items) {
+  for (const item of allItems(config)) {
     const value = record[item.id];
     if (item.type === 'switch' && typeof value === 'boolean') values[item.id] = value;
     else if (
@@ -44,13 +41,11 @@ export function normalizeValues(config: ThemeConfig | null, raw: unknown): Setti
 }
 
 export function normalizeStore(raw: unknown): Store {
-  const store = emptyStore();
-  if (!raw || typeof raw !== 'object') return store;
-  const themes = (raw as Record<string, unknown>)['themes'];
-  if (!themes || typeof themes !== 'object') return store;
-  for (const [theme, values] of Object.entries(themes)) {
-    if (values && typeof values === 'object') {
-      store.themes[theme] = values as SettingValues;
+  const store: Store = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return store;
+  for (const [theme, values] of Object.entries(raw as Record<string, unknown>)) {
+    if (values && typeof values === 'object' && !Array.isArray(values)) {
+      store[theme] = values as SettingValues;
     }
   }
   return store;
@@ -58,22 +53,22 @@ export function normalizeStore(raw: unknown): Store {
 
 export function themeValues(store: Store, theme: string | null, config: ThemeConfig | null): SettingValues {
   if (!theme) return defaultValues(config);
-  return normalizeValues(config, store.themes[theme]);
+  return normalizeValues(config, store[theme]);
 }
 
 /** 清掉主题改版后已删除的键；返回是否真的删了，调用方据此决定要不要落盘。 */
 export function pruneTheme(store: Store, theme: string, config: ThemeConfig): boolean {
-  const raw = store.themes[theme];
+  const raw = store[theme];
   if (!raw) return false;
   const allowed = new Set<string>();
-  for (const item of config.items) allowed.add(item.id);
+  for (const item of allItems(config)) allowed.add(item.id);
 
   const next: SettingValues = {};
   for (const [key, value] of Object.entries(raw)) {
     if (allowed.has(key)) next[key] = value;
   }
   if (Object.keys(next).length === Object.keys(raw).length) return false;
-  store.themes[theme] = next;
+  store[theme] = next;
   return true;
 }
 

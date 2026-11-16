@@ -5,7 +5,9 @@
   },
   "warnings": "有 {count} 项配置被跳过，请检查主题目录下的 theme-setting.json。",
   "settings": {
-    "title": "主题设置"
+    "title": "主题设置",
+    "reset": "重置",
+    "search": "搜索…"
   },
   "commandOpen": "打开主题设置"
 }

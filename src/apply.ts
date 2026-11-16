@@ -1,5 +1,5 @@
 import { m3PaletteCss } from './palette';
-import { isHexColor } from './theme-config';
+import { allItems, isHexColor } from './theme-config';
 import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from './theme-config';
 
 const STYLE_ID = 'theme-settings-vars';
@@ -20,7 +20,7 @@ export class ThemeApplier {
   apply(config: ThemeConfig, values: SettingValues): void {
     this.reset();
 
-    for (const item of config.items) {
+    for (const item of allItems(config)) {
       if (!isVisible(item, config, values)) continue;
       this.applyRule(item, item.apply, resolveValue(item, values));
     }
@@ -112,5 +112,5 @@ export function isVisible(item: ConfigItem, config: ThemeConfig, values: Setting
 }
 
 export function findItem(config: ThemeConfig, id: string): ConfigItem | undefined {
-  return config.items.find((item) => item.id === id);
+  return allItems(config).find((item) => item.id === id);
 }

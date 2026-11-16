@@ -1,9 +1,11 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from './theme-config';
 import { isVisible } from './apply';
 import { escapeHtml } from './html';
-import { isHexColor, resolveText } from './theme-config';
+import { allItems, isHexColor, resolveText } from './theme-config';
 
 export interface SettingItem {
+  /** switch 的行用 <label> 包，点文字也能切换；其余用 <div>。 */
+  type: 'switch' | 'select' | 'color';
   title: string;
   description: string;
   createActionElement?(): HTMLElement;
@@ -11,9 +13,13 @@ export interface SettingItem {
 
 export interface SettingItemsOptions {
   config: ThemeConfig;
+  /** 本页签要渲染的配置项；依赖判定仍按整份配置查。 */
+  items: ConfigItem[];
   values: SettingValues;
   /** 思源当前界面语言（如 zh-CN），用于解析配置里的 i18n 文案。 */
   lang: string;
+  /** 插件自身文案（设置面板的固定字符串）。 */
+  t: (key: string) => string;
   onChange: (id: string, value: SettingValue) => void;
 }
 
@@ -23,9 +29,16 @@ export interface SettingItemsHandle {
   update(values: SettingValues): void;
 }
 
-interface LiveItem {
+interface Created {
+  element: HTMLElement;
+  /** 承载取值的控件；复合控件只指向其中一个。 */
+  control: HTMLInputElement | HTMLSelectElement | null;
+  /** 复合控件的其余部分（如色值文本）。 */
+  sync?: (value: SettingValue) => void;
+}
+
+interface LiveItem extends Created {
   config: ConfigItem;
-  control: HTMLInputElement | HTMLSelectElement;
 }
 
 /**
@@ -37,42 +50,54 @@ export function createSettingItems(options: SettingItemsOptions): SettingItemsHa
   const rows = new Map<string, HTMLElement>();
   let current = { ...options.values };
 
-  const items: SettingItem[] = options.config.items.map((item) => ({
+  const items: SettingItem[] = options.items.map((item) => ({
+    type: item.type,
     title: escapeHtml(resolveText(item.title, options.lang, options.config.texts)),
     description: escapeHtml(item.description ? resolveText(item.description, options.lang, options.config.texts) : ''),
     createActionElement: () => {
-      const control =
-        item.type === 'switch'
-          ? createSwitch(item, current, options)
-          : item.type === 'color'
-            ? createColor(item, current, options)
-            : createSelect(item, current, options);
-      live.push({ config: item, control });
+      const created = createControl(item, current, options);
+      live.push({ config: item, ...created });
       // 依赖显隐要拿到宿主生成的行，只能等控件入 DOM 后反查。
       queueMicrotask(() => {
-        const row = control.closest('.config-item');
+        const row = created.element.closest('.config-item');
         if (row instanceof HTMLElement) rows.set(item.id, row);
       });
-      return control;
+      return created.element;
     },
   }));
 
   const update = (values: SettingValues) => {
     current = { ...values };
     for (const entry of live) {
-      if (!entry.control.isConnected) continue;
+      if (!entry.element.isConnected) continue;
       const value = current[entry.config.id] ?? entry.config.default;
-      if (entry.control instanceof HTMLInputElement) entry.control.checked = value === true;
-      else entry.control.value = String(value);
+      if (entry.control) {
+        if (entry.control instanceof HTMLInputElement && entry.control.type === 'checkbox') {
+          entry.control.checked = value === true;
+        } else {
+          entry.control.value = String(value);
+        }
+      }
+      entry.sync?.(value);
     }
     for (const [id, row] of rows) {
-      const item = options.config.items.find((entry) => entry.id === id);
+      const item = allItems(options.config).find((entry) => entry.id === id);
       if (!item) continue;
       row.classList.toggle('fn__none', !isVisible(item, options.config, current));
     }
   };
 
   return { items, update };
+}
+
+function createControl(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): Created {
+  if (item.type === 'switch') {
+    const input = createSwitch(item, values, options);
+    return { element: input, control: input };
+  }
+  if (item.type === 'color') return createColor(item, values, options);
+  const select = createSelect(item, values, options);
+  return { element: select, control: select };
 }
 
 function createSwitch(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): HTMLInputElement {
@@ -87,7 +112,7 @@ function createSwitch(item: ConfigItem, values: SettingValues, options: SettingI
 
 function createSelect(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): HTMLSelectElement {
   const select = document.createElement('select');
-  select.className = 'b3-select';
+  select.className = 'b3-select fn__size200';
   select.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
   for (const option of item.options ?? []) {
     const element = document.createElement('option');
@@ -99,21 +124,46 @@ function createSelect(item: ConfigItem, values: SettingValues, options: SettingI
   select.addEventListener('change', () => options.onChange(item.id, select.value));
   return select;
 }
-/** 颜色用宿主文本输入框承载：设置页没有原生取色器，type=color 在各端的控件外观不一致。 */
-function createColor(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): HTMLInputElement {
-  const input = document.createElement('input');
-  input.className = 'b3-text-field fn__size200';
-  input.type = 'text';
-  input.placeholder = '#rrggbb';
-  input.spellcheck = false;
-  input.value = String(values[item.id] ?? item.default);
-  input.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-  input.addEventListener('change', () => {
-    if (!isHexColor(input.value)) {
-      input.value = String(values[item.id] ?? item.default);
-      return;
-    }
-    options.onChange(item.id, input.value.toLowerCase());
+
+/**
+ * 颜色 = 取色块 + 色值文本 + 重置。
+ * 宿主没有颜色控件，外观在 index.css 里用 .theme-settings-color 定义。
+ */
+function createColor(item: ConfigItem, values: SettingValues, options: SettingItemsOptions): Created {
+  const wrap = document.createElement('div');
+  wrap.className = 'fn__flex';
+  wrap.style.cssText = 'align-items:center;gap:8px';
+
+  const current = String(values[item.id] ?? item.default);
+
+  const swatch = document.createElement('input');
+  swatch.type = 'color';
+  swatch.className = 'theme-settings-color';
+  swatch.value = current;
+  swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
+  swatch.addEventListener('change', () => {
+    const value = swatch.value.toLowerCase();
+    if (isHexColor(value)) options.onChange(item.id, value);
   });
-  return input;
+
+  const hex = document.createElement('code');
+  hex.className = 'fn__code';
+  hex.textContent = current;
+
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'b3-button b3-button--text';
+  reset.textContent = options.t('settings.reset');
+  reset.addEventListener('click', () => options.onChange(item.id, item.default));
+
+  wrap.append(swatch, hex, reset);
+
+  return {
+    element: wrap,
+    control: swatch,
+    sync: (value) => {
+      swatch.value = String(value);
+      hex.textContent = String(value);
+    },
+  };
 }

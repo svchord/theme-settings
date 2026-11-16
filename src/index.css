@@ -1,5 +1,35 @@
 /*
- * 面板完全复用宿主的 Setting.addItem 结构：行是 config-item，分组标题是 config-title，
- * 控件是 b3-switch / b3-select，样式全部来自宿主与主题。
- * 这个文件只为满足插件产物的 index.css 契约。
+ * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button），只有颜色块需要自定义外观：
+ * 宿主没有颜色控件，且原生 input[type=color] 默认会在色块周围画一圈内边距和描边。
  */
+.theme-settings-color {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex: none;
+  cursor: pointer;
+  border: 1px solid var(--b3-border-color);
+  border-radius: 10px;
+  background: none;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: box-shadow 120ms ease;
+}
+
+.theme-settings-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.theme-settings-color::-webkit-color-swatch {
+  border: none;
+  border-radius: 9px;
+}
+
+.theme-settings-color:hover {
+  box-shadow: 0 0 0 4px var(--b3-theme-surface-lighter);
+}
+
+.theme-settings-color:focus-visible {
+  outline: 2px solid var(--b3-theme-primary);
+  outline-offset: 2px;
+}

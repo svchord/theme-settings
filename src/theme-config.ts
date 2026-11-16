@@ -78,12 +78,34 @@ export interface ConfigItem {
   showWhen?: Record<string, SettingValue | SettingValue[]>;
 }
 
+/** 一个页签：侧栏里的一项，以及它自己的配置项。 */
+/** 一个配置分组：原生设置页的 .config-group，标题 + 一组配置项。 */
+export interface ConfigGroup {
+  id?: string;
+  /** 分组标题；不写则无标题（原生也允许无标题分组）。 */
+  title?: I18nText;
+  items: ConfigItem[];
+}
+
+export interface ConfigTab {
+  id: string;
+  title: I18nText;
+  /** 侧栏图标（思源 symbol id，如 iconTheme）；缺省用调色板图标。 */
+  icon?: string;
+  groups: ConfigGroup[];
+}
+
 export interface ThemeConfig {
   title?: I18nText;
-  /** 配置项，按顺序渲染。原生 Setting.addItem 没有分组概念，这里不再分组。 */
-  items: ConfigItem[];
+  /** 页签列表，顺序即侧栏顺序。 */
+  tabs: ConfigTab[];
   /** 文案表，来自同目录的 theme-setting.i18n.json；缺省为空。 */
   texts: TextTable;
+}
+
+/** 所有页签的配置项拉平：取值校验、依赖查找、应用规则都要看到全量。 */
+export function allItems(config: ThemeConfig): ConfigItem[] {
+  return config.tabs.flatMap((tab) => tab.groups.flatMap((group) => group.items));
 }
 
 export interface LoadResult {
@@ -295,32 +317,76 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
   const warnings: string[] = [];
   if (!isRecord(raw)) return { config: null, warnings: ['theme-setting.json 的根节点不是对象'] };
 
-  const version = raw['version'];
-  if (version !== undefined && version !== 1) {
-    warnings.push(`未知的 version ${String(version)}，按 1 解析`);
-  }
-
   const title = parseText(raw['title']) ?? undefined;
-  const rawItems = raw['items'];
-  if (!Array.isArray(rawItems)) {
-    return { config: null, warnings: [...warnings, '缺少 items 数组'] };
-  }
-
-  const items: ConfigItem[] = [];
   const seen = new Set<string>();
-  for (const [index, rawItem] of rawItems.entries()) {
-    const item = parseItem(rawItem, index, warnings);
-    if (!item) continue;
-    if (seen.has(item.id)) {
-      warnings.push(`id "${item.id}" 重复，后一个已跳过`);
-      continue;
+  const parseItems = (rawItems: unknown, label: string): ConfigItem[] => {
+    if (!Array.isArray(rawItems)) return [];
+    const parsed: ConfigItem[] = [];
+    for (const [index, rawItem] of rawItems.entries()) {
+      const item = parseItem(rawItem, index, warnings);
+      if (!item) continue;
+      if (seen.has(item.id)) {
+        warnings.push(`id "${item.id}" 重复，后一个已跳过`);
+        continue;
+      }
+      seen.add(item.id);
+      parsed.push(item);
     }
-    seen.add(item.id);
-    items.push(item);
+    if (!parsed.length) warnings.push(`${label} 没有可用的配置项`);
+    return parsed;
+  };
+
+  const rawTabs = raw['tabs'];
+  const tabs: ConfigTab[] = [];
+
+  /** 页签必须给 groups；每组至少要有一条可用配置项。 */
+  const parseGroups = (rawTab: Record<string, unknown>, label: string): ConfigGroup[] => {
+    const rawGroups = rawTab['groups'];
+    const groups: ConfigGroup[] = [];
+    if (!Array.isArray(rawGroups)) {
+      warnings.push(`${label} 缺少 groups 数组`);
+      return groups;
+    }
+    for (const [index, rawGroup] of rawGroups.entries()) {
+      if (!isRecord(rawGroup)) continue;
+      const groupTitle = parseText(rawGroup['title']);
+      const groupId =
+        typeof rawGroup['id'] === 'string' && ID_PATTERN.test(rawGroup['id']) ? rawGroup['id'] : undefined;
+      const items = parseItems(rawGroup['items'], `${label} 第 ${index + 1} 组`);
+      if (!items.length) continue;
+      groups.push({
+        ...(groupId ? { id: groupId } : {}),
+        ...(groupTitle ? { title: groupTitle } : {}),
+        items,
+      });
+    }
+    return groups;
+  };
+
+  if (Array.isArray(rawTabs)) {
+    for (const [index, rawTab] of rawTabs.entries()) {
+      if (!isRecord(rawTab)) continue;
+      const id = rawTab['id'];
+      if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
+        warnings.push(`第 ${index + 1} 个页签的 id 非法，已跳过`);
+        continue;
+      }
+      const tabTitle = parseText(rawTab['title']);
+      if (!tabTitle) {
+        warnings.push(`页签 "${id}" 缺少 title，已跳过`);
+        continue;
+      }
+      const icon = typeof rawTab['icon'] === 'string' && rawTab['icon'].trim() ? rawTab['icon'].trim() : undefined;
+      const groups = parseGroups(rawTab, `页签 "${id}"`);
+      if (!groups.length) continue;
+      tabs.push({ id, title: tabTitle, ...(icon ? { icon } : {}), groups });
+    }
+  } else {
+    warnings.push('缺少 tabs 数组');
   }
 
-  if (!items.length) return { config: null, warnings: [...warnings, '没有任何可用的配置项'] };
-  return { config: { ...(title ? { title } : {}), items, texts }, warnings };
+  if (!tabs.length) return { config: null, warnings: [...warnings, '没有任何可用的配置项'] };
+  return { config: { ...(title ? { title } : {}), tabs, texts }, warnings };
 }
 
 async function fetchJson(url: string): Promise<unknown | null> {

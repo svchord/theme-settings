@@ -5,7 +5,9 @@
   },
   "warnings": "{count} setting(s) were skipped; check theme-setting.json in the theme folder.",
   "settings": {
-    "title": "Theme settings"
+    "title": "Theme settings",
+    "reset": "Reset",
+    "search": "Search…"
   },
   "commandOpen": "Open theme settings"
 }
