@@ -35,14 +35,14 @@ const STYLE_TEXT = `
   position: absolute;
 }
 .${SURFACE_CLASS}::before {
-  background-color: var(--rc-ripple-hover-color, var(--rc-color-on-surface, currentColor));
+  background-color: var(--rc-ripple-hover-color, currentColor);
   inset: 0;
   transition: opacity 15ms linear, background-color 15ms linear;
 }
 .${SURFACE_CLASS}::after {
   background: radial-gradient(
     closest-side,
-    var(--rc-ripple-pressed-color, var(--rc-color-on-surface, currentColor)) max(calc(100% - 70px), 65%),
+    var(--rc-ripple-pressed-color, currentColor) max(calc(100% - 70px), 65%),
     transparent 100%
   );
   transform-origin: center center;
