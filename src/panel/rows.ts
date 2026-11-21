@@ -51,6 +51,13 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
       entry.sync?.(value);
       entry.row.classList.toggle('fn__none', !isVisible(entry.item, options.config, values));
     }
+    let lastVisible: LiveRow | undefined;
+    for (const entry of live) {
+      if (!entry.row.classList.contains('fn__none')) lastVisible = entry;
+    }
+    for (const entry of live) {
+      entry.row.classList.toggle('config-item--last-visible', entry === lastVisible);
+    }
   };
 
   const handle = { elements, update };

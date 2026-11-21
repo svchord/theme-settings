@@ -1,5 +1,5 @@
 /*
- * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button），
+ * 面板其余控件全部复用宿主类（b3-switch / b3-select / b3-button / b3-slider），
  * 颜色块是唯一需要自定义外观的部分：宿主没有颜色控件。
  */
 .theme-settings-color-row {
@@ -28,5 +28,10 @@
 }
 
 .theme-settings-filtered {
+  display: none !important;
+}
+
+/* showWhen 把一组内的 row 全部隐藏时，连分组标题和卡片一起隐藏。 */
+.config-group:not(:has(.config-item:not(.fn__none):not(.theme-settings-filtered))) {
   display: none !important;
 }

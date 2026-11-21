@@ -1,5 +1,7 @@
-import type { ConfigGroup, SettingValues, ThemeConfig } from '../config/types';
+import type { ConfigGroup, ConfigItem, SettingValues, ThemeConfig } from '../config/types';
 import type { ThemeFeature } from './types';
+import { isRecord } from '../config/util';
+import { isVisible } from '../apply/values';
 
 interface ActiveFeature {
   key: string;
@@ -23,13 +25,20 @@ export function mergeFeatureSettings(config: ThemeConfig, features: ReadonlyMap<
 
     const groupId = typeof options['group'] === 'string' ? options['group'] : undefined;
     const group = groupId ? tab.groups.find((entry) => entry.id === groupId) : undefined;
+    const groupTitle = typeof options['groupTitle'] === 'string' ? options['groupTitle'] : (feature.title ?? id);
+    const showWhen = isRecord(options['showWhen'])
+      ? (options['showWhen'] as NonNullable<ConfigItem['showWhen']>)
+      : undefined;
+    const settings = showWhen
+      ? feature.settings.map((item) => ({ ...item, showWhen: { ...item.showWhen, ...showWhen } }))
+      : feature.settings;
     if (group) {
-      group.items.push(...feature.settings);
+      group.items.push(...settings);
     } else {
       const nextGroup: ConfigGroup = {
         id: groupId ?? `feature-${id}`,
-        title: feature.title ?? id,
-        items: feature.settings,
+        title: groupTitle,
+        items: settings,
       };
       tab.groups.push(nextGroup);
     }
@@ -68,6 +77,19 @@ export class FeatureManager {
       const feature = this.features.get(id);
       if (!feature) {
         this.warnings.push(`未知主题功能 "${id}"`);
+        continue;
+      }
+
+      const showWhen = isRecord(options['showWhen'])
+        ? (options['showWhen'] as NonNullable<ConfigItem['showWhen']>)
+        : undefined;
+      if (
+        showWhen &&
+        !isVisible({ id: `feature-${id}`, type: 'switch', title: id, default: true, showWhen }, config, getValues())
+      ) {
+        const existing = this.active.get(id);
+        existing?.cleanup();
+        this.active.delete(id);
         continue;
       }
 
