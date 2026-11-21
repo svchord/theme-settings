@@ -6,6 +6,12 @@ import { isVisible, resolveValue } from './values';
 const STYLE_ID = 'theme-settings-vars';
 
 /**
+ * 变量重新写入后广播。换种子色只重写这张样式表，任何元素的属性都不变，
+ * 依赖「计算样式」的装饰层（如滑块的 thumb）收不到 DOM 变更通知，需要显式信号。
+ */
+export const VARS_CHANGED_EVENT = 'theme-settings:vars-changed';
+
+/**
  * 值等于默认值时什么都不写，主题的 :root:not([data-theme-x]) 默认分支才成立。
  * 变量走注入的 :root:root <style> 而不是内联样式：内联优先级最高，会压住主题自己的 token。
  */
@@ -86,6 +92,7 @@ export class ThemeApplier {
     let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
     if (!css) {
       style?.remove();
+      document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
       return;
     }
     if (!style) {
@@ -94,5 +101,6 @@ export class ThemeApplier {
       document.head.append(style);
     }
     style.textContent = `:root:root { ${css} }`;
+    document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
   }
 }

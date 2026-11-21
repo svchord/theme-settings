@@ -1,3 +1,4 @@
+import { VARS_CHANGED_EVENT } from '../apply/applier';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-slider';
@@ -148,7 +149,11 @@ export const sliderFeature: ThemeFeature = {
     };
 
     const onInput = (event: Event): void => {
-      if (event.target instanceof Element && matches(event.target)) sync(event.target as HTMLInputElement);
+      if (!(event.target instanceof Element) || !matches(event.target)) return;
+      sync(event.target as HTMLInputElement);
+      /* 捕获阶段先于面板写调色板变量，这里读到的还是旧色；下一拍再整体重读一次，
+         其余滑块的 thumb 颜色也才能跟上。 */
+      scheduleSyncAll();
     };
 
     let timer: number | undefined;
@@ -163,6 +168,8 @@ export const sliderFeature: ThemeFeature = {
     root.addEventListener('input', onInput, { capture: true, signal });
     root.addEventListener('change', onInput, { capture: true, signal });
     window.addEventListener('resize', scheduleSyncAll, { signal });
+    /* 装饰 thumb 的颜色取自计算样式；换种子色后必须重读，否则内联颜色停在旧值。 */
+    document.addEventListener(VARS_CHANGED_EVENT, scheduleSyncAll, { signal });
 
     const observer = new MutationObserver((records) => {
       for (const record of records) {

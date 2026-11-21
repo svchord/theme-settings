@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { VARS_CHANGED_EVENT } from '@/apply/applier';
 import type { ThemeConfig } from '@/config/types';
 import { sliderFeature } from '@/features/slider';
 
@@ -36,6 +37,49 @@ describe('sliderFeature', () => {
     expect(first.style.getPropertyValue('--slider-ratio')).toBe('');
     expect(first.classList.contains('rc-slider--enhanced')).toBe(false);
     expect(document.querySelectorAll('.rc-slider-thumb-visual')).toHaveLength(0);
+  });
+
+  it('任一滑块输入后，其余滑块的 thumb 颜色也会重读', () => {
+    document.body.innerHTML =
+      '<input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)">' +
+      '<input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)">';
+    const { cleanup } = mount();
+    const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
+    const spans = [...document.querySelectorAll<HTMLElement>('.rc-slider-thumb-visual')];
+    if (!first || !second) throw new Error('missing sliders');
+
+    // 面板在 input 之后才写调色板；第二个滑块的颜色要在下一拍被重读。
+    second.style.color = 'rgb(9, 9, 9)';
+    first.dispatchEvent(new Event('input', { bubbles: true }));
+    return new Promise<void>((resolve) => {
+      setTimeout(() => {
+        expect(spans[1]?.style.backgroundColor).toBe('rgb(9, 9, 9)');
+        cleanup?.();
+        resolve();
+      }, 16);
+    });
+  });
+
+  it('变量重写后重读计算颜色，装饰 thumb 跟随换色', () => {
+    document.body.innerHTML =
+      '<div class="config-range__desktop b3-tooltips" aria-label="5"><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
+    const { cleanup } = mount();
+    const input = document.querySelector<HTMLInputElement>('.b3-slider');
+    if (!input) throw new Error('missing slider');
+    const span = document.querySelector<HTMLElement>('.rc-slider-thumb-visual');
+    if (!span) throw new Error('missing visual');
+    expect(span.style.backgroundColor).toBe('rgb(1, 2, 3)');
+
+    // 换种子色只重写变量样式表，不改滑块属性；颜色必须靠广播事件重读。
+    input.style.color = 'rgb(4, 5, 6)';
+    document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
+    return new Promise<void>((resolve) => {
+      setTimeout(() => {
+        expect(span.style.backgroundColor).toBe('rgb(4, 5, 6)');
+        cleanup?.();
+        resolve();
+      }, 16);
+    });
   });
 
   it('关闭时不写内联变量，开启后补写', () => {

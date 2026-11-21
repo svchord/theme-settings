@@ -28,7 +28,8 @@ const STYLE_TEXT = `
   flex-direction: column;
   gap: 12px;
   border-radius: 12px;
-  background: var(--b3-theme-background);
+  /* 与宿主设置弹窗的 .config__panel 同色（surface-container，主题挂在 menu-background 上）。 */
+  background: var(--b3-menu-background, var(--b3-theme-surface));
   border: 1px solid var(--b3-border-color);
   box-shadow: 0 2px 8px 2px color-mix(in oklab, var(--b3-theme-on-background) 15%, transparent);
   font-size: 13px;
@@ -41,7 +42,7 @@ const STYLE_TEXT = `
   gap: 12px;
   padding: 12px;
   border-radius: 16px;
-  background: var(--b3-theme-surface-lighter);
+  background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__hex-main {
   flex: 1;
@@ -83,7 +84,7 @@ const STYLE_TEXT = `
   flex-direction: column;
   padding: 4px 12px;
   border-radius: 16px;
-  background: var(--b3-theme-surface-lighter);
+  background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__slider {
   display: grid;
@@ -98,7 +99,7 @@ const STYLE_TEXT = `
 }
 .${PANEL_CLASS}__slider input {
   width: 100%;
-  accent-color: var(--b3-theme-primary);
+  min-width: 0;
 }
 .${PANEL_CLASS}__slider-value {
   font-size: 12px;
@@ -133,14 +134,15 @@ function hexFromHct(hue: number, chroma: number, tone: number): string {
   return hexFromArgb(Hct.from(clamp(hue, 0, 360), clamp(chroma, 0, 150), clamp(tone, 0, 100)).toInt());
 }
 
-function buildSlider(
-  label: string,
-  max: number
-): {
+interface Slider {
   row: HTMLElement;
   input: HTMLInputElement;
+  /** 宿主把当前值挂在滑块容器的 aria-label 上，tooltip 和主题的进度兜底都读它。 */
+  valueBox: HTMLElement;
   value: HTMLElement;
-} {
+}
+
+function buildSlider(label: string, max: number): Slider {
   const row = document.createElement('label');
   row.className = `${PANEL_CLASS}__slider`;
 
@@ -148,7 +150,13 @@ function buildSlider(
   name.className = `${PANEL_CLASS}__slider-name`;
   name.textContent = label;
 
+  // 与宿主的 .config-item .config-range 对齐：wrapper 用 config-range__desktop，
+  // 进度值走 wrapper 的 aria-label（主题据此推出 --slider-parent-value）。
+  const valueBox = document.createElement('div');
+  valueBox.className = 'config-range__desktop b3-tooltips b3-tooltips__n fn__flex-center';
+
   const input = document.createElement('input');
+  input.className = 'b3-slider fn__size200';
   input.type = 'range';
   input.min = '0';
   input.max = String(max);
@@ -157,8 +165,22 @@ function buildSlider(
   const value = document.createElement('span');
   value.className = `${PANEL_CLASS}__slider-value`;
 
-  row.append(name, input, value);
-  return { row, input, value };
+  valueBox.append(input);
+  row.append(name, valueBox, value);
+  return { row, input, valueBox, value };
+}
+
+/**
+ * 程序化改 value 不会触发 input 事件，滑块的装饰 thumb 会停在旧位置；
+ * 补一个 change 让滑块 feature 重新同步（取色器和重置都走这条路径）。
+ */
+function paintSlider(slider: Slider, next: number): void {
+  const text = String(next);
+  const changed = slider.input.value !== text;
+  slider.input.value = text;
+  slider.valueBox.setAttribute('aria-label', text);
+  slider.value.textContent = text;
+  if (changed) slider.input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
@@ -182,6 +204,7 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
  * 种子色取色面板。
  *
  * 结构照 material-web theme-changer：Hex 行（圆形取色器）+ HCT 滑杆卡片。
+ * 滑杆本身用宿主的 .b3-slider，数值容器带 aria-label（tooltip 与主题兜底共用）。
  * 不画「示例界面」——palette 是主题级、全局生效的，弹层打开时整个界面就是预览。
  */
 export function openColorPicker(options: ColorPickerOptions): void {
@@ -223,12 +246,9 @@ export function openColorPicker(options: ColorPickerOptions): void {
   sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
   const paint = (notify: boolean, exact?: string) => {
-    hueRow.input.value = String(hue);
-    chromaRow.input.value = String(chroma);
-    toneRow.input.value = String(tone);
-    hueRow.value.textContent = String(hue);
-    chromaRow.value.textContent = String(chroma);
-    toneRow.value.textContent = String(tone);
+    paintSlider(hueRow, hue);
+    paintSlider(chromaRow, chroma);
+    paintSlider(toneRow, tone);
 
     // 滑杆会经过 HCT 取整，只有没给精确色值时才反推；否则重置会丢掉原始 hex。
     value = exact ?? hexFromHct(hue, chroma, tone);

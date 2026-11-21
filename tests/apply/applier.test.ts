@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ThemeApplier } from '@/apply/applier';
+import { ThemeApplier, VARS_CHANGED_EVENT } from '@/apply/applier';
 import { parseThemeConfig } from '@/config/parse';
 import { loadConfig } from '../fixtures';
 
@@ -61,6 +61,20 @@ describe('ThemeApplier', () => {
     const unknown = new ThemeApplier(root);
     expect(unknown.apply(paletteConfig, { seed: '#abcdef' })[0]).toContain('未知');
     unknown.reset();
+  });
+
+  it('变量写入后广播 VARS_CHANGED_EVENT', () => {
+    const root = document.createElement('div');
+    const applier = new ThemeApplier(root);
+    let count = 0;
+    const listener = () => {
+      count += 1;
+    };
+    document.addEventListener(VARS_CHANGED_EVENT, listener);
+    applier.apply(config, { density: 'compact', motion: false, 'compact-radius': 'large', accent: true });
+    document.removeEventListener(VARS_CHANGED_EVENT, listener);
+    applier.reset();
+    expect(count).toBeGreaterThan(0);
   });
 
   it('reset 清掉自己写过的一切', () => {
