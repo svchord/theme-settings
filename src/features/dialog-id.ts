@@ -58,10 +58,12 @@ function mark(root: ParentNode): void {
       dialog.removeAttribute(CONTENT_ATTR);
     }
     if (content && isStandardWidth(dialog)) {
-      const layout = content.querySelector(FORM_FIELD_SELECTOR)
-        ? 'form'
-        : content.querySelector('.b3-list, .b3-card, .data-import__list')
-          ? 'list'
+      const fields = Array.from(content.querySelectorAll<HTMLElement>(FORM_FIELD_SELECTOR));
+      const singleInput = fields.length === 1 && fields[0]?.tagName === 'INPUT';
+      const layout = content.querySelector('.b3-list, .b3-card, .data-import__list')
+        ? 'list'
+        : fields.length > 1 || (fields.length === 1 && !singleInput)
+          ? 'form'
           : 'basic';
       dialog.setAttribute(LAYOUT_ATTR, layout);
     } else {
