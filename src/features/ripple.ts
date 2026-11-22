@@ -1,7 +1,7 @@
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-button, .b3-list-item, .b3-menu__item';
-const DEFAULT_CLASS = 'rc-ripple';
+const DEFAULT_CLASS = 'theme-ripple';
 const CLASS_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
 // 与 Material Web ripple/internal/ripple.ts 一致的常量。
@@ -16,7 +16,7 @@ const ANIMATION_FILL = 'forwards';
 const TOUCH_DELAY_MS = 150;
 const EASING_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
 
-const SURFACE_CLASS = 'rc-ripple-surface';
+const SURFACE_CLASS = 'theme-ripple-surface';
 const STYLE_ID = 'theme-settings-ripple';
 
 const STYLE_TEXT = `
@@ -35,24 +35,24 @@ const STYLE_TEXT = `
   position: absolute;
 }
 .${SURFACE_CLASS}::before {
-  background-color: var(--rc-ripple-hover-color, currentColor);
+  background-color: var(--theme-ripple-hover-color, currentColor);
   inset: 0;
   transition: opacity 15ms linear, background-color 15ms linear;
 }
 .${SURFACE_CLASS}::after {
   background: radial-gradient(
     closest-side,
-    var(--rc-ripple-pressed-color, currentColor) max(calc(100% - 70px), 65%),
+    var(--theme-ripple-pressed-color, currentColor) max(calc(100% - 70px), 65%),
     transparent 100%
   );
   transform-origin: center center;
   transition: opacity 375ms linear;
 }
 .${SURFACE_CLASS}.hovered::before {
-  opacity: var(--rc-ripple-hover-opacity, 0.08);
+  opacity: var(--theme-ripple-hover-opacity, 0.08);
 }
 .${SURFACE_CLASS}.pressed::after {
-  opacity: var(--rc-ripple-pressed-opacity, 0.1);
+  opacity: var(--theme-ripple-pressed-opacity, 0.1);
   transition-duration: 105ms;
 }
 `;

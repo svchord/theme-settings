@@ -3,7 +3,7 @@ import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-slider';
 const RATIO_PROPERTY = '--slider-ratio';
-const ENHANCED_CLASS = 'rc-slider--enhanced';
+const ENHANCED_CLASS = 'theme-slider--enhanced';
 
 /** 原生 range 的 min/max 可能为空，按 HTML 默认值处理。 */
 function ratioOf(input: HTMLInputElement): number {
@@ -32,7 +32,7 @@ export const sliderFeature: ThemeFeature = {
         'zh-CN': '由插件实时同步滑块进度；关闭后回退到纯 CSS 的进度显示。',
       },
       default: true,
-      apply: { kind: 'attribute', name: 'data-rc-slider', on: 'on', off: 'off' },
+      apply: { kind: 'attribute', name: 'data-theme-slider', on: 'on', off: 'off' },
     },
   ],
   mount({ root, options, getValues, signal }) {
@@ -65,7 +65,7 @@ export const sliderFeature: ThemeFeature = {
         const position = parent.style.position;
         if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
         const span = document.createElement('span');
-        span.className = 'rc-slider-thumb-visual';
+        span.className = 'theme-slider-thumb-visual';
         span.setAttribute('aria-hidden', 'true');
         span.style.cssText = 'position:absolute;border-radius:9999px;pointer-events:none;z-index:2;';
         parent.append(span);
@@ -177,7 +177,7 @@ export const sliderFeature: ThemeFeature = {
           const target = record.target;
           if (
             target === root &&
-            (record.attributeName === 'data-rc-slider' ||
+            (record.attributeName === 'data-theme-slider' ||
               record.attributeName === 'data-theme-mode' ||
               record.attributeName === 'data-rc-style')
           )
@@ -195,7 +195,7 @@ export const sliderFeature: ThemeFeature = {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['min', 'max', 'value', 'data-rc-slider', 'data-theme-mode', 'data-rc-style'],
+      attributeFilter: ['min', 'max', 'value', 'data-theme-slider', 'data-theme-mode', 'data-rc-style'],
     });
     signal.addEventListener('abort', () => {
       observer.disconnect();

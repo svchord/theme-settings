@@ -1,3 +1,4 @@
+import { dialogIdFeature } from './dialog-id';
 import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { sliderFeature } from './slider';
@@ -8,7 +9,14 @@ export const paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map(
   [m3PaletteExtension.id, m3PaletteExtension],
 ]);
 
-export const themeFeatures: ReadonlyMap<string, ThemeFeature> = new Map([
+export const themeFeatures = new Map<string, ThemeFeature>([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
+  [dialogIdFeature.id, dialogIdFeature],
 ]);
+
+/** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */
+export function registerThemeFeature(feature: ThemeFeature): void {
+  if (themeFeatures.has(feature.id)) throw new Error('theme feature "' + feature.id + '" 已注册');
+  themeFeatures.set(feature.id, feature);
+}

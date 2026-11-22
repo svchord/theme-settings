@@ -26,8 +26,8 @@ describe('sliderFeature', () => {
 
     expect(first?.style.getPropertyValue('--slider-ratio')).toBe((7 / 63).toFixed(4));
     expect(second?.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
-    expect(first?.classList.contains('rc-slider--enhanced')).toBe(true);
-    expect(document.querySelectorAll('.rc-slider-thumb-visual')).toHaveLength(2);
+    expect(first?.classList.contains('theme-slider--enhanced')).toBe(true);
+    expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
 
     if (!first) throw new Error('missing slider');
     first.value = '72';
@@ -35,8 +35,8 @@ describe('sliderFeature', () => {
     expect(first.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
     cleanup?.();
     expect(first.style.getPropertyValue('--slider-ratio')).toBe('');
-    expect(first.classList.contains('rc-slider--enhanced')).toBe(false);
-    expect(document.querySelectorAll('.rc-slider-thumb-visual')).toHaveLength(0);
+    expect(first.classList.contains('theme-slider--enhanced')).toBe(false);
+    expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(0);
   });
 
   it('任一滑块输入后，其余滑块的 thumb 颜色也会重读', () => {
@@ -45,7 +45,7 @@ describe('sliderFeature', () => {
       '<input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)">';
     const { cleanup } = mount();
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
-    const spans = [...document.querySelectorAll<HTMLElement>('.rc-slider-thumb-visual')];
+    const spans = [...document.querySelectorAll<HTMLElement>('.theme-slider-thumb-visual')];
     if (!first || !second) throw new Error('missing sliders');
 
     // 面板在 input 之后才写调色板；第二个滑块的颜色要在下一拍被重读。
@@ -66,7 +66,7 @@ describe('sliderFeature', () => {
     const { cleanup } = mount();
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     if (!input) throw new Error('missing slider');
-    const span = document.querySelector<HTMLElement>('.rc-slider-thumb-visual');
+    const span = document.querySelector<HTMLElement>('.theme-slider-thumb-visual');
     if (!span) throw new Error('missing visual');
     expect(span.style.backgroundColor).toBe('rgb(1, 2, 3)');
 
@@ -96,19 +96,19 @@ describe('sliderFeature', () => {
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     if (!input) throw new Error('missing slider');
     expect(input.style.getPropertyValue('--slider-ratio')).toBe('');
-    expect(input.classList.contains('rc-slider--enhanced')).toBe(false);
+    expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
 
     values['slider-enhanced'] = true;
-    document.documentElement.setAttribute('data-rc-slider', 'on');
+    document.documentElement.setAttribute('data-theme-slider', 'on');
     return new Promise<void>((resolve) => {
       setTimeout(() => {
         expect(input.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
-        expect(input.classList.contains('rc-slider--enhanced')).toBe(true);
+        expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
         values['slider-enhanced'] = false;
-        document.documentElement.setAttribute('data-rc-slider', 'off');
+        document.documentElement.setAttribute('data-theme-slider', 'off');
         setTimeout(() => {
           expect(input.style.getPropertyValue('--slider-ratio')).toBe('');
-          expect(input.classList.contains('rc-slider--enhanced')).toBe(false);
+          expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
           cleanup?.();
           resolve();
         }, 16);
