@@ -4,8 +4,6 @@ const ID_ATTR = 'data-theme-dialog-id';
 const LAYOUT_ATTR = 'data-theme-dialog-layout';
 const ACTIONS_ATTR = 'data-theme-dialog-actions';
 const CONTENT_ATTR = 'data-theme-dialog-content';
-const FORM_FIELD_SELECTOR =
-  ":is(input:not([type='hidden']):not([type='file']), select, textarea, .b3-text-field, .b3-select)";
 const IGNORED_CLASSES = new Set(['b3-dialog__container', 'b3-dialog__content', 'protyle']);
 const ID_SELECTORS: Array<[string, string]> = [
   ['.switch-doc', 'recent-docs'],
@@ -24,13 +22,6 @@ function semanticClasses(element: Element | null | undefined): string[] {
   return Array.from(element.classList).filter(
     (name) => !name.startsWith('fn__') && !name.startsWith('b3-dialog__container--') && !IGNORED_CLASSES.has(name)
   );
-}
-
-function isStandardWidth(dialog: HTMLElement): boolean {
-  const width = dialog.querySelector<HTMLElement>('.b3-dialog__container')?.style.width.trim() ?? 'auto';
-  if (!width || width === 'auto') return true;
-  const match = /^([\d.]+)px$/.exec(width);
-  return match ? Number(match[1]) <= 560 : false;
 }
 
 function selectorId(dialog: HTMLElement): string | null {
@@ -57,15 +48,20 @@ function mark(root: ParentNode): void {
     } else {
       dialog.removeAttribute(CONTENT_ATTR);
     }
-    if (content && isStandardWidth(dialog)) {
-      const fields = Array.from(content.querySelectorAll<HTMLElement>(FORM_FIELD_SELECTOR));
-      const singleInput = fields.length === 1 && fields[0]?.tagName === 'INPUT';
-      const layout = content.querySelector('.b3-list, .b3-card, .data-import__list')
-        ? 'list'
-        : fields.length > 1 || (fields.length === 1 && !singleInput)
-          ? 'form'
-          : 'basic';
-      dialog.setAttribute(LAYOUT_ATTR, layout);
+
+    /* 这些弹窗已有宿主唯一 class/key，直接由主题选择器定位，不生成通用 layout/id。 */
+    if (
+      dialog.getAttribute('data-key') === 'dialog-aimcpserver' ||
+      dialog.querySelector('.data-import') ||
+      dialog.querySelector('.date-picker') ||
+      dialog.closest('.date-picker-dialog')
+    ) {
+      dialog.removeAttribute(LAYOUT_ATTR);
+      continue;
+    }
+
+    if (content) {
+      dialog.setAttribute(LAYOUT_ATTR, 'basic');
     } else {
       dialog.removeAttribute(LAYOUT_ATTR);
     }
