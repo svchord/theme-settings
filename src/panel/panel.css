@@ -27,6 +27,18 @@
   outline-offset: 2px;
 }
 
+/*
+ * 滚动容器必须是面板自己：宿主把这条规则写在 #model / #menu 的 ID 选择器里，
+ * 自建抽屉拿不到。交给外层 .fn__flex-1 滚动时，面板底色会跟着内容上移，
+ * 露出抽屉底色，看起来就是颜色分层。
+ * 这是结构问题，不属于任何主题，必须由插件自己兜住。
+ */
+.side-panel--all .config--mobile {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+}
+
 .theme-settings-filtered {
   display: none !important;
 }

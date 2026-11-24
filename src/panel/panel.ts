@@ -145,7 +145,7 @@ export class SettingPanel {
 
     const toggle = toolbar.querySelector<SVGElement>('[data-search-toggle]');
     const searchIcon = toggle?.querySelector('use');
-    let search: HTMLInputElement | null = null;
+    let search: HTMLDivElement | null = null;
     toggle?.addEventListener('click', () => {
       if (search) {
         search.remove();
@@ -155,16 +155,21 @@ export class SettingPanel {
         this.filterMobile(config, '');
         return;
       }
-      search = document.createElement('input');
-      search.className = 'b3-text-field fn__flex-1';
-      search.placeholder = this.options.searchPlaceholder ?? '';
-      search.spellcheck = false;
-      search.style.cssText = 'margin:0 8px;height:32px';
-      search.addEventListener('input', () => this.filterMobile(config, search?.value ?? ''));
+      // 复用宿主主菜单搜索栏的 DOM 结构（.mobile-main-menu__search > input），
+      // 主题对搜索栏的样式和放大镜图标才能一并作用到这里。
+      search = document.createElement('div');
+      search.className = 'mobile-main-menu__search';
+      const input = document.createElement('input');
+      input.className = 'b3-text-field fn__block';
+      input.placeholder = this.options.searchPlaceholder ?? '';
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      input.addEventListener('input', () => this.filterMobile(config, input.value));
+      search.append(input);
       if (toolbarText) toolbarText.classList.add('fn__none');
       toolbar.insertBefore(search, toggle ?? null);
       searchIcon?.setAttribute('xlink:href', '#iconCloseRound');
-      search.focus();
+      input.focus();
     });
   }
 
