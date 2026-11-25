@@ -1,4 +1,5 @@
 import { dialogIdFeature } from './dialog-id';
+import { installProgressFeature } from './install-progress';
 import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { sliderFeature } from './slider';
@@ -13,6 +14,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
   [dialogIdFeature.id, dialogIdFeature],
+  [installProgressFeature.id, installProgressFeature],
 ]);
 
 /** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */

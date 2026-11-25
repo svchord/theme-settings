@@ -1,21 +1,53 @@
 import type { ThemeFeature } from './types';
 
 const ID_ATTR = 'data-theme-dialog-id';
-const LAYOUT_ATTR = 'data-theme-dialog-layout';
+const NOTICE_ATTR = 'data-theme-dialog-notice';
 const ACTIONS_ATTR = 'data-theme-dialog-actions';
-const CONTENT_ATTR = 'data-theme-dialog-content';
-const IGNORED_CLASSES = new Set(['b3-dialog__container', 'b3-dialog__content', 'protyle']);
-const ID_SELECTORS: Array<[string, string]> = [
+
+/**
+ * 弹窗 → 主题 id。按顺序匹配，先命中先用；同一条弹窗只会得到一个 id。
+ * 这些值被 src/patterns/dialog/*.scss 直接引用，增删要同步主题。
+ */
+const ID_RULES: ReadonlyArray<readonly [selector: string, id: string]> = [
   ['.switch-doc', 'recent-docs'],
   ['.document-title-dialog', 'rename'],
   ['.config__panel', 'settings'],
-  ['.config-item', 'notebook-settings'],
+  ['.data-migration__item', 'data-migration'],
   ['.template-manager', 'template-manager'],
   ['.history__repo', 'data-history'],
   ['.history__doc-compare-dialog', 'document-history'],
   ['.history__snapshot-diff-dialog', 'snapshot-diff'],
   ['#commands', 'command-palette'],
 ];
+
+const IGNORED_CLASSES = new Set(['b3-dialog__container', 'b3-dialog__content', 'protyle']);
+
+/**
+ * 只要正文里出现任意一个可交互控件，就不是"纯文本通知"。
+ * 覆盖输入类、开关、下拉、滑块、按钮、可编辑区、拖拽上传区；
+ * 行内代码、加粗、链接这类纯文本标记不在其中，因此不影响判定。
+ */
+const INTERACTIVE_SELECTOR = [
+  'input',
+  'textarea',
+  'select',
+  'button',
+  'a[href]',
+  '[contenteditable]',
+  '[tabindex]',
+  '.b3-text-field',
+  '.b3-select',
+  '.b3-switch',
+  '.b3-slider',
+  '.b3-button',
+  '.b3-radio',
+  '.b3-checkbox',
+  '[data-field]',
+  '[data-panel]',
+  '[data-type]',
+  '.protyle',
+  '.b3-typography img',
+].join(', ');
 
 function semanticClasses(element: Element | null | undefined): string[] {
   if (!element) return [];
@@ -24,14 +56,8 @@ function semanticClasses(element: Element | null | undefined): string[] {
   );
 }
 
-function selectorId(dialog: HTMLElement): string | null {
-  for (const [selector, id] of ID_SELECTORS) {
-    if (dialog.querySelector(selector)) return id;
-  }
-  return null;
-}
-
-function hasPreciseSelector(dialog: HTMLElement): boolean {
+/** 宿主给过具体标识（data-key 或语义 class）时，主题用现成选择器就能命中，不必再发 id。 */
+function hasOwnSelector(dialog: HTMLElement): boolean {
   if (dialog.hasAttribute('data-key')) return true;
   const container = dialog.querySelector('.b3-dialog__container');
   if (semanticClasses(container).length) return true;
@@ -39,47 +65,38 @@ function hasPreciseSelector(dialog: HTMLElement): boolean {
   return semanticClasses(body).length > 0;
 }
 
+function resolveId(dialog: HTMLElement): string | null {
+  for (const [selector, id] of ID_RULES) {
+    if (dialog.querySelector(selector)) return id;
+  }
+  if (hasOwnSelector(dialog)) return null;
+  const title = (dialog.querySelector('.b3-dialog__header')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  return title || null;
+}
+
+/**
+ * 纯文本通知：有正文、有标题、且正文里没有任何可交互控件。
+ * 没有正文的弹窗（如 Mt 这类空壳）不参与，避免把占位弹窗压成 280px。
+ */
+function isNotice(dialog: HTMLElement, content: Element | null): boolean {
+  if (!content) return false;
+  const title = dialog.querySelector('.b3-dialog__header')?.textContent?.trim();
+  if (!title) return false;
+  return !content.querySelector(INTERACTIVE_SELECTOR);
+}
+
 function mark(root: ParentNode): void {
   for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
     const content = dialog.querySelector('.b3-dialog__content');
+
     dialog.setAttribute(ACTIONS_ATTR, dialog.querySelector('.b3-dialog__action:not(.fn__none)') ? 'present' : 'none');
-    if (content) {
-      dialog.setAttribute(CONTENT_ATTR, content.querySelector('.b3-typography, .protyle') ? 'rich' : 'plain');
-    } else {
-      dialog.removeAttribute(CONTENT_ATTR);
-    }
 
-    /* 这些弹窗已有宿主唯一 class/key，直接由主题选择器定位，不生成通用 layout/id。 */
-    if (
-      dialog.getAttribute('data-key') === 'dialog-aimcpserver' ||
-      dialog.querySelector('.data-import') ||
-      dialog.querySelector('.date-picker') ||
-      dialog.closest('.date-picker-dialog')
-    ) {
-      dialog.removeAttribute(LAYOUT_ATTR);
-      continue;
-    }
-
-    if (content) {
-      dialog.setAttribute(LAYOUT_ATTR, 'basic');
-    } else {
-      dialog.removeAttribute(LAYOUT_ATTR);
-    }
-
-    const selector = selectorId(dialog);
-    if (selector) {
-      dialog.setAttribute(ID_ATTR, selector);
-      continue;
-    }
-
-    if (hasPreciseSelector(dialog)) {
-      dialog.removeAttribute(ID_ATTR);
-      continue;
-    }
-
-    const title = (dialog.querySelector('.b3-dialog__header')?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (title) dialog.setAttribute(ID_ATTR, title);
+    const id = resolveId(dialog);
+    if (id) dialog.setAttribute(ID_ATTR, id);
     else dialog.removeAttribute(ID_ATTR);
+
+    if (isNotice(dialog, content)) dialog.setAttribute(NOTICE_ATTR, 'true');
+    else dialog.removeAttribute(NOTICE_ATTR);
   }
 }
 
@@ -109,9 +126,8 @@ export const dialogIdFeature: ThemeFeature = {
       if (frame) cancel(frame);
       for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
         dialog.removeAttribute(ID_ATTR);
-        dialog.removeAttribute(LAYOUT_ATTR);
+        dialog.removeAttribute(NOTICE_ATTR);
         dialog.removeAttribute(ACTIONS_ATTR);
-        dialog.removeAttribute(CONTENT_ATTR);
       }
     };
     signal.addEventListener('abort', cleanup, { once: true });
