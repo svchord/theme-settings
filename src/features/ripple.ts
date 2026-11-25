@@ -17,6 +17,8 @@ const TOUCH_DELAY_MS = 150;
 const EASING_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
 
 const SURFACE_CLASS = 'theme-ripple-surface';
+/** 挂在宿主元素上，让主题能用一个普通 class 选择器判断"这里已经有 ripple"。 */
+const HOST_CLASS = 'theme-ripple-host';
 const STYLE_ID = 'theme-settings-ripple';
 
 const STYLE_TEXT = `
@@ -136,6 +138,11 @@ export const rippleFeature: ThemeFeature = {
       const surface = document.createElement('span');
       surface.className = `${SURFACE_CLASS} ${className}`;
       host.append(surface);
+      /*
+       * 给宿主打标记：主题据此把状态层让给 ripple，避免靠 :has() 反查——
+       * :has() 会改变选择器特异性，导致"清底"规则被"兜底"规则压掉，出现两层状态叠加。
+       */
+      host.classList.add(HOST_CLASS);
       return surface;
     };
 
@@ -325,6 +332,7 @@ export const rippleFeature: ThemeFeature = {
       for (const entry of hosts.values()) {
         entry.growAnimation?.cancel();
         entry.surface.remove();
+        entry.host.classList.remove(HOST_CLASS);
       }
       hosts.clear();
     };
