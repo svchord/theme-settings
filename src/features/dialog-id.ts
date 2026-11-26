@@ -7,20 +7,46 @@ const ACTIONS_ATTR = 'data-theme-dialog-actions';
 /**
  * 弹窗 → 主题 id。按顺序匹配，先命中先用；同一条弹窗只会得到一个 id。
  * 这些值被 src/patterns/dialog/*.scss 直接引用，增删要同步主题。
+ *
+ * 锚点必须来自宿主的硬编码结构（data-key / 元素 id / 语义 class / 独特 data-type），
+ * 不能用标题文本——标题取自 window.siyuan.languages，切换界面语言就会变。
+ * 全部条目由扫描 main.js 的 Dialog 调用点得出。
  */
 const ID_RULES: ReadonlyArray<readonly [selector: string, id: string]> = [
+  // —— 大型面板 ——
   ['.switch-doc', 'recent-docs'],
-  ['.document-title-dialog', 'rename'],
   ['.config__panel', 'settings'],
   ['.data-migration__item', 'data-migration'],
   ['.template-manager', 'template-manager'],
   ['.history__repo', 'data-history'],
   ['.history__doc-compare-dialog', 'document-history'],
   ['.history__snapshot-diff-dialog', 'snapshot-diff'],
-  ['#commands', 'command-palette'],
-];
+  ['.av__collection-tabs', 'automation-manager'],
+  ['.asset-picker', 'asset-picker'],
+  ['.av-related-view__picker', 'related-view-picker'],
 
-const IGNORED_CLASSES = new Set(['b3-dialog__container', 'b3-dialog__content', 'protyle']);
+  // —— 表单类 ——
+  ['#oidcConfigForm', 'oidc'],
+  ['#aiMcpServerName', 'mcp-server'],
+  ['.export-md__content', 'export-markdown'],
+  ['.config-sync-form', 'sync-config'],
+  ['.custom-attr', 'custom-attr'],
+  ['.image-ocr', 'ocr-result'],
+
+  // —— 取色器 ——
+  ['[data-type="inlineStyleList"]', 'color-panel'],
+  ['[data-type="avCustomColorList"]', 'color-panel-av'],
+
+  // —— 小弹窗 ——
+  ['.document-title-dialog', 'rename'],
+  ['#commands', 'command-palette'],
+  ['.emojis', 'emoji-picker'],
+  ['#recentDocsSort', 'recent-docs-sort'],
+  ['#foldTree', 'fold-list'],
+  ['#transactionError', 'transaction-error'],
+  ['#confirmPassword', 'sync-init-key'],
+  ['#ocrImportConfirm', 'ocr-import'],
+];
 
 /**
  * 只要正文里出现任意一个可交互控件，就不是"纯文本通知"。
@@ -49,37 +75,34 @@ const INTERACTIVE_SELECTOR = [
   '.b3-typography img',
 ].join(', ');
 
-function semanticClasses(element: Element | null | undefined): string[] {
-  if (!element) return [];
-  return Array.from(element.classList).filter(
-    (name) => !name.startsWith('fn__') && !name.startsWith('b3-dialog__container--') && !IGNORED_CLASSES.has(name)
-  );
-}
-
-/** 宿主给过具体标识（data-key 或语义 class）时，主题用现成选择器就能命中，不必再发 id。 */
-function hasOwnSelector(dialog: HTMLElement): boolean {
-  if (dialog.hasAttribute('data-key')) return true;
-  const container = dialog.querySelector('.b3-dialog__container');
-  if (semanticClasses(container).length) return true;
-  const body = dialog.querySelector('.b3-dialog__body')?.firstElementChild;
-  return semanticClasses(body).length > 0;
-}
-
+/**
+ * 只按 ID_RULES 匹配，不再按标题兜底——标题来自语言包，切语言就失效。
+ * 未登记的弹窗不发光 id，主题改用宿主自己的 data-key 选择器。
+ */
 function resolveId(dialog: HTMLElement): string | null {
   for (const [selector, id] of ID_RULES) {
     if (dialog.querySelector(selector)) return id;
   }
-  if (hasOwnSelector(dialog)) return null;
-  const title = (dialog.querySelector('.b3-dialog__header')?.textContent ?? '').replace(/\s+/g, ' ').trim();
-  return title || null;
+  return null;
 }
+
+/** 已归类为 form dialog 的 id，不再参与纯文本通知判定。 */
+const FORM_DIALOG_IDS = new Set([
+  'export-markdown',
+  'mcp-server',
+  'oidc',
+  'color-panel',
+  'color-panel-av',
+  'sync-config',
+]);
 
 /**
  * 纯文本通知：有正文、有标题、且正文里没有任何可交互控件。
  * 没有正文的弹窗（如 Mt 这类空壳）不参与，避免把占位弹窗压成 280px。
  */
-function isNotice(dialog: HTMLElement, content: Element | null): boolean {
+function isNotice(dialog: HTMLElement, id: string | null, content: Element | null): boolean {
   if (!content) return false;
+  if (id && FORM_DIALOG_IDS.has(id)) return false;
   const title = dialog.querySelector('.b3-dialog__header')?.textContent?.trim();
   if (!title) return false;
   return !content.querySelector(INTERACTIVE_SELECTOR);
@@ -95,7 +118,7 @@ function mark(root: ParentNode): void {
     if (id) dialog.setAttribute(ID_ATTR, id);
     else dialog.removeAttribute(ID_ATTR);
 
-    if (isNotice(dialog, content)) dialog.setAttribute(NOTICE_ATTR, 'true');
+    if (isNotice(dialog, id, content)) dialog.setAttribute(NOTICE_ATTR, 'true');
     else dialog.removeAttribute(NOTICE_ATTR);
   }
 }
