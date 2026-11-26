@@ -30,6 +30,7 @@ const ID_RULES: ReadonlyArray<readonly [selector: string, id: string]> = [
   ['#aiMcpServerName', 'mcp-server'],
   ['.export-md__content', 'export-markdown'],
   ['.config-sync-form', 'sync-config'],
+  ['.config-item--save-path', 'notebook-settings'],
   ['.custom-attr', 'custom-attr'],
   ['.image-ocr', 'ocr-result'],
 
