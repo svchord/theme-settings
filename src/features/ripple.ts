@@ -139,8 +139,12 @@ export const rippleFeature: ThemeFeature = {
       surface.className = `${SURFACE_CLASS} ${className}`;
       host.append(surface);
       /*
-       * 给宿主打标记：主题据此把状态层让给 ripple，避免靠 :has() 反查——
-       * :has() 会改变选择器特异性，导致"清底"规则被"兜底"规则压掉，出现两层状态叠加。
+       * 只打标记，不清宿主底色。
+       * 曾经尝试在这里内联写 background-color: transparent 来"一劳永逸"地消除
+       * 宿主 hover 层与 ripple 的双层叠加，但插件无法可靠区分"可清除的 hover 底色"
+       * 和"必须保留的状态底色"——例如 --focus 的选中项一被 hover 就被清空，
+       * 且要 hover 之后才能发现，属于静默破坏。
+       * 改由主题侧逐组件清底：漏了只是视觉偏重，不会丢功能。
        */
       host.classList.add(HOST_CLASS);
       return surface;
