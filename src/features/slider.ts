@@ -5,6 +5,9 @@ const DEFAULT_SELECTOR = '.b3-slider';
 const RATIO_PROPERTY = '--slider-ratio';
 const ENHANCED_CLASS = 'theme-slider--enhanced';
 const TRACK_CLASS = 'theme-slider-track';
+const OWNER_ATTRIBUTE = 'data-slider-owner';
+/** 按住拖动期间挂在 input 上：CSS 靠它同时压住滚动隐藏和按压态。 */
+const DraggingClass = 'theme-slider--dragging';
 
 /** 原生 range 的 min/max 可能为空，按 HTML 默认值处理。 */
 function ratioOf(input: HTMLInputElement): number {
@@ -56,6 +59,15 @@ export const sliderFeature: ThemeFeature = {
       if (!parent) return;
       let visual = visuals.get(input);
       if (!visual) {
+        /* 热重载或页面重绘会留下没人认领的装饰层（visuals 已随旧模块销毁），
+         * 不清掉会和新元素叠成两份、把轨道宽度盖成 0。装饰层按 input 的
+         * 归属标记区分，同一父级下其它滑块的装饰层不受影响。 */
+        const currentOwner = input.dataset.sliderOwner ?? '';
+        for (const orphan of Array.from(parent.children)) {
+          if (!orphan.classList.contains('theme-slider-thumb-visual') && !orphan.classList.contains(TRACK_CLASS))
+            continue;
+          if (orphan.getAttribute(OWNER_ATTRIBUTE) === currentOwner) orphan.remove();
+        }
         if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
         const span = document.createElement('span');
         span.className = 'theme-slider-thumb-visual';
@@ -73,6 +85,11 @@ export const sliderFeature: ThemeFeature = {
         const active = makeTrack('active');
         const inactive = makeTrack('inactive');
 
+        /* 归属标记：热重载后靠它认出哪些装饰层属于当前 input。 */
+        const owner = String(Math.random()).slice(2);
+        input.dataset.sliderOwner = owner;
+        for (const element of [active, inactive, span]) element.setAttribute(OWNER_ATTRIBUTE, owner);
+
         parent.append(active, inactive, span);
         visual = { span, parent, active, inactive };
         visuals.set(input, visual);
@@ -84,27 +101,30 @@ export const sliderFeature: ThemeFeature = {
       const trackHeight = Number.parseFloat(style.getPropertyValue('--slider-track-height')) || 12;
       const gap = Number.parseFloat(style.getPropertyValue('--slider-gap')) || 4;
       const ratio = ratioOf(input);
-      const width = input.clientWidth;
 
-      /* 装饰层是 input 的同级子元素，跟着父级一起旋转。动态滚动条的父级是
-       * rotate(90deg)，所以这里一律用未旋转的局部坐标：本地 4×32 的 thumb
-       * 转出来正好是横躺的 32×4，无需换算。 */
-      const center = (width - length) * ratio + length / 2;
+      /* 装饰层是 input 的同级子元素，跟着父级一起旋转。局部宽高不用换算：
+       * 本地 4×32 的 thumb 转出来正好是横躺的 32×4。
+       * 但行程长度要取沿轴那一维：桌面滚动条是 200×32（沿轴 = clientWidth），
+       * 移动端胶囊里是 32×168（沿轴 = clientHeight）。取较长一维两者都对。 */
+      const along = Math.max(input.clientWidth, input.clientHeight);
+      const center = (along - length) * ratio + length / 2;
+      /* 跨轴居中在两种朝向下都用局部高：旋转后局部 y 绕中心镜像，
+       * 按局部高居中等价于按视觉宽居中。 */
       const top = input.offsetTop + (input.clientHeight - trackHeight) / 2;
 
       visual.span.style.width = `${length}px`;
       visual.span.style.height = `${thickness}px`;
-      visual.span.style.left = `${input.offsetLeft + (width - length) * ratio}px`;
+      visual.span.style.left = `${input.offsetLeft + (along - length) * ratio}px`;
       visual.span.style.top = `${input.offsetTop + (input.clientHeight - thickness) / 2}px`;
       visual.span.style.backgroundColor = style.color;
 
       /* 两段轨道在 thumb 两侧各让出 gap；圆角和颜色都由 CSS 给，这里只写几何。 */
       const seamStart = Math.max(0, center - length / 2 - gap);
-      const seamEnd = Math.min(width, center + length / 2 + gap);
+      const seamEnd = Math.min(along, center + length / 2 + gap);
 
       for (const [element, start, end] of [
         [visual.active, 0, seamStart],
-        [visual.inactive, seamEnd, width],
+        [visual.inactive, seamEnd, along],
       ] as const) {
         /* 高度交给 CSS 的 --slider-track-h：圆角要用它算半高，否则 9999px
          * 与 2px 混用会被浏览器按比例压扁成 0。 */
@@ -176,6 +196,51 @@ export const sliderFeature: ThemeFeature = {
 
     root.addEventListener('input', onInput, { capture: true, signal });
     root.addEventListener('change', onInput, { capture: true, signal });
+
+    /* 触屏上思源会接管滑动条：pointerdown 里 preventDefault 掉原生 range 拖动，
+     * 再用 pointermove 直接给 input.value 赋值（见主程序 protyle-scroll 的
+     * pointerdown/pointermove 处理）。给 .value 赋值不会派发 input 事件，
+     * 装饰层收不到任何通知，拖动期间就完全不动，直到松手 setIndex 才跳一次。
+     * 所以在按住期间用 rAF 轮询重算，松手时补最后一帧。 */
+    let dragInput: HTMLInputElement | null = null;
+    let dragFrame = 0;
+    const stopDrag = (): void => {
+      if (dragFrame !== 0) cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
+      if (dragInput) {
+        dragInput.classList.remove(DraggingClass);
+        sync(dragInput);
+      }
+      dragInput = null;
+    };
+    const tickDrag = (): void => {
+      if (!dragInput) return;
+      sync(dragInput);
+      dragFrame = requestAnimationFrame(tickDrag);
+    };
+    const onPointerDown = (event: Event): void => {
+      if (!(event.target instanceof HTMLInputElement) || !matches(event.target)) return;
+      stopDrag();
+      dragInput = event.target;
+      dragInput.classList.add(DraggingClass);
+      dragFrame = requestAnimationFrame(tickDrag);
+    };
+    root.addEventListener('pointerdown', onPointerDown, { capture: true, signal });
+    document.addEventListener('pointerup', stopDrag, { capture: true, signal });
+    document.addEventListener('pointercancel', stopDrag, { capture: true, signal });
+    /* 兜底：思源在 pointerdown 里 setPointerCapture 后事件会被重定向，
+     * 万一漏了 pointerup，拖动状态会永久残留（手柄一直停在 2dp）。
+     * 这里在每次指针移动时校正：没有按键按下就强制收尾。 */
+    document.addEventListener(
+      'pointermove',
+      (event: Event) => {
+        if (dragInput === null) return;
+        if (event instanceof PointerEvent && event.buttons === 0) stopDrag();
+      },
+      { capture: true, passive: true, signal }
+    );
+    /* 页面切走/失焦时也要收尾，否则类名会留到下次交互。 */
+    window.addEventListener('blur', stopDrag, { signal });
     window.addEventListener('resize', scheduleSyncAll, { signal });
     /* 装饰 thumb 的颜色取自计算样式；换种子色后必须重读，否则内联颜色停在旧值。 */
     document.addEventListener(VARS_CHANGED_EVENT, scheduleSyncAll, { signal });
@@ -202,6 +267,7 @@ export const sliderFeature: ThemeFeature = {
     signal.addEventListener('abort', () => {
       observer.disconnect();
       resizeObserver?.disconnect();
+      stopDrag();
       if (timer !== undefined) window.clearTimeout(timer);
     });
 
