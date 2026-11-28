@@ -17,7 +17,7 @@ const STYLE_ID = 'theme-settings-color-style';
 const STYLE_TEXT = `
 .${PANEL_CLASS} {
   position: fixed;
-  /* 宿主设置弹窗是 z-index 19；面板必须压在它之上才可见。 */
+  /* 兜底层级；实际值由 syncLayer() 按宿主当前计数覆盖，写死会被之后打开的弹窗盖住。 */
   z-index: 30;
   width: 300px;
   max-height: calc(100vh - 16px);
@@ -183,6 +183,17 @@ function paintSlider(slider: Slider, next: number): void {
   if (changed) slider.input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/**
+ * 宿主每次开弹窗都取 ++window.siyuan.zIndex，这个计数在会话内单调递增，
+ * 所以任何写死的层级迟早会被盖住。取当前计数 +1，并同步推进计数，
+ * 让之后打开的弹窗仍然排在本面板之上。
+ */
+function syncLayer(panel: HTMLElement): void {
+  const siyuan = window.siyuan;
+  if (!siyuan || typeof siyuan.zIndex !== 'number') return;
+  panel.style.zIndex = String(++siyuan.zIndex);
+}
+
 function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
   const rect = anchor.getBoundingClientRect();
   const size = panel.getBoundingClientRect();
@@ -304,6 +315,7 @@ export function openColorPicker(options: ColorPickerOptions): void {
   panel.append(hexRow, sliders, actions);
 
   document.body.append(panel);
+  syncLayer(panel);
   positionPanel(panel, options.anchor);
 
   const close = () => {

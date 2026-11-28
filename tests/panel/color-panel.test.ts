@@ -36,4 +36,28 @@ describe('openColorPicker', () => {
     panel?.querySelector<HTMLElement>('.b3-button:not(.b3-button--text)')?.click();
     expect(document.querySelector('.theme-settings-color-panel')).toBeNull();
   });
+
+  it('层级跟随宿主的递增计数，不能写死被之后打开的弹窗盖住', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    // 宿主每开一个弹窗取 ++siyuan.zIndex，计数会一路涨到写死的 30 以上。
+    const siyuan = { zIndex: 41 };
+    Object.defineProperty(window, 'siyuan', { value: siyuan, configurable: true, writable: true });
+
+    openColorPicker({
+      title: '种子色',
+      value: '#0b57d0',
+      defaultValue: '#0b57d0',
+      anchor,
+      t: (key) => key,
+      onChange: () => {},
+    });
+
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel');
+    expect(panel?.style.zIndex).toBe('42');
+    // 计数同步推进，之后打开的弹窗才会排在本面板之上。
+    expect(siyuan.zIndex).toBe(42);
+
+    panel?.querySelector<HTMLElement>('.b3-button:not(.b3-button--text)')?.click();
+  });
 });
