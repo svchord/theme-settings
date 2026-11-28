@@ -4,6 +4,7 @@ import type { ThemeFeature } from './types';
 const DEFAULT_SELECTOR = '.b3-slider';
 const RATIO_PROPERTY = '--slider-ratio';
 const ENHANCED_CLASS = 'theme-slider--enhanced';
+const TRACK_CLASS = 'theme-slider-track';
 
 /** 原生 range 的 min/max 可能为空，按 HTML 默认值处理。 */
 function ratioOf(input: HTMLInputElement): number {
@@ -15,35 +16,27 @@ function ratioOf(input: HTMLInputElement): number {
 }
 
 /**
- * 把滑块的实时进度写成 --slider-ratio，并补一个带 border-radius 的装饰 thumb：
- * background-image 做不出真正的圆角手柄。普通滑块和动态滚动条使用同一套比例逻辑，
- * 动态滚动条的横向外观由父级 rotate(90deg) 和同一组几何参数得到。
+ * 滑块的轨道必须拆成两段真实元素才能给出 M3 的非对称圆角：外端 full、
+ * 贴缝端 4dp。背景图只能画直角矩形，所以这里把 active/inactive 两段和
+ * 视觉 thumb 都做成绝对定位的 span，几何由 JS 算、圆角和颜色由主题 CSS 给。
+ * 进度写成 --slider-ratio，动态滚动条靠父级 rotate(90deg) 复用同一套几何。
  */
 export const sliderFeature: ThemeFeature = {
   id: 'slider',
   title: { default: 'Slider', 'zh-CN': '滑块' },
-  settings: [
-    {
-      id: 'slider-enhanced',
-      type: 'switch',
-      title: { default: 'Enhanced slider', 'zh-CN': '滑块增强' },
-      description: {
-        default: 'Syncs slider progress from its actual value. Turn off to use the CSS-only fallback.',
-        'zh-CN': '由插件实时同步滑块进度；关闭后回退到纯 CSS 的进度显示。',
-      },
-      default: true,
-      apply: { kind: 'attribute', name: 'data-theme-slider', on: 'on', off: 'off' },
-    },
-  ],
-  mount({ root, options, getValues, signal }) {
+  mount({ root, options, signal }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
-    const isEnabled = () => getValues()['slider-enhanced'] !== false;
-    const applied = new Set<HTMLInputElement>();
     const visuals = new Map<
       HTMLInputElement,
-      { span: HTMLSpanElement; parent: HTMLElement; position: string; backgroundImage: string }
+      {
+        span: HTMLSpanElement;
+        parent: HTMLElement;
+        active: HTMLSpanElement;
+        inactive: HTMLSpanElement;
+      }
     >();
+
     const resizeObserver =
       typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleSyncAll()) : undefined;
 
@@ -51,10 +44,11 @@ export const sliderFeature: ThemeFeature = {
       const visual = visuals.get(input);
       if (!visual) return;
       visual.span.remove();
-      visual.parent.style.position = visual.position;
-      if (visual.backgroundImage) input.style.setProperty('background-image', visual.backgroundImage);
-      else input.style.removeProperty('background-image');
+      visual.active.remove();
+      visual.inactive.remove();
       visuals.delete(input);
+      input.style.removeProperty(RATIO_PROPERTY);
+      input.classList.remove(ENHANCED_CLASS);
     };
 
     const syncVisual = (input: HTMLInputElement): void => {
@@ -62,44 +56,72 @@ export const sliderFeature: ThemeFeature = {
       if (!parent) return;
       let visual = visuals.get(input);
       if (!visual) {
-        const position = parent.style.position;
         if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
         const span = document.createElement('span');
         span.className = 'theme-slider-thumb-visual';
         span.setAttribute('aria-hidden', 'true');
         span.style.cssText = 'position:absolute;border-radius:9999px;pointer-events:none;z-index:2;';
-        parent.append(span);
-        visual = { span, parent, position, backgroundImage: input.style.getPropertyValue('background-image') };
+
+        /* 两段轨道：只有真实 border-radius 才能给出 M3 的非对称圆角。 */
+        const makeTrack = (modifier: string): HTMLSpanElement => {
+          const element = document.createElement('span');
+          element.className = `${TRACK_CLASS} ${TRACK_CLASS}--${modifier}`;
+          element.setAttribute('aria-hidden', 'true');
+          element.style.zIndex = '1';
+          return element;
+        };
+        const active = makeTrack('active');
+        const inactive = makeTrack('inactive');
+
+        parent.append(active, inactive, span);
+        visual = { span, parent, active, inactive };
         visuals.set(input, visual);
       }
 
       const style = getComputedStyle(input);
       const length = Number.parseFloat(style.getPropertyValue('--slider-thumb-length')) || 4;
       const thickness = Number.parseFloat(style.getPropertyValue('--slider-thumb-thickness')) || input.clientHeight;
+      const trackHeight = Number.parseFloat(style.getPropertyValue('--slider-track-height')) || 12;
+      const gap = Number.parseFloat(style.getPropertyValue('--slider-gap')) || 4;
       const ratio = ratioOf(input);
+      const width = input.clientWidth;
+
+      /* 装饰层是 input 的同级子元素，跟着父级一起旋转。动态滚动条的父级是
+       * rotate(90deg)，所以这里一律用未旋转的局部坐标：本地 4×32 的 thumb
+       * 转出来正好是横躺的 32×4，无需换算。 */
+      const center = (width - length) * ratio + length / 2;
+      const top = input.offsetTop + (input.clientHeight - trackHeight) / 2;
+
       visual.span.style.width = `${length}px`;
       visual.span.style.height = `${thickness}px`;
-      visual.span.style.left = `${input.offsetLeft + (input.clientWidth - length) * ratio}px`;
+      visual.span.style.left = `${input.offsetLeft + (width - length) * ratio}px`;
       visual.span.style.top = `${input.offsetTop + (input.clientHeight - thickness) / 2}px`;
       visual.span.style.backgroundColor = style.color;
+
+      /* 两段轨道在 thumb 两侧各让出 gap；圆角和颜色都由 CSS 给，这里只写几何。 */
+      const seamStart = Math.max(0, center - length / 2 - gap);
+      const seamEnd = Math.min(width, center + length / 2 + gap);
+
+      for (const [element, start, end] of [
+        [visual.active, 0, seamStart],
+        [visual.inactive, seamEnd, width],
+      ] as const) {
+        /* 高度交给 CSS 的 --slider-track-h：圆角要用它算半高，否则 9999px
+         * 与 2px 混用会被浏览器按比例压扁成 0。 */
+        element.style.setProperty('--slider-track-h', `${trackHeight}px`);
+        /* 取整到物理像素：半像素落点会把圆角的抗锯齿摊平到相邻像素。 */
+        element.style.left = `${Math.round(input.offsetLeft + start)}px`;
+        element.style.top = `${Math.round(top)}px`;
+        element.style.width = `${Math.round(Math.max(0, end - start))}px`;
+      }
       resizeObserver?.observe(input);
       resizeObserver?.observe(parent);
-      /* overlay 负责视觉 thumb，避免 CSS 背景图始终是直角矩形。 */
-      input.style.setProperty('background-image', 'none');
     };
 
     const sync = (input: HTMLInputElement): void => {
-      if (!isEnabled()) {
-        input.style.removeProperty(RATIO_PROPERTY);
-        input.classList.remove(ENHANCED_CLASS);
-        removeVisual(input);
-        applied.delete(input);
-        return;
-      }
       input.style.setProperty(RATIO_PROPERTY, ratioOf(input).toFixed(4));
       input.classList.add(ENHANCED_CLASS);
       syncVisual(input);
-      applied.add(input);
     };
 
     const matches = (target: Element): boolean => {
@@ -119,33 +141,20 @@ export const sliderFeature: ThemeFeature = {
     };
 
     const syncAll = (): void => {
-      if (isEnabled()) {
-        let found: NodeListOf<HTMLInputElement>;
-        try {
-          found = root.querySelectorAll<HTMLInputElement>(selector);
-        } catch {
-          return;
-        }
-        const current = new Set<HTMLInputElement>();
-        for (const input of found) {
-          current.add(input);
-          sync(input);
-        }
-        for (const input of applied) {
-          if (current.has(input)) continue;
-          input.style.removeProperty(RATIO_PROPERTY);
-          input.classList.remove(ENHANCED_CLASS);
-          removeVisual(input);
-          applied.delete(input);
-        }
+      let found: NodeListOf<HTMLInputElement>;
+      try {
+        found = root.querySelectorAll<HTMLInputElement>(selector);
+      } catch {
         return;
       }
-      for (const input of applied) {
-        input.style.removeProperty(RATIO_PROPERTY);
-        input.classList.remove(ENHANCED_CLASS);
-        removeVisual(input);
+      const current = new Set<HTMLInputElement>();
+      for (const input of found) {
+        current.add(input);
+        sync(input);
       }
-      applied.clear();
+      for (const input of visuals.keys()) {
+        if (!current.has(input)) removeVisual(input);
+      }
     };
 
     const onInput = (event: Event): void => {
@@ -175,13 +184,6 @@ export const sliderFeature: ThemeFeature = {
       for (const record of records) {
         if (record.type === 'attributes') {
           const target = record.target;
-          if (
-            target === root &&
-            (record.attributeName === 'data-theme-slider' ||
-              record.attributeName === 'data-theme-mode' ||
-              record.attributeName === 'data-rc-style')
-          )
-            return scheduleSyncAll();
           if (target instanceof Element && matches(target)) return scheduleSyncAll();
           continue;
         }
@@ -195,7 +197,7 @@ export const sliderFeature: ThemeFeature = {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['min', 'max', 'value', 'data-theme-slider', 'data-theme-mode', 'data-rc-style'],
+      attributeFilter: ['min', 'max', 'value'],
     });
     signal.addEventListener('abort', () => {
       observer.disconnect();
@@ -205,12 +207,7 @@ export const sliderFeature: ThemeFeature = {
 
     syncAll();
     return () => {
-      for (const input of applied) {
-        input.style.removeProperty(RATIO_PROPERTY);
-        input.classList.remove(ENHANCED_CLASS);
-        removeVisual(input);
-      }
-      applied.clear();
+      for (const input of visuals.keys()) removeVisual(input);
     };
   },
 };

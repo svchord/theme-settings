@@ -1,23 +1,33 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { VARS_CHANGED_EVENT } from '@/apply/applier';
 import type { ThemeConfig } from '@/config/types';
 import { sliderFeature } from '@/features/slider';
 
 const config: ThemeConfig = { tabs: [], texts: {} };
 
-function mount(enabled = true) {
+const live: AbortController[] = [];
+
+function mount() {
   const controller = new AbortController();
+  live.push(controller);
   const cleanup = sliderFeature.mount({
     root: document.documentElement,
     config,
     options: {},
-    getValues: () => ({ 'slider-enhanced': enabled }),
+    getValues: () => ({}),
     signal: controller.signal,
   });
   return { controller, cleanup };
 }
 
 describe('sliderFeature', () => {
+  /* 每个用例独立 DOM。上一个用例若在断言处提前退出，它的 observer 还活着，
+   * 清空 DOM 会被当成节点移除并重新挂载，污染下一个用例的计数。 */
+  beforeEach(() => {
+    for (const controller of live.splice(0)) controller.abort();
+    document.body.innerHTML = '';
+  });
+
   it('按原生 value 写入 --slider-ratio，并在 input 时更新', () => {
     document.body.innerHTML =
       '<input class="b3-slider" type="range" min="9" max="72" value="16"><input class="b3-slider" type="range" min="0" max="100" value="50">';
@@ -82,37 +92,33 @@ describe('sliderFeature', () => {
     });
   });
 
-  it('关闭时不写内联变量，开启后补写', () => {
+  it('新增的滑块会被补上装饰层', () => {
     document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="10" value="5">';
-    const values: Record<string, boolean> = { 'slider-enhanced': false };
-    const controller = new AbortController();
-    const cleanup = sliderFeature.mount({
-      root: document.documentElement,
-      config,
-      options: {},
-      getValues: () => values,
-      signal: controller.signal,
-    });
-    const input = document.querySelector<HTMLInputElement>('.b3-slider');
-    if (!input) throw new Error('missing slider');
-    expect(input.style.getPropertyValue('--slider-ratio')).toBe('');
-    expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
-
-    values['slider-enhanced'] = true;
-    document.documentElement.setAttribute('data-theme-slider', 'on');
+    const { cleanup } = mount();
+    const added = document.createElement('input');
+    added.className = 'b3-slider';
+    added.type = 'range';
+    added.min = '0';
+    added.max = '10';
+    added.value = '5';
+    document.body.append(added);
     return new Promise<void>((resolve) => {
       setTimeout(() => {
-        expect(input.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
-        expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
-        values['slider-enhanced'] = false;
-        document.documentElement.setAttribute('data-theme-slider', 'off');
-        setTimeout(() => {
-          expect(input.style.getPropertyValue('--slider-ratio')).toBe('');
-          expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
-          cleanup?.();
-          resolve();
-        }, 16);
+        expect(added.classList.contains('theme-slider--enhanced')).toBe(true);
+        expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
+        cleanup?.();
+        resolve();
       }, 16);
     });
+  });
+
+  it('两段轨道是真实元素，随装饰层一起挂载和摘除', () => {
+    document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="100" value="0">';
+    const { cleanup } = mount();
+    expect(document.querySelectorAll('.theme-slider-track--active')).toHaveLength(1);
+    expect(document.querySelectorAll('.theme-slider-track--inactive')).toHaveLength(1);
+
+    cleanup?.();
+    expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(0);
   });
 });
