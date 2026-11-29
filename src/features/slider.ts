@@ -96,43 +96,57 @@ export const sliderFeature: ThemeFeature = {
       }
 
       const style = getComputedStyle(input);
+      const vertical = input.clientHeight > input.clientWidth;
+      /* --slider-thumb-length 是「沿轴长度」、--slider-thumb-thickness 是
+       * 「跨轴厚度」，两者和朝向无关：横向 thumb 是 4 宽 44 高（沿轴 4），
+       * 纵向 thumb 是 44 宽 4 高（沿轴 4），所以这里不用互换。 */
       const length = Number.parseFloat(style.getPropertyValue('--slider-thumb-length')) || 4;
       const thickness = Number.parseFloat(style.getPropertyValue('--slider-thumb-thickness')) || input.clientHeight;
       const trackHeight = Number.parseFloat(style.getPropertyValue('--slider-track-height')) || 12;
       const gap = Number.parseFloat(style.getPropertyValue('--slider-gap')) || 4;
       const ratio = ratioOf(input);
 
-      /* 装饰层是 input 的同级子元素，跟着父级一起旋转。局部宽高不用换算：
-       * 本地 4×32 的 thumb 转出来正好是横躺的 32×4。
-       * 但行程长度要取沿轴那一维：桌面滚动条是 200×32（沿轴 = clientWidth），
-       * 移动端胶囊里是 32×168（沿轴 = clientHeight）。取较长一维两者都对。 */
-      const along = Math.max(input.clientWidth, input.clientHeight);
-      const center = (along - length) * ratio + length / 2;
-      /* 跨轴居中在两种朝向下都用局部高：旋转后局部 y 绕中心镜像，
-       * 按局部高居中等价于按视觉宽居中。 */
-      const top = input.offsetTop + (input.clientHeight - trackHeight) / 2;
+      /* 两种朝向共用一套算法，只是把「沿轴」和「跨轴」映射到不同的 CSS 属性：
+       * 横向滑块沿轴是 x（left/width），纵向滑块沿轴是 y（top/height）。
+       * 判据用 clientHeight > clientWidth：纵向 range 靠 writing-mode 撑高。 */
+      const along = vertical ? input.clientHeight : input.clientWidth;
+      const across = vertical ? input.clientWidth : input.clientHeight;
 
-      visual.span.style.width = `${length}px`;
-      visual.span.style.height = `${thickness}px`;
-      visual.span.style.left = `${input.offsetLeft + (along - length) * ratio}px`;
-      visual.span.style.top = `${input.offsetTop + (input.clientHeight - thickness) / 2}px`;
+      const center = (along - length) * ratio + length / 2;
+      const seamStart = Math.max(0, center - length / 2 - gap);
+      const seamEnd = Math.min(along, center + length / 2 + gap);
+      const crossOffset = (across - trackHeight) / 2;
+
+      /* 视觉 thumb：沿轴方向是 length，跨轴方向是 thickness。 */
+      const spanStart = (along - length) * ratio;
+      const spanCross = (across - thickness) / 2;
+      visual.span.style.width = `${vertical ? thickness : length}px`;
+      visual.span.style.height = `${vertical ? length : thickness}px`;
+      visual.span.style.left = `${input.offsetLeft + (vertical ? spanCross : spanStart)}px`;
+      visual.span.style.top = `${input.offsetTop + (vertical ? spanStart : spanCross)}px`;
       visual.span.style.backgroundColor = style.color;
 
       /* 两段轨道在 thumb 两侧各让出 gap；圆角和颜色都由 CSS 给，这里只写几何。 */
-      const seamStart = Math.max(0, center - length / 2 - gap);
-      const seamEnd = Math.min(along, center + length / 2 + gap);
-
       for (const [element, start, end] of [
         [visual.active, 0, seamStart],
         [visual.inactive, seamEnd, along],
       ] as const) {
-        /* 高度交给 CSS 的 --slider-track-h：圆角要用它算半高，否则 9999px
+        /* 跨轴尺寸交给 CSS 的 --slider-track-h：圆角要用它算半高，否则 9999px
          * 与 2px 混用会被浏览器按比例压扁成 0。 */
         element.style.setProperty('--slider-track-h', `${trackHeight}px`);
+        const extent = Math.max(0, end - start);
         /* 取整到物理像素：半像素落点会把圆角的抗锯齿摊平到相邻像素。 */
-        element.style.left = `${Math.round(input.offsetLeft + start)}px`;
-        element.style.top = `${Math.round(top)}px`;
-        element.style.width = `${Math.round(Math.max(0, end - start))}px`;
+        if (vertical) {
+          element.style.left = `${Math.round(input.offsetLeft + crossOffset)}px`;
+          element.style.top = `${Math.round(input.offsetTop + start)}px`;
+          element.style.width = `${trackHeight}px`;
+          element.style.height = `${Math.round(extent)}px`;
+        } else {
+          element.style.left = `${Math.round(input.offsetLeft + start)}px`;
+          element.style.top = `${Math.round(input.offsetTop + crossOffset)}px`;
+          element.style.width = `${Math.round(extent)}px`;
+          element.style.height = `${trackHeight}px`;
+        }
       }
       resizeObserver?.observe(input);
       resizeObserver?.observe(parent);
@@ -245,11 +259,20 @@ export const sliderFeature: ThemeFeature = {
     /* 装饰 thumb 的颜色取自计算样式；换种子色后必须重读，否则内联颜色停在旧值。 */
     document.addEventListener(VARS_CHANGED_EVENT, scheduleSyncAll, { signal });
 
+    /* 思源滚动文档时走 setCurrentIndex：直接给 input.value 赋值，不派发 input/change，
+     * 也不改 value 属性，所以事件监听和 value 的 attributeFilter 都收不到。
+     * 但它改完 value 必然紧跟 updateLabel()，把 "Blocks a/b" 写进滚动条容器的
+     * aria-label——那是真实的属性变更，观察它就够，不必去改 input 的取值行为。 */
+    const LABEL_ATTRIBUTE = 'aria-label';
+    const isBarLabel = (element: Element): boolean =>
+      element.hasAttribute(LABEL_ATTRIBUTE) && element.querySelector(selector) !== null;
+
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === 'attributes') {
           const target = record.target;
-          if (target instanceof Element && matches(target)) return scheduleSyncAll();
+          if (!(target instanceof Element)) continue;
+          if (matches(target) || isBarLabel(target)) return scheduleSyncAll();
           continue;
         }
         for (const node of record.addedNodes) {
@@ -262,7 +285,7 @@ export const sliderFeature: ThemeFeature = {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['min', 'max', 'value'],
+      attributeFilter: ['min', 'max', 'value', LABEL_ATTRIBUTE],
     });
     signal.addEventListener('abort', () => {
       observer.disconnect();

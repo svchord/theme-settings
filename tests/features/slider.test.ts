@@ -112,6 +112,30 @@ describe('sliderFeature', () => {
     });
   });
 
+  /* 思源的 setCurrentIndex 只写 input.value，不派发事件、也不改 value 属性，
+   * 随后紧跟 updateLabel() 把 "Blocks a/b" 写进滚动条容器的 aria-label。
+   * 旧实现只监听 input/change，于是点上下按钮后文档滚到底了、手柄还停在原处。 */
+  it('宿主的 aria-label 更新会带动 --slider-ratio 重算', () => {
+    document.body.innerHTML =
+      '<div class="protyle-scroll__bar" aria-label="Blocks 20/20"><input class="b3-slider" type="range" min="1" max="20" value="20"></div>';
+    const { cleanup } = mount();
+    const input = document.querySelector<HTMLInputElement>('.b3-slider');
+    const bar = document.querySelector<HTMLElement>('.protyle-scroll__bar');
+    if (!input || !bar) throw new Error('missing slider');
+    expect(input.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
+
+    // 复刻 setCurrentIndex：先写 value，再写 aria-label，全程不派发事件。
+    input.value = '1';
+    bar.setAttribute('aria-label', 'Blocks 1/20');
+    return new Promise<void>((resolve) => {
+      setTimeout(() => {
+        expect(input.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
+        cleanup?.();
+        resolve();
+      }, 16);
+    });
+  });
+
   it('两段轨道是真实元素，随装饰层一起挂载和摘除', () => {
     document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="100" value="0">';
     const { cleanup } = mount();
