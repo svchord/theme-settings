@@ -3,10 +3,22 @@ import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-slider';
 const RATIO_PROPERTY = '--slider-ratio';
+/** 插件写在 input 父级上的测量值，主题据此用 CSS calc 摆放轨道和手柄。 */
+const GEOMETRY_PROPERTIES = [RATIO_PROPERTY, '--slider-x', '--slider-y', '--slider-along', '--slider-across'] as const;
+/** 主题在自己身上声明的几何参数。轨道和手柄是 input 的兄弟元素，继承不到
+ *  input 的属性，所以这里把它们镜像到父级，主题直接写在 .b3-slider 上即可。 */
+const THEME_PROPERTIES = [
+  '--slider-thumb-length',
+  '--slider-thumb-thickness',
+  '--slider-track-height',
+  '--slider-gap',
+] as const;
+/** 插件按 input 的计算样式写入，供主题取用；和主题参数一起在清理时移除。 */
+const COLOR_PROPERTY = '--slider-color';
 const ENHANCED_CLASS = 'theme-slider--enhanced';
 const TRACK_CLASS = 'theme-slider-track';
 const OWNER_ATTRIBUTE = 'data-slider-owner';
-/** 按住拖动期间挂在 input 上：CSS 靠它同时压住滚动隐藏和按压态。 */
+/** 按住拖动期间挂在 input 上：CSS 靠它压住按压态。 */
 const DraggingClass = 'theme-slider--dragging';
 
 /** 原生 range 的 min/max 可能为空，按 HTML 默认值处理。 */
@@ -22,7 +34,8 @@ function ratioOf(input: HTMLInputElement): number {
  * 滑块的轨道必须拆成两段真实元素才能给出 M3 的非对称圆角：外端 full、
  * 贴缝端 4dp。背景图只能画直角矩形，所以这里把 active/inactive 两段和
  * 视觉 thumb 都做成绝对定位的 span，几何由 JS 算、圆角和颜色由主题 CSS 给。
- * 进度写成 --slider-ratio，动态滚动条靠父级 rotate(90deg) 复用同一套几何。
+ * 进度写成 --slider-ratio。动态滚动条不再旋转，靠 writing-mode: vertical-lr
+ * 把同一个 input 变成纵向 range，所以这套几何按轴（vertical）切换即可复用。
  */
 export const sliderFeature: ThemeFeature = {
   id: 'slider',
@@ -50,7 +63,9 @@ export const sliderFeature: ThemeFeature = {
       visual.active.remove();
       visual.inactive.remove();
       visuals.delete(input);
-      input.style.removeProperty(RATIO_PROPERTY);
+      for (const name of [...GEOMETRY_PROPERTIES, ...THEME_PROPERTIES, COLOR_PROPERTY]) {
+        visual.parent.style.removeProperty(name);
+      }
       input.classList.remove(ENHANCED_CLASS);
     };
 
@@ -72,7 +87,9 @@ export const sliderFeature: ThemeFeature = {
         const span = document.createElement('span');
         span.className = 'theme-slider-thumb-visual';
         span.setAttribute('aria-hidden', 'true');
-        span.style.cssText = 'position:absolute;border-radius:9999px;pointer-events:none;z-index:2;';
+        /* 只写布局必需的三个属性。形状和颜色是设计选择，内联写死会让第三方
+         * 主题只能靠 !important 覆盖。 */
+        span.style.cssText = 'position:absolute;pointer-events:none;z-index:2;';
 
         /* 两段轨道：只有真实 border-radius 才能给出 M3 的非对称圆角。 */
         const makeTrack = (modifier: string): HTMLSpanElement => {
@@ -95,65 +112,30 @@ export const sliderFeature: ThemeFeature = {
         visuals.set(input, visual);
       }
 
-      const style = getComputedStyle(input);
+      /* 只写测量值，不写视觉公式：轨道和手柄的位置由主题用 CSS calc 从
+       * --slider-ratio 推出。留白、尺寸、朝向因此都归主题，插件不含 M3 假设。
+       * 变量必须挂在 parent 上——两段轨道是 input 的兄弟元素，继承不到
+       * input 自己的自定义属性。 */
       const vertical = input.clientHeight > input.clientWidth;
-      /* --slider-thumb-length 是「沿轴长度」、--slider-thumb-thickness 是
-       * 「跨轴厚度」，两者和朝向无关：横向 thumb 是 4 宽 44 高（沿轴 4），
-       * 纵向 thumb 是 44 宽 4 高（沿轴 4），所以这里不用互换。 */
-      const length = Number.parseFloat(style.getPropertyValue('--slider-thumb-length')) || 4;
-      const thickness = Number.parseFloat(style.getPropertyValue('--slider-thumb-thickness')) || input.clientHeight;
-      const trackHeight = Number.parseFloat(style.getPropertyValue('--slider-track-height')) || 12;
-      const gap = Number.parseFloat(style.getPropertyValue('--slider-gap')) || 4;
-      const ratio = ratioOf(input);
-
-      /* 两种朝向共用一套算法，只是把「沿轴」和「跨轴」映射到不同的 CSS 属性：
-       * 横向滑块沿轴是 x（left/width），纵向滑块沿轴是 y（top/height）。
-       * 判据用 clientHeight > clientWidth：纵向 range 靠 writing-mode 撑高。 */
       const along = vertical ? input.clientHeight : input.clientWidth;
       const across = vertical ? input.clientWidth : input.clientHeight;
-
-      const center = (along - length) * ratio + length / 2;
-      const seamStart = Math.max(0, center - length / 2 - gap);
-      const seamEnd = Math.min(along, center + length / 2 + gap);
-      const crossOffset = (across - trackHeight) / 2;
-
-      /* 视觉 thumb：沿轴方向是 length，跨轴方向是 thickness。 */
-      const spanStart = (along - length) * ratio;
-      const spanCross = (across - thickness) / 2;
-      visual.span.style.width = `${vertical ? thickness : length}px`;
-      visual.span.style.height = `${vertical ? length : thickness}px`;
-      visual.span.style.left = `${input.offsetLeft + (vertical ? spanCross : spanStart)}px`;
-      visual.span.style.top = `${input.offsetTop + (vertical ? spanStart : spanCross)}px`;
-      visual.span.style.backgroundColor = style.color;
-
-      /* 两段轨道在 thumb 两侧各让出 gap；圆角和颜色都由 CSS 给，这里只写几何。 */
-      for (const [element, start, end] of [
-        [visual.active, 0, seamStart],
-        [visual.inactive, seamEnd, along],
-      ] as const) {
-        /* 跨轴尺寸交给 CSS 的 --slider-track-h：圆角要用它算半高，否则 9999px
-         * 与 2px 混用会被浏览器按比例压扁成 0。 */
-        element.style.setProperty('--slider-track-h', `${trackHeight}px`);
-        const extent = Math.max(0, end - start);
-        /* 取整到物理像素：半像素落点会把圆角的抗锯齿摊平到相邻像素。 */
-        if (vertical) {
-          element.style.left = `${Math.round(input.offsetLeft + crossOffset)}px`;
-          element.style.top = `${Math.round(input.offsetTop + start)}px`;
-          element.style.width = `${trackHeight}px`;
-          element.style.height = `${Math.round(extent)}px`;
-        } else {
-          element.style.left = `${Math.round(input.offsetLeft + start)}px`;
-          element.style.top = `${Math.round(input.offsetTop + crossOffset)}px`;
-          element.style.width = `${Math.round(extent)}px`;
-          element.style.height = `${trackHeight}px`;
-        }
+      parent.style.setProperty('--slider-x', input.offsetLeft + 'px');
+      parent.style.setProperty('--slider-y', input.offsetTop + 'px');
+      parent.style.setProperty('--slider-along', along + 'px');
+      parent.style.setProperty('--slider-across', across + 'px');
+      parent.style.setProperty(RATIO_PROPERTY, ratioOf(input).toFixed(4));
+      for (const name of THEME_PROPERTIES) {
+        const value = getComputedStyle(input).getPropertyValue(name).trim();
+        if (value) parent.style.setProperty(name, value);
       }
+      /* 镜像 input 的 color：手柄是 input 的兄弟元素，继承不到它自己的
+       * color，主题只能从父级取。 */
+      parent.style.setProperty('--slider-color', getComputedStyle(input).color);
       resizeObserver?.observe(input);
       resizeObserver?.observe(parent);
     };
 
     const sync = (input: HTMLInputElement): void => {
-      input.style.setProperty(RATIO_PROPERTY, ratioOf(input).toFixed(4));
       input.classList.add(ENHANCED_CLASS);
       syncVisual(input);
     };

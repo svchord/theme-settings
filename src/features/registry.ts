@@ -2,6 +2,7 @@ import { dialogIdFeature } from './dialog-id';
 import { installProgressFeature } from './install-progress';
 import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
+import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
 import type { PaletteExtension } from '../apply/types';
 import type { ThemeFeature } from './types';
@@ -13,6 +14,7 @@ export const paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map(
 export const themeFeatures = new Map<string, ThemeFeature>([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
+  [scrollCapsuleFeature.id, scrollCapsuleFeature],
   [dialogIdFeature.id, dialogIdFeature],
   [installProgressFeature.id, installProgressFeature],
 ]);

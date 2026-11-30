@@ -28,64 +28,71 @@ describe('sliderFeature', () => {
     document.body.innerHTML = '';
   });
 
-  it('按原生 value 写入 --slider-ratio，并在 input 时更新', () => {
+  /* --slider-ratio 写在 input 的父级上：两段轨道和视觉 thumb 是 input 的
+   * 兄弟元素，只能从父级继承，写在自己身上它们读不到。 */
+  it('按原生 value 把 --slider-ratio 写到父级，并在 input 时更新', () => {
+    /* 每个 input 独占一个父级：几何变量挂在父级上，共用一个父级会互相覆盖。 */
     document.body.innerHTML =
-      '<input class="b3-slider" type="range" min="9" max="72" value="16"><input class="b3-slider" type="range" min="0" max="100" value="50">';
+      '<div><input class="b3-slider" type="range" min="9" max="72" value="16"></div>' +
+      '<div><input class="b3-slider" type="range" min="0" max="100" value="50"></div>';
     const { cleanup } = mount();
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
+    const firstHost = first?.parentElement;
+    const secondHost = second?.parentElement;
 
-    expect(first?.style.getPropertyValue('--slider-ratio')).toBe((7 / 63).toFixed(4));
-    expect(second?.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
+    expect(firstHost?.style.getPropertyValue('--slider-ratio')).toBe((7 / 63).toFixed(4));
+    expect(secondHost?.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
     expect(first?.classList.contains('theme-slider--enhanced')).toBe(true);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
 
-    if (!first) throw new Error('missing slider');
+    if (!first || !firstHost) throw new Error('missing slider');
     first.value = '72';
     first.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(first.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
+    expect(firstHost.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
     cleanup?.();
-    expect(first.style.getPropertyValue('--slider-ratio')).toBe('');
+    expect(firstHost.style.getPropertyValue('--slider-ratio')).toBe('');
     expect(first.classList.contains('theme-slider--enhanced')).toBe(false);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(0);
   });
 
-  it('任一滑块输入后，其余滑块的 thumb 颜色也会重读', () => {
+  /* 颜色镜像到父级的 --slider-color，主题再从那里取；thumb 自己不写内联颜色。 */
+  it('任一滑块输入后，其余滑块的颜色也会重读', () => {
     document.body.innerHTML =
-      '<input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)">' +
-      '<input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)">';
+      '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>' +
+      '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
     const { cleanup } = mount();
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
-    const spans = [...document.querySelectorAll<HTMLElement>('.theme-slider-thumb-visual')];
     if (!first || !second) throw new Error('missing sliders');
+    const secondHost = second.parentElement;
 
     // 面板在 input 之后才写调色板；第二个滑块的颜色要在下一拍被重读。
     second.style.color = 'rgb(9, 9, 9)';
     first.dispatchEvent(new Event('input', { bubbles: true }));
     return new Promise<void>((resolve) => {
       setTimeout(() => {
-        expect(spans[1]?.style.backgroundColor).toBe('rgb(9, 9, 9)');
+        expect(secondHost?.style.getPropertyValue('--slider-color')).toBe('rgb(9, 9, 9)');
         cleanup?.();
         resolve();
       }, 16);
     });
   });
 
-  it('变量重写后重读计算颜色，装饰 thumb 跟随换色', () => {
+  it('变量重写后重读计算颜色，--slider-color 跟随换色', () => {
     document.body.innerHTML =
       '<div class="config-range__desktop b3-tooltips" aria-label="5"><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
     const { cleanup } = mount();
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     if (!input) throw new Error('missing slider');
-    const span = document.querySelector<HTMLElement>('.theme-slider-thumb-visual');
-    if (!span) throw new Error('missing visual');
-    expect(span.style.backgroundColor).toBe('rgb(1, 2, 3)');
+    const host = input.parentElement;
+    if (!host) throw new Error('missing host');
+    expect(host.style.getPropertyValue('--slider-color')).toBe('rgb(1, 2, 3)');
 
     // 换种子色只重写变量样式表，不改滑块属性；颜色必须靠广播事件重读。
     input.style.color = 'rgb(4, 5, 6)';
     document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
     return new Promise<void>((resolve) => {
       setTimeout(() => {
-        expect(span.style.backgroundColor).toBe('rgb(4, 5, 6)');
+        expect(host.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
         cleanup?.();
         resolve();
       }, 16);
@@ -122,14 +129,14 @@ describe('sliderFeature', () => {
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     const bar = document.querySelector<HTMLElement>('.protyle-scroll__bar');
     if (!input || !bar) throw new Error('missing slider');
-    expect(input.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
+    expect(bar.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
 
     // 复刻 setCurrentIndex：先写 value，再写 aria-label，全程不派发事件。
     input.value = '1';
     bar.setAttribute('aria-label', 'Blocks 1/20');
     return new Promise<void>((resolve) => {
       setTimeout(() => {
-        expect(input.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
+        expect(bar.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
         cleanup?.();
         resolve();
       }, 16);
