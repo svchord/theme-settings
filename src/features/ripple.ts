@@ -4,17 +4,21 @@ const DEFAULT_SELECTOR = '.b3-button, .b3-list-item, .b3-menu__item';
 const DEFAULT_CLASS = 'theme-ripple';
 const CLASS_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-// 与 Material Web ripple/internal/ripple.ts 一致的常量。
-const PRESS_GROW_MS = 450;
+// 数值取自 Compose Material3 的 RippleAnimation.kt（material3-ripple 模块）：
+// 起始半径 = max(w,h) * 0.3、结束半径 = 对角线/2 + 10dp、扩张 225ms 走
+// FastOutSlowIn、淡入 75ms。圆是实心的，不用渐变——渐变软边在小按钮上会把
+// 圆环糊成一块纯色，看不出扩散。
+const PRESS_GROW_MS = 225;
 const MINIMUM_PRESS_MS = 225;
-const INITIAL_ORIGIN_SCALE = 0.2;
+/** 起始半径占最长边的比例（Compose: getRippleStartRadius）。 */
+const INITIAL_ORIGIN_SCALE = 0.3;
+/** 有界 ripple 超出边界的余量（Compose: BoundedRippleExtraRadius = 10dp）。 */
 const PADDING = 10;
-const SOFT_EDGE_MINIMUM_SIZE = 75;
-const SOFT_EDGE_CONTAINER_RATIO = 0.35;
 const PRESS_PSEUDO = '::after';
 const ANIMATION_FILL = 'forwards';
 const TOUCH_DELAY_MS = 150;
-const EASING_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
+/** Compose: FastOutSlowInEasing。 */
+const EASING_STANDARD = 'cubic-bezier(0.4, 0, 0.2, 1)';
 
 const SURFACE_CLASS = 'theme-ripple-surface';
 /** 挂在宿主元素上，让主题能用一个普通 class 选择器判断"这里已经有 ripple"。 */
@@ -42,20 +46,21 @@ const STYLE_TEXT = `
   transition: opacity 15ms linear, background-color 15ms linear;
 }
 .${SURFACE_CLASS}::after {
-  background: radial-gradient(
-    closest-side,
-    var(--theme-ripple-pressed-color, currentColor) max(calc(100% - 70px), 65%),
-    transparent 100%
-  );
+  /* 实心圆：Compose 用 drawCircle 画纯色，边界清晰。之前用 radial-gradient
+   * 做软边，在 40px 这类小按钮上软边占比过小，整块被填成均匀色，看不出扩散。 */
+  background-color: var(--theme-ripple-pressed-color, currentColor);
+  border-radius: 50%;
   transform-origin: center center;
-  transition: opacity 375ms linear;
+  /* Compose: FadeOutDuration = 150ms。 */
+  transition: opacity 150ms linear;
 }
 .${SURFACE_CLASS}.hovered::before {
   opacity: var(--theme-ripple-hover-opacity, 0.08);
 }
 .${SURFACE_CLASS}.pressed::after {
   opacity: var(--theme-ripple-pressed-opacity, 0.1);
-  transition-duration: 105ms;
+  /* Compose: FadeInDuration = 75ms。 */
+  transition-duration: 75ms;
 }
 `;
 
@@ -173,12 +178,12 @@ export const rippleFeature: ThemeFeature = {
     const determineRippleSize = (entry: HostRipple): { size: number; scale: number } => {
       const rect = entry.host.getBoundingClientRect();
       const maxDim = Math.max(rect.height, rect.width);
-      const softEdgeSize = Math.max(SOFT_EDGE_CONTAINER_RATIO * maxDim, SOFT_EDGE_MINIMUM_SIZE);
-      const initialSize = Math.max(1, Math.floor(maxDim * INITIAL_ORIGIN_SCALE));
-      const hypotenuse = Math.hypot(rect.width, rect.height);
-      const maxRadius = hypotenuse + PADDING;
+      // CSS 里圆是按直径画的，所以起始半径要乘 2。
+      const initialSize = Math.max(1, Math.floor(maxDim * INITIAL_ORIGIN_SCALE * 2));
+      // Compose 的结束半径是对角线的一半再加 10dp，同样换算成直径。
+      const endSize = Math.hypot(rect.width, rect.height) + PADDING * 2;
       entry.initialSize = initialSize;
-      return { size: initialSize, scale: (maxRadius + softEdgeSize) / initialSize };
+      return { size: initialSize, scale: endSize / initialSize };
     };
 
     const translationFor = (entry: HostRipple, positionEvent?: Event) => {
