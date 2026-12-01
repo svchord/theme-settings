@@ -1,3 +1,5 @@
+import { addDisposableListener } from '../dom';
+import { insertStyle, toDisposable, type DisposableStore } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-button, .b3-list-item, .b3-menu__item';
@@ -77,12 +79,9 @@ interface HostRipple {
 
 const EVENTS = ['click', 'contextmenu', 'pointercancel', 'pointerdown', 'pointerenter', 'pointerleave', 'pointerup'];
 
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = STYLE_TEXT;
-  document.head.append(style);
+/** 样式表按 id 共享，引用计数由 insertStyle 管，卸载时自动移除。 */
+function ensureStyle(disposables: DisposableStore): void {
+  disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
 }
 
 function isTouch(event: PointerEvent): boolean {
@@ -97,19 +96,7 @@ function isTouch(event: PointerEvent): boolean {
 export const rippleFeature: ThemeFeature = {
   id: 'ripple',
   title: { default: 'Ripple', 'zh-CN': '水波纹' },
-  settings: [
-    {
-      id: 'ripple-enabled',
-      type: 'switch',
-      title: { default: 'Enable ripple', 'zh-CN': '启用水波纹' },
-      description: {
-        default: 'Shows the Material Web ripple on pointer down.',
-        'zh-CN': '按下时显示 Material Web 水波纹。',
-      },
-      default: true,
-    },
-  ],
-  mount({ root, options, getValues, signal }) {
+  mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
     const className =
@@ -121,9 +108,8 @@ export const rippleFeature: ThemeFeature = {
         ? Math.min(2000, Math.max(100, options.duration))
         : PRESS_GROW_MS;
 
-    ensureStyle();
+    ensureStyle(disposables);
 
-    const isEnabled = () => getValues()['ripple-enabled'] !== false;
     const forcedColors = window.matchMedia?.('(forced-colors: active)');
     const hosts = new Map<HTMLElement, HostRipple>();
 
@@ -288,7 +274,7 @@ export const rippleFeature: ThemeFeature = {
     };
 
     const onEvent = (event: Event): void => {
-      if (forcedColors?.matches || !isEnabled()) return;
+      if (forcedColors?.matches) return;
       const pointer = event as PointerEvent;
       if (event.type !== 'click' && event.type !== 'contextmenu' && !pointer.isPrimary) return;
 
@@ -335,15 +321,17 @@ export const rippleFeature: ThemeFeature = {
       }
     };
 
-    for (const type of EVENTS) root.addEventListener(type, onEvent, { capture: true, signal });
+    for (const type of EVENTS) disposables.add(addDisposableListener(root, type, onEvent, { capture: true }));
 
-    return () => {
-      for (const entry of hosts.values()) {
-        entry.growAnimation?.cancel();
-        entry.surface.remove();
-        entry.host.classList.remove(HOST_CLASS);
-      }
-      hosts.clear();
-    };
+    disposables.add(
+      toDisposable(() => {
+        for (const entry of hosts.values()) {
+          entry.growAnimation?.cancel();
+          entry.surface.remove();
+          entry.host.classList.remove(HOST_CLASS);
+        }
+        hosts.clear();
+      })
+    );
   },
 };

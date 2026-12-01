@@ -2,29 +2,30 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { VARS_CHANGED_EVENT } from '@/apply/applier';
 import type { ThemeConfig } from '@/config/types';
 import { sliderFeature } from '@/features/slider';
+import { DisposableStore } from '@/lifecycle';
 
 const config: ThemeConfig = { tabs: [], texts: {} };
 
-const live: AbortController[] = [];
+const live: DisposableStore[] = [];
 
 function mount() {
-  const controller = new AbortController();
-  live.push(controller);
-  const cleanup = sliderFeature.mount({
+  const disposables = new DisposableStore();
+  live.push(disposables);
+  sliderFeature.mount({
     root: document.documentElement,
     config,
     options: {},
     getValues: () => ({}),
-    signal: controller.signal,
+    disposables,
   });
-  return { controller, cleanup };
+  return { disposables };
 }
 
 describe('sliderFeature', () => {
   /* 每个用例独立 DOM。上一个用例若在断言处提前退出，它的 observer 还活着，
    * 清空 DOM 会被当成节点移除并重新挂载，污染下一个用例的计数。 */
   beforeEach(() => {
-    for (const controller of live.splice(0)) controller.abort();
+    for (const disposables of live.splice(0)) disposables.dispose();
     document.body.innerHTML = '';
   });
 
@@ -35,7 +36,7 @@ describe('sliderFeature', () => {
     document.body.innerHTML =
       '<div><input class="b3-slider" type="range" min="9" max="72" value="16"></div>' +
       '<div><input class="b3-slider" type="range" min="0" max="100" value="50"></div>';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
     const firstHost = first?.parentElement;
     const secondHost = second?.parentElement;
@@ -49,7 +50,7 @@ describe('sliderFeature', () => {
     first.value = '72';
     first.dispatchEvent(new Event('input', { bubbles: true }));
     expect(firstHost.style.getPropertyValue('--slider-ratio')).toBe('1.0000');
-    cleanup?.();
+    disposables.dispose();
     expect(firstHost.style.getPropertyValue('--slider-ratio')).toBe('');
     expect(first.classList.contains('theme-slider--enhanced')).toBe(false);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(0);
@@ -60,7 +61,7 @@ describe('sliderFeature', () => {
     document.body.innerHTML =
       '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>' +
       '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.b3-slider');
     if (!first || !second) throw new Error('missing sliders');
     const secondHost = second.parentElement;
@@ -71,7 +72,7 @@ describe('sliderFeature', () => {
     return new Promise<void>((resolve) => {
       setTimeout(() => {
         expect(secondHost?.style.getPropertyValue('--slider-color')).toBe('rgb(9, 9, 9)');
-        cleanup?.();
+        disposables.dispose();
         resolve();
       }, 16);
     });
@@ -80,7 +81,7 @@ describe('sliderFeature', () => {
   it('变量重写后重读计算颜色，--slider-color 跟随换色', () => {
     document.body.innerHTML =
       '<div class="config-range__desktop b3-tooltips" aria-label="5"><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     if (!input) throw new Error('missing slider');
     const host = input.parentElement;
@@ -93,7 +94,7 @@ describe('sliderFeature', () => {
     return new Promise<void>((resolve) => {
       setTimeout(() => {
         expect(host.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
-        cleanup?.();
+        disposables.dispose();
         resolve();
       }, 16);
     });
@@ -101,7 +102,7 @@ describe('sliderFeature', () => {
 
   it('新增的滑块会被补上装饰层', () => {
     document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="10" value="5">';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     const added = document.createElement('input');
     added.className = 'b3-slider';
     added.type = 'range';
@@ -113,7 +114,7 @@ describe('sliderFeature', () => {
       setTimeout(() => {
         expect(added.classList.contains('theme-slider--enhanced')).toBe(true);
         expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
-        cleanup?.();
+        disposables.dispose();
         resolve();
       }, 16);
     });
@@ -125,7 +126,7 @@ describe('sliderFeature', () => {
   it('宿主的 aria-label 更新会带动 --slider-ratio 重算', () => {
     document.body.innerHTML =
       '<div class="protyle-scroll__bar" aria-label="Blocks 20/20"><input class="b3-slider" type="range" min="1" max="20" value="20"></div>';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     const input = document.querySelector<HTMLInputElement>('.b3-slider');
     const bar = document.querySelector<HTMLElement>('.protyle-scroll__bar');
     if (!input || !bar) throw new Error('missing slider');
@@ -137,7 +138,7 @@ describe('sliderFeature', () => {
     return new Promise<void>((resolve) => {
       setTimeout(() => {
         expect(bar.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
-        cleanup?.();
+        disposables.dispose();
         resolve();
       }, 16);
     });
@@ -145,11 +146,11 @@ describe('sliderFeature', () => {
 
   it('两段轨道是真实元素，随装饰层一起挂载和摘除', () => {
     document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="100" value="0">';
-    const { cleanup } = mount();
+    const { disposables } = mount();
     expect(document.querySelectorAll('.theme-slider-track--active')).toHaveLength(1);
     expect(document.querySelectorAll('.theme-slider-track--inactive')).toHaveLength(1);
 
-    cleanup?.();
+    disposables.dispose();
     expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(0);
   });
 });

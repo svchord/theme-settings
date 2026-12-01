@@ -3,6 +3,8 @@ import type {
   ConfigItem,
   ConfigGroup,
   ConfigTab,
+  FeatureEntry,
+  FeaturePlacement,
   I18nText,
   LoadResult,
   SettingValue,
@@ -172,14 +174,60 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   };
 }
 
-function parseFeatures(raw: unknown): Record<string, Record<string, unknown>> | undefined {
-  if (!isRecord(raw)) return undefined;
-  const features: Record<string, Record<string, unknown>> = {};
-  for (const [id, value] of Object.entries(raw)) {
-    if (value === true) features[id] = {};
-    else if (isRecord(value)) features[id] = value;
+function parsePlacement(raw: unknown, id: string, warnings: string[]): FeaturePlacement | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    warnings.push(`功能 "${id}" 的 place 不是对象，已忽略`);
+    return undefined;
   }
-  return Object.keys(features).length ? features : undefined;
+  const tab = raw['tab'];
+  if (typeof tab !== 'string' || !tab) {
+    /* 不能静默返回 undefined：上层会当成「没写 place」，警告文案就指错了。 */
+    warnings.push(`功能 "${id}" 的 place.tab 缺失或非法，已忽略`);
+    return undefined;
+  }
+  const group = raw['group'];
+  return typeof group === 'string' && group ? { tab, group } : { tab };
+}
+
+function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) {
+    warnings.push('features 必须是数组，已忽略');
+    return undefined;
+  }
+
+  const entries: FeatureEntry[] = [];
+  const seen = new Set<string>();
+  for (const [index, value] of raw.entries()) {
+    if (!isRecord(value)) {
+      warnings.push(`第 ${index + 1} 个 feature 不是对象，已跳过`);
+      continue;
+    }
+    const id = value['id'];
+    if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
+      warnings.push(`第 ${index + 1} 个 feature 的 id 非法，已跳过`);
+      continue;
+    }
+    if (seen.has(id)) {
+      warnings.push(`feature "${id}" 重复，后一个已跳过`);
+      continue;
+    }
+    seen.add(id);
+
+    const place = parsePlacement(value['place'], id, warnings);
+    const when = isRecord(value['when']) ? (value['when'] as Record<string, SettingValue | SettingValue[]>) : undefined;
+    if (value['when'] !== undefined && !when) warnings.push(`功能 "${id}" 的 when 不是对象，已忽略`);
+    const options = isRecord(value['options']) ? value['options'] : undefined;
+    if (value['options'] !== undefined && !options) warnings.push(`功能 "${id}" 的 options 不是对象，已忽略`);
+    entries.push({
+      id,
+      ...(place ? { place } : {}),
+      ...(when ? { when } : {}),
+      ...(options ? { options } : {}),
+    });
+  }
+  return entries.length ? entries : undefined;
 }
 
 export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResult {
@@ -187,11 +235,11 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
   if (!isRecord(raw)) return { config: null, warnings: ['theme-setting.json 的根节点不是对象'] };
 
   const title = parseText(raw['title']) ?? undefined;
-  const features = parseFeatures(raw['features']);
+  const features = parseFeatures(raw['features'], warnings);
   const seenItems = new Set<string>();
   const seenTabs = new Set<string>();
 
-  const parseItems = (rawItems: unknown, label: string): ConfigItem[] => {
+  const parseItems = (rawItems: unknown): ConfigItem[] => {
     if (!Array.isArray(rawItems)) return [];
     const parsed: ConfigItem[] = [];
     for (const [index, rawItem] of rawItems.entries()) {
@@ -204,7 +252,7 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
       seenItems.add(item.id);
       parsed.push(item);
     }
-    if (!parsed.length) warnings.push(`${label} 没有可用的配置项`);
+    /* 空 items 不报警告：占位组（等着 feature 填充）本来就该是空的。 */
     return parsed;
   };
 
@@ -215,13 +263,15 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
       warnings.push(`${label} 缺少 groups 数组`);
       return groups;
     }
-    for (const [index, rawGroup] of rawGroups.entries()) {
+    for (const rawGroup of rawGroups) {
       if (!isRecord(rawGroup)) continue;
       const groupTitle = parseText(rawGroup['title']);
       const groupId =
         typeof rawGroup['id'] === 'string' && ID_PATTERN.test(rawGroup['id']) ? rawGroup['id'] : undefined;
-      const items = parseItems(rawGroup['items'], `${label} 第 ${index + 1} 组`);
-      if (!items.length) continue;
+      const items = parseItems(rawGroup['items']);
+      /* 空组要留着：feature 用 place.group 指过来，组里暂时没 items 是正常的，
+       * 丢掉会让所有指向它的 feature 都变成「group 不存在」。 */
+      if (!items.length && !groupId) continue;
       groups.push({
         ...(groupId ? { id: groupId } : {}),
         ...(groupTitle ? { title: groupTitle } : {}),

@@ -40,10 +40,29 @@ export interface ConfigTab {
   groups: ConfigGroup[];
 }
 
+/** 设置项要放到的位置；不写表示这个 feature 只挂载、不显示设置项。 */
+export interface FeaturePlacement {
+  tab: string;
+  group?: string;
+}
+
+/**
+ * 主题声明一个 feature。
+ *
+ * place 和 options 分开：place 是插件认的放置指令，options 原样传给 feature，
+ * 插件不需要知道任何 feature 的参数名。
+ */
+export interface FeatureEntry {
+  id: string;
+  place?: FeaturePlacement;
+  when?: Record<string, SettingValue | SettingValue[]>;
+  options?: Record<string, unknown>;
+}
+
 export interface ThemeConfig {
   title?: I18nText;
-  /** feature id -> feature options；插件按注册表启用，不按主题名判断。 */
-  features?: Record<string, Record<string, unknown>>;
+  /** 数组而不是字典：schema 才能用 oneOf 给每个 feature 单独的严格结构。 */
+  features?: FeatureEntry[];
   tabs: ConfigTab[];
   texts: TextTable;
 }

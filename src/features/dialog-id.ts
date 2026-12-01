@@ -1,3 +1,4 @@
+import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const ID_ATTR = 'data-theme-dialog-id';
@@ -127,7 +128,7 @@ function mark(root: ParentNode): void {
 export const dialogIdFeature: ThemeFeature = {
   id: 'dialog-id',
   title: { default: 'Dialog ID', 'zh-CN': '弹窗标识' },
-  mount({ root, signal }) {
+  mount({ root, disposables }) {
     const raf =
       typeof requestAnimationFrame === 'function'
         ? requestAnimationFrame
@@ -145,16 +146,16 @@ export const dialogIdFeature: ThemeFeature = {
     const observer = new MutationObserver(() => schedule());
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-key'] });
     mark(root);
-    const cleanup = (): void => {
-      observer.disconnect();
-      if (frame) cancel(frame);
-      for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
-        dialog.removeAttribute(ID_ATTR);
-        dialog.removeAttribute(NOTICE_ATTR);
-        dialog.removeAttribute(ACTIONS_ATTR);
-      }
-    };
-    signal.addEventListener('abort', cleanup, { once: true });
-    return cleanup;
+    disposables.add(
+      toDisposable(() => {
+        observer.disconnect();
+        if (frame) cancel(frame);
+        for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
+          dialog.removeAttribute(ID_ATTR);
+          dialog.removeAttribute(NOTICE_ATTR);
+          dialog.removeAttribute(ACTIONS_ATTR);
+        }
+      })
+    );
   },
 };

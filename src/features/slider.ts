@@ -1,4 +1,6 @@
 import { VARS_CHANGED_EVENT } from '../apply/applier';
+import { addDisposableListener } from '../dom';
+import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-slider';
@@ -40,7 +42,7 @@ function ratioOf(input: HTMLInputElement): number {
 export const sliderFeature: ThemeFeature = {
   id: 'slider',
   title: { default: 'Slider', 'zh-CN': '滑块' },
-  mount({ root, options, signal }) {
+  mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
     const visuals = new Map<
@@ -190,8 +192,8 @@ export const sliderFeature: ThemeFeature = {
       }, 0);
     };
 
-    root.addEventListener('input', onInput, { capture: true, signal });
-    root.addEventListener('change', onInput, { capture: true, signal });
+    disposables.add(addDisposableListener(root, 'input', onInput, { capture: true }));
+    disposables.add(addDisposableListener(root, 'change', onInput, { capture: true }));
 
     /* 触屏上思源会接管滑动条：pointerdown 里 preventDefault 掉原生 range 拖动，
      * 再用 pointermove 直接给 input.value 赋值（见主程序 protyle-scroll 的
@@ -221,25 +223,28 @@ export const sliderFeature: ThemeFeature = {
       dragInput.classList.add(DraggingClass);
       dragFrame = requestAnimationFrame(tickDrag);
     };
-    root.addEventListener('pointerdown', onPointerDown, { capture: true, signal });
-    document.addEventListener('pointerup', stopDrag, { capture: true, signal });
-    document.addEventListener('pointercancel', stopDrag, { capture: true, signal });
+    disposables.add(addDisposableListener(root, 'pointerdown', onPointerDown, { capture: true }));
+    disposables.add(addDisposableListener(document, 'pointerup', stopDrag, { capture: true }));
+    disposables.add(addDisposableListener(document, 'pointercancel', stopDrag, { capture: true }));
     /* 兜底：思源在 pointerdown 里 setPointerCapture 后事件会被重定向，
      * 万一漏了 pointerup，拖动状态会永久残留（手柄一直停在 2dp）。
      * 这里在每次指针移动时校正：没有按键按下就强制收尾。 */
-    document.addEventListener(
-      'pointermove',
-      (event: Event) => {
-        if (dragInput === null) return;
-        if (event instanceof PointerEvent && event.buttons === 0) stopDrag();
-      },
-      { capture: true, passive: true, signal }
+    disposables.add(
+      addDisposableListener(
+        document,
+        'pointermove',
+        (event: Event) => {
+          if (dragInput === null) return;
+          if (event instanceof PointerEvent && event.buttons === 0) stopDrag();
+        },
+        { capture: true, passive: true }
+      )
     );
     /* 页面切走/失焦时也要收尾，否则类名会留到下次交互。 */
-    window.addEventListener('blur', stopDrag, { signal });
-    window.addEventListener('resize', scheduleSyncAll, { signal });
+    disposables.add(addDisposableListener(window, 'blur', stopDrag));
+    disposables.add(addDisposableListener(window, 'resize', scheduleSyncAll));
     /* 装饰 thumb 的颜色取自计算样式；换种子色后必须重读，否则内联颜色停在旧值。 */
-    document.addEventListener(VARS_CHANGED_EVENT, scheduleSyncAll, { signal });
+    disposables.add(addDisposableListener(document, VARS_CHANGED_EVENT, scheduleSyncAll));
 
     /* 思源滚动文档时走 setCurrentIndex：直接给 input.value 赋值，不派发 input/change，
      * 也不改 value 属性，所以事件监听和 value 的 attributeFilter 都收不到。
@@ -269,16 +274,16 @@ export const sliderFeature: ThemeFeature = {
       attributes: true,
       attributeFilter: ['min', 'max', 'value', LABEL_ATTRIBUTE],
     });
-    signal.addEventListener('abort', () => {
-      observer.disconnect();
-      resizeObserver?.disconnect();
-      stopDrag();
-      if (timer !== undefined) window.clearTimeout(timer);
-    });
+    disposables.add(
+      toDisposable(() => {
+        observer.disconnect();
+        resizeObserver?.disconnect();
+        stopDrag();
+        if (timer !== undefined) window.clearTimeout(timer);
+        for (const input of [...visuals.keys()]) removeVisual(input);
+      })
+    );
 
     syncAll();
-    return () => {
-      for (const input of visuals.keys()) removeVisual(input);
-    };
   },
 };

@@ -1,4 +1,5 @@
 import { Dialog } from 'siyuan';
+import { withoutEmptyGroups } from './tabs';
 
 /**
  * 面板外壳。
@@ -45,7 +46,7 @@ export class SettingPanel {
   constructor(private readonly options: SettingPanelOptions) {}
 
   setTabs(tabs: PanelTab[]): void {
-    this.tabs = tabs;
+    this.tabs = withoutEmptyGroups(tabs);
   }
 
   isOpen(): boolean {

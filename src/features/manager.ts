@@ -1,6 +1,6 @@
-import type { ConfigGroup, ConfigItem, SettingValues, ThemeConfig } from '../config/types';
+import type { ConfigGroup, SettingValues, ThemeConfig } from '../config/types';
+import { DisposableStore } from '../lifecycle';
 import type { ThemeFeature } from './types';
-import { isRecord } from '../config/util';
 import { isVisible } from '../apply/values';
 
 interface ActiveFeature {
@@ -8,43 +8,62 @@ interface ActiveFeature {
   cleanup: () => void;
 }
 
-/** 把启用的 feature 自带设置合并到主题指定的 tab/group；主题只决定位置。 */
-export function mergeFeatureSettings(config: ThemeConfig, features: ReadonlyMap<string, ThemeFeature>): ThemeConfig {
+/**
+ * 把 feature 自带的设置项合并到它声明的 tab/group。
+ *
+ * 引用失效一律警告并跳过，不静默落到第一个 tab：主题写错 place 时用户
+ * 必须能在面板里看到，否则功能看着开了其实没生效。
+ */
+export function mergeFeatureSettings(
+  config: ThemeConfig,
+  features: ReadonlyMap<string, ThemeFeature>
+): { config: ThemeConfig; warnings: string[] } {
+  const warnings: string[] = [];
   const tabs = config.tabs.map((tab) => ({
     ...tab,
     groups: tab.groups.map((group) => ({ ...group, items: [...group.items] })),
   }));
 
-  for (const id of Object.keys(config.features ?? {})) {
-    const feature = features.get(id);
-    if (!feature?.settings?.length) continue;
-    const options = config.features?.[id] ?? {};
-    const tabId = typeof options['tab'] === 'string' ? options['tab'] : tabs[0]?.id;
-    const tab = tabs.find((entry) => entry.id === tabId) ?? tabs[0];
-    if (!tab) continue;
+  for (const entry of config.features ?? []) {
+    const feature = features.get(entry.id);
+    if (!feature) {
+      warnings.push(`未知主题功能 "${entry.id}"`);
+      continue;
+    }
+    if (!feature.settings?.length) continue;
+    if (!entry.place) {
+      warnings.push(`功能 "${entry.id}" 有设置项但没写 place，设置项未显示`);
+      continue;
+    }
 
-    const groupId = typeof options['group'] === 'string' ? options['group'] : undefined;
-    const group = groupId ? tab.groups.find((entry) => entry.id === groupId) : undefined;
-    const groupTitle = typeof options['groupTitle'] === 'string' ? options['groupTitle'] : (feature.title ?? id);
-    const showWhen = isRecord(options['showWhen'])
-      ? (options['showWhen'] as NonNullable<ConfigItem['showWhen']>)
-      : undefined;
-    const settings = showWhen
-      ? feature.settings.map((item) => ({ ...item, showWhen: { ...item.showWhen, ...showWhen } }))
+    const tab = tabs.find((candidate) => candidate.id === entry.place?.tab);
+    if (!tab) {
+      warnings.push(`功能 "${entry.id}" 指定的 tab "${entry.place.tab}" 不存在，设置项未显示`);
+      continue;
+    }
+
+    const group = entry.place.group ? tab.groups.find((candidate) => candidate.id === entry.place?.group) : undefined;
+    if (entry.place.group && !group) {
+      warnings.push(`功能 "${entry.id}" 指定的 group "${entry.place.group}" 不存在，设置项未显示`);
+      continue;
+    }
+
+    const settings = entry.when
+      ? feature.settings.map((item) => ({ ...item, showWhen: { ...item.showWhen, ...entry.when } }))
       : feature.settings;
     if (group) {
       group.items.push(...settings);
     } else {
       const nextGroup: ConfigGroup = {
-        id: groupId ?? `feature-${id}`,
-        title: groupTitle,
+        id: `feature-${entry.id}`,
+        title: feature.title ?? entry.id,
         items: settings,
       };
       tab.groups.push(nextGroup);
     }
   }
 
-  return { ...config, tabs };
+  return { config: { ...config, tabs }, warnings };
 }
 
 export class FeatureManager {
@@ -61,11 +80,11 @@ export class FeatureManager {
   }
 
   sync(config: ThemeConfig | null, getValues: () => SettingValues = () => ({})): void {
-    const wanted = config?.features ?? {};
+    const wanted = new Map((config?.features ?? []).map((entry) => [entry.id, entry]));
     this.warnings = [];
 
     for (const [id, entry] of this.active) {
-      if (!(id in wanted)) {
+      if (!wanted.has(id)) {
         entry.cleanup();
         this.active.delete(id);
       }
@@ -73,19 +92,20 @@ export class FeatureManager {
 
     if (!config) return;
 
-    for (const [id, options] of Object.entries(wanted)) {
+    for (const [id, entry] of wanted) {
       const feature = this.features.get(id);
       if (!feature) {
         this.warnings.push(`未知主题功能 "${id}"`);
         continue;
       }
 
-      const showWhen = isRecord(options['showWhen'])
-        ? (options['showWhen'] as NonNullable<ConfigItem['showWhen']>)
-        : undefined;
       if (
-        showWhen &&
-        !isVisible({ id: `feature-${id}`, type: 'switch', title: id, default: true, showWhen }, config, getValues())
+        entry.when &&
+        !isVisible(
+          { id: `feature-${id}`, type: 'switch', title: id, default: true, showWhen: entry.when },
+          config,
+          getValues()
+        )
       ) {
         const existing = this.active.get(id);
         existing?.cleanup();
@@ -93,27 +113,24 @@ export class FeatureManager {
         continue;
       }
 
+      const options = entry.options ?? {};
       const key = JSON.stringify(options);
       const existing = this.active.get(id);
       if (existing && existing.key === key) continue;
       existing?.cleanup();
 
-      const controller = new AbortController();
-      let cleanup: void | (() => void);
+      const disposables = new DisposableStore();
       try {
-        cleanup = feature.mount({ root: this.root, config, options, getValues, signal: controller.signal });
+        feature.mount({ root: this.root, config, options, getValues, disposables });
       } catch (error) {
-        controller.abort();
+        disposables.dispose();
         this.warnings.push(`主题功能 "${id}" 启动失败：${String(error)}`);
         continue;
       }
 
       this.active.set(id, {
         key,
-        cleanup: () => {
-          controller.abort();
-          if (typeof cleanup === 'function') cleanup();
-        },
+        cleanup: () => disposables.dispose(),
       });
     }
   }

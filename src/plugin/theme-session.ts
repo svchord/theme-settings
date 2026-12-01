@@ -1,5 +1,6 @@
 import type { LoadResult, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { normalizeValues, pruneTheme, themeValues, type Store } from '../store';
+import { baseItemIds } from '../config/merge';
+import { BASE_NAMESPACE, normalizeValues, pruneBase, pruneTheme, themeValues, type Store } from '../store';
 
 const SAVE_DELAY_MS = 200;
 
@@ -74,12 +75,13 @@ export class ThemeSession {
     }
 
     if (generation !== this.generation) return;
-    this.values = themeValues(this.store, this.themeName, this.config);
+    this.values = themeValues(this.store, this.themeName, this.config, baseItemIds());
     this.applyWarnings = this.host.apply(this.config, this.values);
 
-    if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) {
-      await this.host.saveStore(this.store);
-    }
+    let pruned = false;
+    if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) pruned = true;
+    if (pruneBase(this.store, baseItemIds())) pruned = true;
+    if (pruned) await this.host.saveStore(this.store);
   }
 
   setValue(id: string, value: SettingValue): boolean {
@@ -89,7 +91,9 @@ export class ThemeSession {
 
     this.values = next;
     this.applyWarnings = this.host.apply(this.config, this.values);
-    if (this.themeName) this.pending.set(this.themeName, next);
+    /* 内置配置项的值跨主题共享，写进保留命名空间；其余写当前主题。 */
+    const bucket = baseItemIds().has(id) ? BASE_NAMESPACE : this.themeName;
+    if (bucket) this.pending.set(bucket, next);
     this.scheduleSave();
     return true;
   }

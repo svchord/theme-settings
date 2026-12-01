@@ -1,3 +1,5 @@
+import { addDisposableListener } from '../dom';
+import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 /** 由插件裁决的胶囊收起状态：宿主的 mobile-chrome--hidden 分不清「用户滑页面」
@@ -20,7 +22,7 @@ const CONTAINER_SELECTOR = '.protyle-scroll';
 export const scrollCapsuleFeature: ThemeFeature = {
   id: 'scroll-capsule',
   title: { default: 'Scroll capsule auto-hide', 'zh-CN': '滚动胶囊自动收起' },
-  mount({ root, signal }) {
+  mount({ root, disposables }) {
     const pinnedContainers = new Set<HTMLElement>();
 
     const applyHidden = (): void => {
@@ -51,15 +53,15 @@ export const scrollCapsuleFeature: ThemeFeature = {
       applyHidden();
     };
 
-    root.addEventListener('pointerdown', onPointerDown, { capture: true, signal });
-    root.addEventListener('touchmove', onScrollGesture, { capture: true, passive: true, signal });
-    root.addEventListener('wheel', onScrollGesture, { capture: true, passive: true, signal });
+    disposables.add(addDisposableListener(root, 'pointerdown', onPointerDown, { capture: true }));
+    disposables.add(addDisposableListener(root, 'touchmove', onScrollGesture, { capture: true, passive: true }));
+    disposables.add(addDisposableListener(root, 'wheel', onScrollGesture, { capture: true, passive: true }));
 
     /* 宿主切换 mobile-chrome--hidden 时同步；进页面先对一次，恢复已收起的会话。 */
     const bodyObserver = new MutationObserver(applyHidden);
     bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     applyHidden();
 
-    signal.addEventListener('abort', () => bodyObserver.disconnect());
+    disposables.add(toDisposable(() => bodyObserver.disconnect()));
   },
 };

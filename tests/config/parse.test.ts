@@ -67,12 +67,71 @@ describe('parseThemeConfig', () => {
     expect(warnings.some((w) => w.includes('不在 options'))).toBe(true);
   });
 
-  it('解析 features 配置', () => {
+  it('解析 features 数组，拆出 place / when / options', () => {
     const { config } = parseThemeConfig({
       ...wrap([ITEMS[0]]),
-      features: { ripple: { selector: '.b3-button' }, m3: true },
+      features: [
+        {
+          id: 'ripple',
+          place: { tab: 'general', group: 'function' },
+          when: { style: 'm3' },
+          options: { selector: '.b3-button', duration: 225 },
+        },
+        { id: 'slider' },
+      ],
     });
-    expect(config?.features).toEqual({ ripple: { selector: '.b3-button' }, m3: {} });
+    expect(config?.features).toEqual([
+      {
+        id: 'ripple',
+        place: { tab: 'general', group: 'function' },
+        when: { style: 'm3' },
+        options: { selector: '.b3-button', duration: 225 },
+      },
+      { id: 'slider' },
+    ]);
+  });
+
+  it('features 不是数组时报错并忽略', () => {
+    const { config, warnings } = parseThemeConfig({ ...wrap([ITEMS[0]]), features: { ripple: {} } });
+    expect(config?.features).toBeUndefined();
+    expect(warnings.some((w) => w.includes('必须是数组'))).toBe(true);
+  });
+
+  it('place 拼错键时警告，不静默当成没写', () => {
+    const { config, warnings } = parseThemeConfig({
+      ...wrap([ITEMS[0]]),
+      features: [{ id: 'ripple', place: { tabn: 'general' } }],
+    });
+    expect(config?.features).toEqual([{ id: 'ripple' }]);
+    expect(warnings.some((w) => w.includes('place.tab'))).toBe(true);
+  });
+
+  it('place 不是对象时警告', () => {
+    const { warnings } = parseThemeConfig({ ...wrap([ITEMS[0]]), features: [{ id: 'ripple', place: 'x' }] });
+    expect(warnings.some((w) => w.includes('place 不是对象'))).toBe(true);
+  });
+
+  it('options 不是对象时警告', () => {
+    const { config, warnings } = parseThemeConfig({
+      ...wrap([ITEMS[0]]),
+      features: [{ id: 'ripple', options: 'bad' }],
+    });
+    expect(config?.features).toEqual([{ id: 'ripple' }]);
+    expect(warnings.some((w) => w.includes('options 不是对象'))).toBe(true);
+  });
+
+  it('when 不是对象时警告', () => {
+    const { warnings } = parseThemeConfig({ ...wrap([ITEMS[0]]), features: [{ id: 'ripple', when: 1 }] });
+    expect(warnings.some((w) => w.includes('when 不是对象'))).toBe(true);
+  });
+
+  it('重复 feature id 只保留第一个', () => {
+    const { config, warnings } = parseThemeConfig({
+      ...wrap([ITEMS[0]]),
+      features: [{ id: 'ripple' }, { id: 'ripple' }],
+    });
+    expect(config?.features).toEqual([{ id: 'ripple' }]);
+    expect(warnings.some((w) => w.includes('重复'))).toBe(true);
   });
 
   it('重复页签 id 只保留第一个', () => {

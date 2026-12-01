@@ -1,0 +1,54 @@
+import type { ConfigTab, FeatureEntry, TextTable, ThemeConfig } from './types';
+import { allItems } from './parse';
+
+/**
+ * 插件自带配置：和主题的 theme-setting.json 完全同构，随代码发布。
+ *
+ * 主题只能声明自己需要的能力，插件自己的功能（纯 CSS 开关或带 JS 的）
+ * 写在这里，不依赖任何主题声明——否则换个没有 theme-setting.json 的主题
+ * 插件就什么都不能开。
+ *
+ * 合并语义：主题优先。同 id 的 tab 由主题整段替换，features 按 key 覆盖。
+ */
+export const BASE_TAB_ID = '__base__';
+
+export const baseConfig: ThemeConfig = {
+  tabs: [],
+  texts: {},
+};
+
+/** 内置配置项 id 集合：这些值写 __base__ 命名空间，跨主题共享。 */
+export function baseItemIds(base: ThemeConfig = baseConfig): Set<string> {
+  return new Set(allItems(base).map((item) => item.id));
+}
+
+/** 同名 tab 用主题的，主题没写的追加在内置之后。 */
+function mergeTabs(base: ConfigTab[], theme: ConfigTab[]): ConfigTab[] {
+  const themeIds = new Set(theme.map((tab) => tab.id));
+  return [...theme, ...base.filter((tab) => !themeIds.has(tab.id))];
+}
+
+function mergeTexts(base: TextTable, theme: TextTable): TextTable {
+  return { ...base, ...theme };
+}
+
+/** 同 id 的主题优先，内置的补充在后。 */
+function mergeFeatures(base: FeatureEntry[] = [], theme: FeatureEntry[] = []): FeatureEntry[] {
+  const themeIds = new Set(theme.map((entry) => entry.id));
+  return [...theme, ...base.filter((entry) => !themeIds.has(entry.id))];
+}
+
+/**
+ * 把内置配置叠在主题配置之上。主题为 null 时也返回内置部分，
+ * 这样插件在任何主题下都有可渲染的设置项。
+ */
+export function mergeConfigs(theme: ThemeConfig | null, base: ThemeConfig = baseConfig): ThemeConfig {
+  if (!theme) return { ...base, tabs: [...base.tabs] };
+
+  return {
+    ...(theme.title ? { title: theme.title } : {}),
+    tabs: mergeTabs(base.tabs, theme.tabs),
+    features: mergeFeatures(base.features, theme.features),
+    texts: mergeTexts(base.texts, theme.texts),
+  };
+}

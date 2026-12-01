@@ -1,6 +1,7 @@
 import { Plugin } from 'siyuan';
 import { ThemeApplier } from '../apply/applier';
 import { loadThemeConfig } from '../config/load';
+import { mergeConfigs } from '../config/merge';
 import { resolveText } from '../config/text';
 import type { SettingValue } from '../config/types';
 import { FeatureManager, mergeFeatureSettings } from '../features/manager';
@@ -33,7 +34,14 @@ export default class ThemeSettingsPlugin extends Plugin {
       saveStore: (store) => saveStore(this, store),
       loadConfig: async (themeName) => {
         const result = await loadThemeConfig(themeName);
-        return result.config ? { ...result, config: mergeFeatureSettings(result.config, themeFeatures) } : result;
+        /* 先叠内置配置再合并 feature 设置：主题没有 theme-setting.json 时
+         * 内置功能也要能渲染，否则插件在别的主题下等于不存在。 */
+        const merged = mergeConfigs(result.config);
+        const placed = mergeFeatureSettings(merged, themeFeatures);
+        return {
+          config: placed.config,
+          warnings: [...result.warnings, ...placed.warnings],
+        };
       },
       apply: (config, values) => this.applier.apply(config ?? { tabs: [], texts: {} }, values),
     });
@@ -158,6 +166,9 @@ export default class ThemeSettingsPlugin extends Plugin {
   private readonly handleChange = (id: string, value: SettingValue) => {
     if (!this.session?.setValue(id, value)) return;
     for (const rows of this.settingRows) rows.update(this.session.currentValues);
+    /* 设置项变了要重算 feature 的 when 条件：否则切走风格后水波纹、滑块增强
+     * 这些 feature 仍然挂着，视觉上不会回到初始样式。 */
+    this.syncFeatures();
   };
 
   private readonly t = (key: string): string => translate(this.i18n, key);

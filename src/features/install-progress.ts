@@ -1,3 +1,4 @@
+import { DisposableStore, insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-button--progress-text';
@@ -22,17 +23,24 @@ const WAVE_MAX = 0.95;
 
 const STYLE_TEXT = `
 .${INDICATOR_CLASS} {
+  /* 主题可覆盖这三个变量：SVG 用 viewBox 缩放，改尺寸不会破坏波形比例。
+   * 描边和振幅不暴露——它们参与路径采样，改了会和半径算不到一起。 */
+  --install-progress-size: ${SIZE}px;
+  --install-progress-gap: 4px;
+
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: ${SIZE}px;
-  height: ${SIZE}px;
-  margin-inline-end: 4px;
+  width: var(--install-progress-size);
+  height: var(--install-progress-size);
+  margin-inline-end: var(--install-progress-gap);
   pointer-events: none;
 }
 .${INDICATOR_CLASS} svg {
   display: block;
+  width: 100%;
+  height: 100%;
   overflow: visible;
 }
 `;
@@ -49,12 +57,9 @@ interface InstallState {
   wave: number;
 }
 
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = STYLE_TEXT;
-  document.head.append(style);
+/** 样式表按 id 共享，引用计数由 insertStyle 管，卸载时自动移除。 */
+function ensureStyle(disposables: DisposableStore): void {
+  disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -97,7 +102,7 @@ function render(state: InstallState): void {
   state.track.setAttribute('opacity', '0.28');
 }
 
-function mountIndicator(button: ProgressButton, signal: AbortSignal): void {
+function mountIndicator(button: ProgressButton, disposables: DisposableStore): void {
   if (button.__themeInstallProgress) return;
 
   const indicator = document.createElement('span');
@@ -105,8 +110,8 @@ function mountIndicator(button: ProgressButton, signal: AbortSignal): void {
   indicator.setAttribute('aria-hidden', 'true');
 
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('width', String(SIZE));
-  svg.setAttribute('height', String(SIZE));
+  /* 不写死像素宽高：交给 CSS 变量缩放，viewBox 保持逻辑坐标系，
+   * 波形按比例放大缩小。 */
   svg.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE}`);
 
   const track = document.createElementNS(SVG_NS, 'circle');
@@ -165,14 +170,12 @@ function mountIndicator(button: ProgressButton, signal: AbortSignal): void {
   button.prepend(indicator);
   button.__themeInstallProgress = state;
 
-  signal.addEventListener(
-    'abort',
-    () => {
+  disposables.add(
+    toDisposable(() => {
       state.restore();
       indicator.remove();
       delete button.__themeInstallProgress;
-    },
-    { once: true }
+    })
   );
 }
 
@@ -183,44 +186,24 @@ function mountIndicator(button: ProgressButton, signal: AbortSignal): void {
 export const installProgressFeature: ThemeFeature = {
   id: 'install-progress',
   title: { default: 'Install progress', 'zh-CN': '安装进度' },
-  settings: [
-    {
-      id: 'install-progress-enabled',
-      type: 'switch',
-      title: { default: 'Circular progress on install buttons', 'zh-CN': '安装按钮显示环形进度' },
-      description: {
-        default: 'Adds a Material 3 wavy circular indicator to marketplace install and update buttons.',
-        'zh-CN': '在集市安装/更新按钮左侧显示 Material 3 环形进度。',
-      },
-      default: true,
-    },
-  ],
-  mount({ root, options, getValues, signal }) {
+  mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
-    ensureStyle();
+    ensureStyle(disposables);
 
-    const isEnabled = () => getValues()['install-progress-enabled'] !== false;
-    const tracked = new Map<ProgressButton, AbortController>();
+    const tracked = new Map<ProgressButton, DisposableStore>();
 
     const sync = (): void => {
-      if (!isEnabled()) {
-        for (const [button, controller] of tracked) {
-          controller.abort();
-          tracked.delete(button);
-        }
-        return;
-      }
       for (const element of root.querySelectorAll<ProgressButton>(selector)) {
         if (tracked.has(element)) continue;
-        const controller = new AbortController();
-        tracked.set(element, controller);
-        mountIndicator(element, controller.signal);
+        const perButton = new DisposableStore();
+        tracked.set(element, perButton);
+        mountIndicator(element, perButton);
       }
       // 宿主完成安装后会移除 progress-text 类，对应实例随之清理。
-      for (const [button, controller] of tracked) {
+      for (const [button, perButton] of tracked) {
         if (!button.isConnected || !button.classList.contains('b3-button--progress-text')) {
-          controller.abort();
+          perButton.dispose();
           tracked.delete(button);
         }
       }
@@ -236,13 +219,12 @@ export const installProgressFeature: ThemeFeature = {
       attributeFilter: ['class'],
     });
 
-    const stopObserver = () => observer.disconnect();
-    signal.addEventListener('abort', stopObserver, { once: true });
-
-    return () => {
-      stopObserver();
-      for (const controller of tracked.values()) controller.abort();
-      tracked.clear();
-    };
+    disposables.add(
+      toDisposable(() => {
+        observer.disconnect();
+        for (const perButton of tracked.values()) perButton.dispose();
+        tracked.clear();
+      })
+    );
   },
 };
