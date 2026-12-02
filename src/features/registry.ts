@@ -4,6 +4,7 @@ import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
+import { tabAnimFeature } from './tab-anim';
 import type { PaletteExtension } from '../apply/types';
 import type { ThemeFeature } from './types';
 
@@ -17,6 +18,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [scrollCapsuleFeature.id, scrollCapsuleFeature],
   [dialogIdFeature.id, dialogIdFeature],
   [installProgressFeature.id, installProgressFeature],
+  [tabAnimFeature.id, tabAnimFeature],
 ]);
 
 /** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */
