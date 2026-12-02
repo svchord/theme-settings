@@ -11,6 +11,12 @@ const CLOSING_MARK = 'data-theme-tab-closing';
 const CLOSING_MAX_WIDTH = '0px';
 const FALLBACK_DURATION = 200;
 const FALLBACK_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
+/** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
+const CLOSE_BUDGET = 200;
+/** 展开动画最多为等一个正常帧推迟几帧，超了就照常启动。 */
+const OPEN_SETTLE_FRAMES = 3;
+/** 超过「正常帧间隔 × 这个倍数」就算重帧。 */
+const OPEN_SETTLE_RATIO = 1.6;
 
 /** transition-timing-function 里 cubic-bezier() 自带逗号，不能按逗号裸切。 */
 function splitList(value: string): string[] {
@@ -62,6 +68,13 @@ export const tabAnimFeature: ThemeFeature = {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const observers = new Map<HTMLElement, MutationObserver>();
     let scheduled = false;
+    /** 正常帧间隔，mount 时量一次；用来判断某一帧是不是被思源的重活拖长了。 */
+    let frameMs = 0;
+    requestAnimationFrame((first) => {
+      requestAnimationFrame((second) => {
+        frameMs = second - first;
+      });
+    });
 
     const gapOf = (bar: HTMLElement): number => {
       const gap = Number.parseFloat(getComputedStyle(bar).columnGap);
@@ -76,7 +89,10 @@ export const tabAnimFeature: ThemeFeature = {
       const gap = gapOf(bar);
       const { duration, easing } = timingOf(el);
       if (duration <= 0) return;
-      el.style.transition = 'none';
+
+      /* 撤掉思源写的 max-width:0，读回真实宽度。等宽几何下页签的真实宽度是 flex
+       * 分出来的、远小于 232 的上限，max-width 收 0 的前半程根本没有位移。
+       * 这一次读是整条路径上唯一一次强制布局。 */
       el.style.maxWidth = 'none';
       const width = el.getBoundingClientRect().width;
       if (!(width > 0)) return;
@@ -84,15 +100,29 @@ export const tabAnimFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = width + 'px';
       el.style.marginRight = '0px';
-      void el.offsetWidth;
 
-      /* 思源 remove() 的定时器固定 200ms 且先于这里的动画开始，收起时长上限就是它，
-       * 再长就会被移除动作截断。 */
-      const closeDuration = Math.min(duration, 200);
-      el.style.transition =
-        'width ' + closeDuration + 'ms ' + easing + ', margin-right ' + closeDuration + 'ms ' + easing;
-      el.style.width = '0px';
-      el.style.marginRight = -gap + 'px';
+      /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
+       * 布局）会把主线程占住十几毫秒，此时启动的话第一帧画出来就已经走了约 10%
+       * 的进度，看起来是先顿一下、再猛地收掉一截。推迟到 rAF 后，第一帧的进度
+       * 必然是 0，收起的起点才和点击接得上。
+       * 等待时间要从时长里扣掉，否则动画会越过思源 200ms 的移除时刻被截断。 */
+      const deadline = performance.now() + CLOSE_BUDGET;
+      requestAnimationFrame(() => {
+        if (!el.isConnected) return;
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) {
+          el.style.width = '0px';
+          el.style.marginRight = -gap + 'px';
+          return;
+        }
+        el.animate(
+          [
+            { width: width + 'px', marginRight: '0px' },
+            { width: '0px', marginRight: -gap + 'px' },
+          ],
+          { duration: Math.min(duration, remaining), easing, fill: 'forwards' }
+        );
+      });
     };
 
     /** 新插入的页签此刻已经是最终宽度，先记下来，再按到 0 放回去。 */
@@ -102,24 +132,47 @@ export const tabAnimFeature: ThemeFeature = {
       if (duration <= 0 || !(target > 0)) return;
 
       const gap = gapOf(bar);
-      el.style.transition = 'none';
+      /* 立刻按到 0：不这么做的话，插入到下一帧之间会先按最终宽度画一帧，
+       * 看起来是「先弹出来再收回去」。 */
       el.style.flex = '0 0 auto';
       el.style.width = '0px';
       el.style.marginRight = -gap + 'px';
-      void el.offsetWidth;
 
-      el.style.transition = 'width ' + duration + 'ms ' + easing + ', margin-right ' + duration + 'ms ' + easing;
-      el.style.width = target + 'px';
-      el.style.marginRight = '0px';
-
-      window.setTimeout(() => {
-        /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
+      /* 同样等下一帧再启动。这里还有一个额外原因：思源插入页签时连带把整篇
+       * 编辑器的 DOM 一起塞进来，这一帧的布局本身就很重；用 WAAPI 给出显式
+       * 起点就不需要 void offsetWidth 那次强制布局，省掉一次全文档重排。
+       *
+       * 而且插入后的头几帧经常是被拉长的重帧，在重帧上启动的话第一帧画出来
+       * 就已经跳了两三帧的量。这里等到一个间隔正常的帧再启动，最多等
+       * OPEN_SETTLE_FRAMES 帧，免得重帧一直不结束把展开无限推迟。 */
+      let last = performance.now();
+      let waited = 0;
+      const start = (now: number): void => {
         if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
-        el.style.transition = '';
-        el.style.flex = '';
-        el.style.width = '';
-        el.style.marginRight = '';
-      }, duration + 60);
+        const delta = now - last;
+        last = now;
+        if (frameMs > 0 && delta > frameMs * OPEN_SETTLE_RATIO && waited < OPEN_SETTLE_FRAMES) {
+          waited += 1;
+          requestAnimationFrame(start);
+          return;
+        }
+        const anim = el.animate(
+          [
+            { width: '0px', marginRight: -gap + 'px' },
+            { width: target + 'px', marginRight: '0px' },
+          ],
+          { duration, easing, fill: 'forwards' }
+        );
+        anim.onfinish = () => {
+          /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
+          if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
+          anim.cancel();
+          el.style.flex = '';
+          el.style.width = '';
+          el.style.marginRight = '';
+        };
+      };
+      requestAnimationFrame(start);
     };
 
     const handle = (bar: HTMLElement, records: MutationRecord[]): void => {
