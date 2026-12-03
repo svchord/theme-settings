@@ -12,6 +12,9 @@ export function currentLang(): string {
 /** 主题切换会换掉 themeStyle 的 href（或整块替换 link），明暗切换会改 data-theme-mode。 */
 export function watchThemeChange(callback: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let linkObserver: MutationObserver | undefined;
+  let watchedLink: HTMLElement | null = null;
+
   const schedule = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
@@ -20,32 +23,33 @@ export function watchThemeChange(callback: () => void): () => void {
     }, 150);
   };
 
-  const headObserver = new MutationObserver((records) => {
-    for (const record of records) {
-      if (record.type === 'attributes') {
-        schedule();
-        return;
-      }
-      for (const node of record.addedNodes) {
-        if (node instanceof HTMLLinkElement && node.id === 'themeStyle') {
-          schedule();
-          return;
-        }
-      }
-    }
+  /* 只盯 #themeStyle 自己。head 里别的元素改 href/id（插件注入的 link、样式节点
+   * 重建）跟主题无关，一并当成主题变化会触发无谓的 refresh。 */
+  const watchLink = (): void => {
+    const link = document.getElementById('themeStyle');
+    if (link === watchedLink) return;
+    linkObserver?.disconnect();
+    watchedLink = link;
+    if (!link) return;
+    linkObserver = new MutationObserver(schedule);
+    linkObserver.observe(link, { attributes: true, attributeFilter: ['href', 'id'] });
+  };
+
+  const headObserver = new MutationObserver(() => {
+    /* 只有 themeStyle 这个节点被换掉才算换主题。 */
+    if (document.getElementById('themeStyle') === watchedLink) return;
+    watchLink();
+    schedule();
   });
-  headObserver.observe(document.head, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['href', 'id'],
-  });
+  headObserver.observe(document.head, { childList: true, subtree: true });
+  watchLink();
 
   const rootObserver = new MutationObserver(() => schedule());
   rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
 
   return () => {
     headObserver.disconnect();
+    linkObserver?.disconnect();
     rootObserver.disconnect();
     if (timer) clearTimeout(timer);
   };

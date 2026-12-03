@@ -49,8 +49,13 @@ export class SettingPanel {
     this.tabs = withoutEmptyGroups(tabs);
   }
 
+  /**
+   * 必须验活，不能只看引用：Dialog 被用户关掉时是思源自己 destroy 的，我们手上
+   * 那个实例还留着，只看引用会永远认为面板开着，之后任何一次 refresh 都会把它
+   * 重新建出来——表现就是「没点它自己弹出来」。
+   */
   isOpen(): boolean {
-    return Boolean(this.dialog || this.drawer);
+    return Boolean(this.dialog?.element?.isConnected || this.drawer?.isConnected);
   }
 
   /** 面板已打开时按新的 tabs 重建内容。 */
@@ -82,12 +87,17 @@ export class SettingPanel {
     panel.style.cssText = 'overflow:hidden;position:relative';
     panel.append(this.buildSide(), this.buildPanels());
 
-    this.dialog = new Dialog({
+    const dialog = new Dialog({
       title: '',
       content: '<div></div>',
       width: 'min(1120px, 92vw)',
       height: '90vh',
+      /* 用户关掉面板时清掉引用，配合 isOpen 的验活一起兜底。 */
+      destroyCallback: () => {
+        if (this.dialog === dialog) this.dialog = null;
+      },
     });
+    this.dialog = dialog;
 
     const body = this.dialog.element.querySelector<HTMLElement>('.b3-dialog__body');
     if (body) {

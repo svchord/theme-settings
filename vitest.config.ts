@@ -5,6 +5,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(import.meta.dirname, 'src'),
+      /* 'siyuan' 只有类型没有运行时，宿主在真实环境里注入。 */
+      siyuan: resolve(import.meta.dirname, 'tests/mocks/siyuan.ts'),
     },
   },
   test: {
