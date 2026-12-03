@@ -3,9 +3,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { dialogInstances } from '../mocks/siyuan';
 import { SettingPanel } from '@/panel/panel';
 
-function makePanel(): SettingPanel {
+function makePanel(tabIds: string[] = ['main']): SettingPanel {
   const panel = new SettingPanel({ title: '设置' });
-  panel.setTabs([{ id: 'main', title: 'main', groups: [{ items: [document.createElement('div')] }] }]);
+  panel.setTabs(
+    tabIds.map((id) => ({
+      id,
+      title: id,
+      groups: [{ items: [document.createElement('div')] }],
+    }))
+  );
   return panel;
 }
 
@@ -41,12 +47,30 @@ describe('SettingPanel 开关状态', () => {
     expect(document.querySelectorAll('.b3-dialog').length).toBe(0);
   });
 
-  it('面板开着时 refresh 会重建，重建后仍然是打开状态', () => {
+  it('从没打开过时 refresh 也不能建面板', () => {
+    const panel = makePanel();
+    panel.refresh();
+    expect(panel.isOpen()).toBe(false);
+    expect(document.querySelectorAll('.b3-dialog').length).toBe(0);
+  });
+
+  it('面板开着时 refresh 原地重绘，复用同一个 Dialog', () => {
     const panel = makePanel();
     panel.open();
     const first = document.querySelector('.b3-dialog');
     panel.refresh();
     expect(panel.isOpen()).toBe(true);
-    expect(document.querySelector('.b3-dialog')).not.toBe(first);
+    expect(document.querySelector('.b3-dialog')).toBe(first);
+  });
+
+  it('refresh 保住当前页签，不跳回第一个', () => {
+    const panel = makePanel(['a', 'b']);
+    panel.open();
+    const items = () => [...document.querySelectorAll('.config__side .b3-list-item')];
+    (items()[1] as HTMLElement).click();
+
+    panel.refresh();
+    const focused = items().find((item) => item.classList.contains('b3-list-item--focus'));
+    expect(focused?.getAttribute('data-name')).toBe('b');
   });
 });

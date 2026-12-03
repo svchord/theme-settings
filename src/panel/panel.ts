@@ -39,6 +39,7 @@ export class SettingPanel {
   private dialog: Dialog | null = null;
   private drawer: HTMLElement | null = null;
   private sideList: HTMLElement | null = null;
+  private searchInput: HTMLInputElement | null = null;
   private panes = new Map<string, HTMLElement>();
   private active: string | null = null;
   private searchTerm = '';
@@ -58,12 +59,20 @@ export class SettingPanel {
     return Boolean(this.dialog?.element?.isConnected || this.drawer?.isConnected);
   }
 
-  /** 面板已打开时按新的 tabs 重建内容。 */
+  /**
+   * 只在面板已经打开时原地重绘内容。
+   *
+   * 这里**不能**建面板：refresh 的触发源是主题变化、明暗切换、插件数据变化这些
+   * 和「用户想打开面板」无关的事件。只有 open() 会创建面板，而 open() 只有顶栏
+   * 图标和命令面板两个显式入口——保证面板不会自己冒出来。
+   */
   refresh(): void {
-    if (this.isOpen()) this.open();
+    if (!this.isOpen()) return;
+    if (this.dialog) this.renderDesktop(this.dialog.element);
+    else if (this.drawer) this.renderMobile(this.drawer);
   }
 
-  /** 每次打开重建 DOM：配置可能已经变了，旧节点不能复用。 */
+  /** 唯一的面板创建入口。每次打开重建 DOM：配置可能已经变了，旧节点不能复用。 */
   open(): void {
     this.destroy();
     if (isMobileFrontend()) this.openMobile();
@@ -82,11 +91,6 @@ export class SettingPanel {
   }
 
   private openDesktop(): void {
-    const panel = document.createElement('div');
-    panel.className = 'fn__flex-1 fn__flex config__panel';
-    panel.style.cssText = 'overflow:hidden;position:relative';
-    panel.append(this.buildSide(), this.buildPanels());
-
     const dialog = new Dialog({
       title: '',
       content: '<div></div>',
@@ -99,14 +103,37 @@ export class SettingPanel {
     });
     this.dialog = dialog;
 
-    const body = this.dialog.element.querySelector<HTMLElement>('.b3-dialog__body');
-    if (body) {
-      body.textContent = '';
-      body.append(panel);
-    }
-    const container = this.dialog.element.querySelector<HTMLElement>('.b3-dialog__container');
+    const container = dialog.element.querySelector<HTMLElement>('.b3-dialog__container');
     if (container) container.style.maxWidth = '1280px';
-    this.dialog.element.setAttribute('data-key', 'dialog-theme-setting');
+    dialog.element.setAttribute('data-key', 'dialog-theme-setting');
+    this.renderDesktop(dialog.element);
+  }
+
+  /** 桌面：把内容画进（新建的或已有的）Dialog 里。刷新时复用同一个 Dialog。 */
+  private renderDesktop(host: HTMLElement): void {
+    const body = host.querySelector<HTMLElement>('.b3-dialog__body');
+    if (!body) return;
+
+    /* 刷新要保住当前页签和搜索词，否则换个明暗面板就跳回第一个页签。 */
+    const active = this.active ?? this.tabs[0]?.id ?? null;
+    const term = this.searchTerm;
+    this.panes.clear();
+    this.sideList = null;
+    this.active = null;
+
+    const panel = document.createElement('div');
+    panel.className = 'fn__flex-1 fn__flex config__panel';
+    panel.style.cssText = 'overflow:hidden;position:relative';
+    panel.append(this.buildSide(), this.buildPanels());
+
+    body.textContent = '';
+    body.append(panel);
+
+    if (active) this.activate(active);
+    if (term && this.searchInput) {
+      this.searchInput.value = term;
+      this.filter(term);
+    }
   }
 
   private openMobile(): void {
@@ -129,13 +156,9 @@ export class SettingPanel {
 
     const config = document.createElement('div');
     config.className = 'config config--mobile config--mobile-items';
-    config.dataset.settingTab = this.tabs[0]?.id ?? 'theme';
     config.style.flex = '1';
     config.style.minHeight = '0';
-
-    for (const tab of this.tabs) {
-      for (const group of tab.groups) config.append(this.buildGroup(group));
-    }
+    this.fillMobile(config);
     main.append(config);
 
     drawer.append(toolbar, main);
@@ -184,6 +207,20 @@ export class SettingPanel {
     });
   }
 
+  /** 移动端：把内容画进抽屉里的 .config 容器，刷新时复用同一个抽屉。 */
+  private renderMobile(host: HTMLElement): void {
+    const config = host.querySelector<HTMLElement>('.config--mobile');
+    if (config) this.fillMobile(config);
+  }
+
+  private fillMobile(config: HTMLElement): void {
+    config.dataset.settingTab = this.tabs[0]?.id ?? 'theme';
+    config.textContent = '';
+    for (const tab of this.tabs) {
+      for (const group of tab.groups) config.append(this.buildGroup(group));
+    }
+  }
+
   private buildSide(): HTMLElement {
     const side = document.createElement('div');
     side.className = 'config__side b3-list b3-list--background';
@@ -204,6 +241,7 @@ export class SettingPanel {
     search.placeholder = this.options.searchPlaceholder ?? '';
     search.spellcheck = false;
     search.addEventListener('input', () => this.filter(search.value));
+    this.searchInput = search;
 
     head.append(title, search);
 
@@ -227,9 +265,8 @@ export class SettingPanel {
 
     side.append(head, list);
     this.sideList = list;
-
-    const first = this.tabs[0]?.id;
-    if (first) window.requestAnimationFrame(() => this.activate(first));
+    /* 首屏由 renderDesktop 显式 activate：刷新时要回到用户当时那一页，不能无条件
+     * 切回第一个页签，所以这里不自己排 rAF。 */
     return side;
   }
 
