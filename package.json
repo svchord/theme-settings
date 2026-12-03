@@ -29,9 +29,11 @@
     "jsdom": "^30.1.3",
     "oxfmt": "^0.75.0",
     "oxlint": "^1.90.0",
+    "sass": "^1.108.2",
     "siyuan": "^1.3.0",
     "siyuan-devtools": "^0.3.0",
     "typescript": "^7.0.2",
+    "unocss": "^66.13.0",
     "vite": "^8.3.5",
     "vite-plugin-siyuan": "^0.4.1",
     "vitest": "^5.0.5"

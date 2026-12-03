@@ -1,0 +1,178 @@
+/*
+ * Chrome 风格页签栏。
+ *
+ * 这份样式属于插件，不属于任何主题：换主题只要装上本插件就能拿到同一套页签。
+ * 只在 <html data-ts-tab-style="chrome"> 时生效；切到 classic 时整份规则不匹配，
+ * 页面回到思源默认样式，由主题自己决定经典模式长什么样。
+ *
+ * 颜色只用思源原生的 --b3-theme-* 变量：插件不定义、也不读取任何主题侧的
+ * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
+ */
+
+/* 全部规则共享同一个开关条件和祖先，嵌套在这里，不必每条重复书写。 */
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar {
+  @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
+
+  &:not(.layout-tab-bar--readonly) {
+    /* flex-none 是 0 0 auto（不收缩），这里要的是 0 1 auto（可收缩）：
+       页签多到溢出时两者行为不同，工具类表达不了，只能手写。 */
+    @apply w-max min-w-0 max-w-full px-[20px];
+    flex: 0 auto;
+  }
+
+  .item {
+    /* 过渡由各状态自己声明；基座上的 duration/easing 供未单独声明的状态继承。 */
+    /* transition-property: none 只是说「没有属性要过渡」，duration 仍必须留着：
+       开合动画由 JS 读这里的 duration/easing 驱动 WAAPI，读到 0 就直接跳过。
+       所以不能用 transition-none（它会把 duration 一起清零）。 */
+    /* 底部圆角必须显式压成 0：宿主的 .layout-tab-bar .item 有 border-radius:
+       var(--b3-border-radius)，只写 rounded-t-[10px] 会漏出下面那半圈 6px。 */
+    @apply z-1 box-border w-[232px] min-w-0 max-w-[232px] h-[35px] min-h-[35px]
+           text-on-surface bg-transparent self-end
+           gap-[2px] m-0 pt-[1px] pb-[4px] relative overflow-hidden;
+    flex: 0 auto;
+    border-radius: 10px 10px 0 0;
+    transition-property: none;
+    transition-duration: 0.2s;
+    transition-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1);
+
+    &:not(.item--pin):not(.item--readonly) {
+      container-type: inline-size;
+    }
+
+    &:not(.item--readonly) > :first-child {
+      @apply ml-[8px];
+    }
+
+    &:not(.item--readonly) > .item__text:last-child {
+      @apply mr-[8px];
+    }
+
+    > * {
+      @apply z-1 relative;
+    }
+
+    &--full {
+      @apply flex-1 w-auto max-w-none;
+    }
+
+    &--pin {
+      @apply flex-none w-auto min-w-[34px] max-w-none;
+    }
+
+    &--focus {
+      @apply z-2 bg-surface text-on-background shadow-none overflow-visible;
+
+      /* 底部两侧的圆角凹口，用径向渐变画出来。 */
+      &:before,
+      &:after {
+        @apply pointer-events-none w-[12px] h-[12px] text-surface absolute bottom-0;
+        content: '';
+      }
+
+      &:before {
+        background-image: radial-gradient(12px at 0 0, #0000 11px, currentColor 12px);
+        left: -12px;
+      }
+
+      &:after {
+        background-image: radial-gradient(12px at 100% 0, #0000 11px, currentColor 12px);
+        right: -12px;
+      }
+    }
+
+    /* 未选中页签的悬停底色画在 ::before 上，不占布局也不盖住文字。 */
+    &:not(.item--focus):not(.item--readonly) {
+      &:before {
+        @apply pointer-events-none bg-transparent rounded-[10px] absolute
+               transition-colors duration-200 ease-[cubic-bezier(0.333,0,0.667,0.333)];
+        content: '';
+        inset: 1px 0 4px;
+      }
+
+      &:hover:before {
+        @apply bg-on-background/8 ease-[cubic-bezier(0.333,0.667,0.667,1)];
+      }
+
+      &:active:before {
+        @apply bg-on-background/12 duration-0;
+      }
+    }
+
+    &:hover:not(.item--focus):not(.item--readonly) {
+      @apply text-on-background;
+    }
+
+    &__text {
+      @apply whitespace-nowrap text-left flex-1 min-w-0 p-0 text-[13px] font-normal
+             leading-[1.3] transition-none overflow-hidden;
+    }
+
+    &__icon {
+      @apply mr-[6px] p-0 leading-[16px];
+
+      > img,
+      > svg {
+        @apply w-[16px] h-[16px] mt-0;
+      }
+    }
+
+    &__graphic {
+      @apply flex-none w-[16px] h-[16px] p-0;
+    }
+
+    &__close {
+      @apply rounded-full flex-none justify-center items-center w-[28px] h-[28px] mr-[2px] p-0;
+
+      svg {
+        @apply box-border rounded-full opacity-60 w-[16px] h-[16px] p-0 transition-none;
+      }
+
+      &:hover svg {
+        @apply bg-on-background/10 opacity-100;
+      }
+    }
+  }
+
+  /* 选中或悬停时关闭按钮才完全显形。这条要挂在 .item 这一层：写在 .item__close
+   * 里面用「祖先 &」会把整条祖先链拼到 .item--focus 后面，产出永不命中的选择器。 */
+  .item--focus .item__close svg,
+  .item:hover .item__close svg {
+    @apply opacity-100;
+  }
+
+  /* 页签太窄时藏掉关闭按钮，把空间让给标题。 */
+  @container (width<=83.98px) {
+    .item:not(.item--focus):not([data-theme-tab-closing]) {
+      .item__close {
+        @apply hidden;
+      }
+
+      .item__text {
+        @apply mr-[8px];
+      }
+    }
+  }
+
+  /* 右侧「+ / ˅」按钮条，和页签条是兄弟节点，所以另起一个根。 */
+  &--readonly {
+    @apply ml-[-14px] px-0;
+
+    .item--readonly {
+      @apply rounded-none bg-transparent gap-0 w-auto max-w-none h-[40px] m-0 pt-[6px] px-0 pb-0;
+    }
+
+    .block__icon {
+      @apply box-border rounded-full justify-center w-[28px] h-[28px] p-[6px];
+
+      svg {
+        @apply w-[16px] h-[16px];
+      }
+
+      /* ripple 宿主自己画悬停层，这里不要叠第二层底色。 */
+      &:hover:not(.theme-ripple-host) {
+        @apply bg-on-background/8 text-on-background;
+      }
+    }
+  }
+}

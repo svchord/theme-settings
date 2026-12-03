@@ -1,7 +1,7 @@
 import { addDisposableListener } from '../../dom';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
-import tabBarCss from './tab-bar.css?inline';
+import tabBarCss from './tab-bar.scss?inline';
 
 const DEFAULT_BAR_SELECTOR = '#layouts .layout-tab-bar';
 const READONLY_BAR = 'layout-tab-bar--readonly';
