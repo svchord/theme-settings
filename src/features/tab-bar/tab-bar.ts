@@ -22,8 +22,19 @@ const FALLBACK_DURATION = 200;
 const FALLBACK_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
 /** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
 const CLOSE_BUDGET = 200;
-/** 连续多少帧正常才算重活结束。单帧可能夹在重帧之间，不能只看一帧。 */
-const OPEN_SETTLE_FRAMES = 5;
+/**
+ * 帧间隔连续正常多久才算重活结束。
+ *
+ * 按时间而不是帧数：重活期里帧数走得极慢，按帧数计在 240Hz 上只等 25ms，
+ * 常常正好卡在思源那波重活的前一刻启动，整段动画都跑在重活里。
+ * 实测重活波持续 100ms 以上，要压过它就得等一段更长的连续正常。
+ */
+const OPEN_SETTLE_MS = 80;
+/**
+ * 等重活结束的上限。超过它就不再等、直接播动画：重活一直不结束的话宁可
+ * 动画卡一点，也不能让页签永远停在 0 宽出不来。
+ */
+const OPEN_SETTLE_MAX_MS = 400;
 /** 超过「正常帧间隔 × 这个倍数」就算重帧。 */
 const OPEN_SETTLE_RATIO = 1.6;
 /** 页签宽到这个值之前肩部完全不显（肩部本身 12px，左右各一）。 */
@@ -225,16 +236,18 @@ export const tabBarFeature: ThemeFeature = {
         el.removeAttribute(ANIMATING_MARK);
       };
       let prev = insertedAt;
-      let calm = 0;
+      /* 当前这段「连续正常」是从什么时候开始的；0 表示刚遇到重帧。 */
+      let calmSince = 0;
       const start = (now: number): void => {
         if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
         const delta = now - prev;
         prev = now;
-        /* 重活期里会夹杂个别短帧，只看一帧会误判成「已经恢复」，
-         * 要连续几帧都正常才认为重活结束。 */
-        if (calm < OPEN_SETTLE_FRAMES) {
-          if (frameMs > 0 && delta <= frameMs * OPEN_SETTLE_RATIO) calm += 1;
-          else calm = 0;
+        if (frameMs > 0 && delta <= frameMs * OPEN_SETTLE_RATIO) {
+          if (!calmSince) calmSince = now;
+        } else {
+          calmSince = 0;
+        }
+        if ((!calmSince || now - calmSince < OPEN_SETTLE_MS) && now - insertedAt < OPEN_SETTLE_MAX_MS) {
           requestAnimationFrame(start);
           return;
         }
