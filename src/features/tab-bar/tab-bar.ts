@@ -8,6 +8,12 @@ const READONLY_BAR = 'layout-tab-bar--readonly';
 const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
+/**
+ * 展开期间挂在页签上，让底部那对肩部（::before/::after）不画。
+ * 它们是绝对定位在页签外侧的固定 12px 弧，不随宽度收缩：页签被压到 0 宽
+ * 等动画启动的那段时间里，本体已经看不见了，两个弧还留在原地。
+ */
+const ANIMATING_MARK = 'data-theme-tab-animating';
 /** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
 const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
 const TAB_STYLE_CLASSIC = 'classic';
@@ -17,10 +23,14 @@ const FALLBACK_DURATION = 200;
 const FALLBACK_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
 /** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
 const CLOSE_BUDGET = 200;
-/** 展开动画最多为等一个正常帧推迟几帧，超了就照常启动。 */
-const OPEN_SETTLE_FRAMES = 3;
+/** 连续多少帧正常才算重活结束。单帧可能夹在重帧之间，不能只看一帧。 */
+const OPEN_SETTLE_FRAMES = 5;
 /** 超过「正常帧间隔 × 这个倍数」就算重帧。 */
 const OPEN_SETTLE_RATIO = 1.6;
+/** 页签宽到这个值之前肩部完全不显（肩部本身 12px，左右各一）。 */
+const SHOULDER_FADE_START = 24;
+/** 页签宽到这个值肩部完全显出来。 */
+const SHOULDER_FADE_END = 72;
 
 /** transition-timing-function 里 cubic-bezier() 自带逗号，不能按逗号裸切。 */
 function splitList(value: string): string[] {
@@ -72,13 +82,27 @@ export const tabBarFeature: ThemeFeature = {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const observers = new Map<HTMLElement, MutationObserver>();
     let scheduled = false;
-    /** 正常帧间隔，mount 时量一次；用来判断某一帧是不是被思源的重活拖长了。 */
+    /**
+     * 正常帧间隔的估计值，用来判断某一帧是不是被重活拖长了。
+     * 取一段采样的中位数而不是单次采样：mount 时主题刚启动，单次很可能落在
+     * 重帧上。再夹到 [2, 40]——高刷屏可以低到 4ms，60Hz 是 16.7ms，都不该
+     * 出现 999ms 这种把「重帧」判定直接废掉的基准。
+     */
     let frameMs = 0;
-    requestAnimationFrame((first) => {
-      requestAnimationFrame((second) => {
-        frameMs = second - first;
+    {
+      const samples: number[] = [];
+      let last = 0;
+      requestAnimationFrame(function sample(now: number): void {
+        if (last) samples.push(now - last);
+        last = now;
+        if (samples.length < 8) {
+          requestAnimationFrame(sample);
+          return;
+        }
+        const sorted = [...samples].sort((a, b) => a - b);
+        frameMs = Math.min(40, Math.max(2, sorted[Math.floor(sorted.length / 2)]));
       });
-    });
+    }
 
     const gapOf = (bar: HTMLElement): number => {
       const gap = Number.parseFloat(getComputedStyle(bar).columnGap);
@@ -104,6 +128,7 @@ export const tabBarFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = width + 'px';
       el.style.marginRight = '0px';
+      el.setAttribute(ANIMATING_MARK, '');
 
       /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
        * 布局）会把主线程占住十几毫秒，此时启动的话第一帧画出来就已经走了约 10%
@@ -141,22 +166,34 @@ export const tabBarFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = '0px';
       el.style.marginRight = -gap + 'px';
+      el.setAttribute(ANIMATING_MARK, '');
 
-      /* 同样等下一帧再启动。这里还有一个额外原因：思源插入页签时连带把整篇
-       * 编辑器的 DOM 一起塞进来，这一帧的布局本身就很重；用 WAAPI 给出显式
-       * 起点就不需要 void offsetWidth 那次强制布局，省掉一次全文档重排。
+      /* 主线程被占住的这段时间浏览器不会绘制，屏幕停在旧画面，所以页签
+       * 以 0 宽存在多久用户是看不见的——看见的是主线程恢复后的那一帧。
+       * 因此这里的策略是「等重活过去再启动」，而不是放弃动画：放弃会让
+       * 页签直接以最终宽度出现，那就是跳变。
        *
-       * 而且插入后的头几帧经常是被拉长的重帧，在重帧上启动的话第一帧画出来
-       * 就已经跳了两三帧的量。这里等到一个间隔正常的帧再启动，最多等
-       * OPEN_SETTLE_FRAMES 帧，免得重帧一直不结束把展开无限推迟。 */
-      let last = performance.now();
-      let waited = 0;
+       * 重活期里 rAF 本身也会迟到（实测第一帧晚 990ms），所以只按帧间隔
+       * 判「是否已经恢复」，不设「等到什么时候就不等了」的硬上限。 */
+      const insertedAt = performance.now();
+      const restore = (): void => {
+        el.style.flex = '';
+        el.style.width = '';
+        el.style.marginRight = '';
+        el.style.removeProperty('--ts-shoulder-alpha');
+        el.removeAttribute(ANIMATING_MARK);
+      };
+      let prev = insertedAt;
+      let calm = 0;
       const start = (now: number): void => {
         if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
-        const delta = now - last;
-        last = now;
-        if (frameMs > 0 && delta > frameMs * OPEN_SETTLE_RATIO && waited < OPEN_SETTLE_FRAMES) {
-          waited += 1;
+        const delta = now - prev;
+        prev = now;
+        /* 重活期里会夹杂个别短帧，只看一帧会误判成「已经恢复」，
+         * 要连续几帧都正常才认为重活结束。 */
+        if (calm < OPEN_SETTLE_FRAMES) {
+          if (frameMs > 0 && delta <= frameMs * OPEN_SETTLE_RATIO) calm += 1;
+          else calm = 0;
           requestAnimationFrame(start);
           return;
         }
@@ -167,13 +204,32 @@ export const tabBarFeature: ThemeFeature = {
           ],
           { duration, easing, fill: 'forwards' }
         );
+        /* 肩部是画在页签外侧的，宽度不够时露出来只是两个孤立的弧。
+         * 按「页签已经长出多少」给不透明度，让它和页签本体一起长出来，
+         * 而不是动画结束才蹦出来。
+         *
+         * 用 WAAPI 的合成进度算而不是每帧读 getBoundingClientRect：后者要
+         * 强制布局，而且 rAF 采样点会漏掉中间帧（实测宽度从 45 直接跳到
+         * 181），算出来的 alpha 是阶梯状的。 */
+        let fading = true;
+        const fade = (): void => {
+          if (!fading || !el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
+          const progress = (anim.effect?.getComputedTiming().progress ?? 1) as number;
+          const width = target * (Number.isFinite(progress) ? progress : 1);
+          const alpha =
+            width <= SHOULDER_FADE_START
+              ? 0
+              : Math.min(1, (width - SHOULDER_FADE_START) / (SHOULDER_FADE_END - SHOULDER_FADE_START));
+          el.style.setProperty('--ts-shoulder-alpha', alpha.toFixed(3));
+          if (anim.playState === 'running') requestAnimationFrame(fade);
+        };
+        requestAnimationFrame(fade);
         anim.onfinish = () => {
           /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
+          fading = false;
           if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
           anim.cancel();
-          el.style.flex = '';
-          el.style.width = '';
-          el.style.marginRight = '';
+          restore();
         };
       };
       requestAnimationFrame(start);

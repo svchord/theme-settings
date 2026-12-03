@@ -63,11 +63,24 @@
     &--focus {
       @apply z-2 bg-surface text-on-background shadow-none overflow-visible;
 
-      /* 底部两侧的圆角凹口，用径向渐变画出来。 */
+      /* 底部两侧的圆角凹口，用径向渐变画出来。
+         它们是绝对定位在页签外侧的，不随宽度收缩——开合动画把页签压到 0 宽
+         时本体已经没了，这两个 12px 的弧还留在原地，看起来就是动画开始前
+         先冒出两个孤立的凹弧。
+         但整段动画都藏起来的话，结束那一刻它们又会凭空蹦出来。所以动画
+         期间保留、只让不透明度跟着宽度走（JS 逐帧写 --ts-shoulder-alpha），
+         页签长到足够宽时弧也刚好完全显出来。 */
       &:before,
       &:after {
         @apply pointer-events-none w-[12px] h-[12px] text-surface absolute bottom-0;
         content: '';
+      }
+
+      &[data-theme-tab-animating] {
+        &:before,
+        &:after {
+          opacity: var(--ts-shoulder-alpha, 0);
+        }
       }
 
       &:before {
