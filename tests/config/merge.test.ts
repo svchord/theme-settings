@@ -29,9 +29,9 @@ describe('mergeConfigs', () => {
     expect(merged.texts).toEqual({ b: 'B' });
   });
 
-  it('主题 tab 在前，内置 tab 追加在后', () => {
+  it('内置 tab 固定在最前，主题 tab 跟在后面', () => {
     const merged = mergeConfigs(theme, base);
-    expect(merged.tabs.map((tab) => tab.id)).toEqual(['general', '__base__']);
+    expect(merged.tabs.map((tab) => tab.id)).toEqual(['__base__', 'general']);
   });
 
   it('同 id 的 tab 用主题的，不重复追加', () => {

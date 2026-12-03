@@ -56,10 +56,15 @@ export function baseItemIds(base: ThemeConfig = baseConfig): Set<string> {
   return new Set(allItems(base).map((item) => item.id));
 }
 
-/** 同名 tab 用主题的，主题没写的追加在内置之后。 */
+/**
+ * 内置 tab 固定排在最前，主题自己的 tab 跟在后面。
+ *
+ * 内置 tab 放的是跨主题都成立的开关（目前是页签栏样式），它是面板的固定入口，
+ * 不该随主题不同而漂到末尾；同名 tab 仍用主题的，不重复追加。
+ */
 function mergeTabs(base: ConfigTab[], theme: ConfigTab[]): ConfigTab[] {
   const themeIds = new Set(theme.map((tab) => tab.id));
-  return [...theme, ...base.filter((tab) => !themeIds.has(tab.id))];
+  return [...base.filter((tab) => !themeIds.has(tab.id)), ...theme];
 }
 
 function mergeTexts(base: TextTable, theme: TextTable): TextTable {
