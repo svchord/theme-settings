@@ -9,9 +9,8 @@ const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
 /**
- * 展开期间挂在页签上，让底部那对肩部（::before/::after）不画。
- * 它们是绝对定位在页签外侧的固定 12px 弧，不随宽度收缩：页签被压到 0 宽
- * 等动画启动的那段时间里，本体已经看不见了，两个弧还留在原地。
+ * 开合动画期间挂在页签上，让底部那对肩部（::before/::after）的不透明度
+ * 交给 --ts-shoulder-alpha 控制，随页签宽度一起淡入淡出。
  */
 const ANIMATING_MARK = 'data-theme-tab-animating';
 /** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
@@ -31,6 +30,13 @@ const OPEN_SETTLE_RATIO = 1.6;
 const SHOULDER_FADE_START = 24;
 /** 页签宽到这个值肩部完全显出来。 */
 const SHOULDER_FADE_END = 72;
+
+/** 页签宽到多少时肩部该多显。窄于 SHOULDER_FADE_START 时肩部比页签还宽，
+ * 露出来只是两个孤立的弧，所以从 0 起算；到 SHOULDER_FADE_END 全显。 */
+function shoulderAlphaAt(width: number): number {
+  if (width <= SHOULDER_FADE_START) return 0;
+  return Math.min(1, (width - SHOULDER_FADE_START) / (SHOULDER_FADE_END - SHOULDER_FADE_START));
+}
 
 /** transition-timing-function 里 cubic-bezier() 自带逗号，不能按逗号裸切。 */
 function splitList(value: string): string[] {
@@ -109,6 +115,33 @@ export const tabBarFeature: ThemeFeature = {
       return Number.isFinite(gap) ? gap : 0;
     };
 
+    /**
+     * 让底部那对肩部跟着页签宽度一起淡入淡出，from/to 是动画起止时的页签宽度。
+     * 展开是 0→target，收起是 width→0，两条路径共用同一条曲线。
+     *
+     * 用 WAAPI 的合成进度算而不是每帧读 getBoundingClientRect：后者要强制
+     * 布局，而且 rAF 采样点会漏掉中间帧（实测宽度从 45 直接跳到 181），
+     * 算出来的 alpha 是阶梯状的。
+     */
+    const fadeShoulder = (el: HTMLElement, anim: Animation, from: number, to: number): (() => void) => {
+      const write = (done: number): void => {
+        el.style.setProperty('--ts-shoulder-alpha', shoulderAlphaAt(from + (to - from) * done).toFixed(3));
+      };
+      let running = true;
+      const step = (): void => {
+        if (!running || !el.isConnected) return;
+        const progress = anim.effect?.getComputedTiming().progress;
+        /* progress 在动画结束或被取消后可能是 null，按终点算。 */
+        write(typeof progress !== 'number' || !Number.isFinite(progress) ? 1 : progress);
+        if (anim.playState === 'running') requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      /* 返回停止函数，由调用方在自己的收尾里调用，避免覆盖 onfinish。 */
+      return (): void => {
+        running = false;
+      };
+    };
+
     /** 思源已经写过 max-width:0 了，先还原出真实宽度再接管。 */
     const animateClose = (bar: HTMLElement, el: HTMLElement): void => {
       if (el.hasAttribute(CLOSING_MARK)) return;
@@ -128,6 +161,9 @@ export const tabBarFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = width + 'px';
       el.style.marginRight = '0px';
+      /* 起点不透明度必须和 ANIMATING_MARK 同一帧写，否则挂上标记那一帧
+       * 会读到兜底的 0，满宽的肩部先闪一下。 */
+      el.style.setProperty('--ts-shoulder-alpha', shoulderAlphaAt(width).toFixed(3));
       el.setAttribute(ANIMATING_MARK, '');
 
       /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
@@ -144,13 +180,17 @@ export const tabBarFeature: ThemeFeature = {
           el.style.marginRight = -gap + 'px';
           return;
         }
-        el.animate(
+        const anim = el.animate(
           [
             { width: width + 'px', marginRight: '0px' },
             { width: '0px', marginRight: -gap + 'px' },
           ],
           { duration: Math.min(duration, remaining), easing, fill: 'forwards' }
         );
+        /* 和展开对称：肩部跟着收窄一起淡出，不然挂上 ANIMATING_MARK 那一刻
+         * 它会从 1 直接掉到 0。 */
+        const stopFade = fadeShoulder(el, anim, width, 0);
+        anim.onfinish = stopFade;
       });
     };
 
@@ -166,6 +206,7 @@ export const tabBarFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = '0px';
       el.style.marginRight = -gap + 'px';
+      el.style.setProperty('--ts-shoulder-alpha', '0');
       el.setAttribute(ANIMATING_MARK, '');
 
       /* 主线程被占住的这段时间浏览器不会绘制，屏幕停在旧画面，所以页签
@@ -204,29 +245,10 @@ export const tabBarFeature: ThemeFeature = {
           ],
           { duration, easing, fill: 'forwards' }
         );
-        /* 肩部是画在页签外侧的，宽度不够时露出来只是两个孤立的弧。
-         * 按「页签已经长出多少」给不透明度，让它和页签本体一起长出来，
-         * 而不是动画结束才蹦出来。
-         *
-         * 用 WAAPI 的合成进度算而不是每帧读 getBoundingClientRect：后者要
-         * 强制布局，而且 rAF 采样点会漏掉中间帧（实测宽度从 45 直接跳到
-         * 181），算出来的 alpha 是阶梯状的。 */
-        let fading = true;
-        const fade = (): void => {
-          if (!fading || !el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
-          const progress = (anim.effect?.getComputedTiming().progress ?? 1) as number;
-          const width = target * (Number.isFinite(progress) ? progress : 1);
-          const alpha =
-            width <= SHOULDER_FADE_START
-              ? 0
-              : Math.min(1, (width - SHOULDER_FADE_START) / (SHOULDER_FADE_END - SHOULDER_FADE_START));
-          el.style.setProperty('--ts-shoulder-alpha', alpha.toFixed(3));
-          if (anim.playState === 'running') requestAnimationFrame(fade);
-        };
-        requestAnimationFrame(fade);
+        const stopFade = fadeShoulder(el, anim, 0, target);
         anim.onfinish = () => {
           /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
-          fading = false;
+          stopFade();
           if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
           anim.cancel();
           restore();
@@ -237,6 +259,9 @@ export const tabBarFeature: ThemeFeature = {
 
     const handle = (bar: HTMLElement, records: MutationRecord[]): void => {
       if (reducedMotion?.matches) return;
+      /* 经典模式下插件不碰页签：几何交给主题，开合就该是主题自己的样子。
+       * 先判掉，省得白扫一遍 records。 */
+      if (root.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC) return;
       const closing: HTMLElement[] = [];
       const opening: HTMLElement[] = [];
       for (const record of records) {
@@ -257,8 +282,6 @@ export const tabBarFeature: ThemeFeature = {
           opening.push(node);
         }
       }
-      /* 经典模式下插件不碰页签：几何交给主题，开合就该是主题自己的样子。 */
-      if (root.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC) return;
       for (const el of closing) animateClose(bar, el);
       for (const el of opening) animateOpen(bar, el);
     };
