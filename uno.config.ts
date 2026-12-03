@@ -7,8 +7,7 @@ import { defineConfig, presetWind3, transformerDirectives } from 'unocss';
  * <alpha-value> 占位符必须保留：它让 bg-on-background/8 这类写法能把透明度
  * 真正注入 color-mix，直接写 var(--b3-theme-*) 会让 /8 和 /12 生成同一个颜色。
  */
-const color = (variable: string) =>
-  `color-mix(in oklab, var(${variable}) calc(<alpha-value> * 100%), transparent)`;
+const color = (variable: string) => `color-mix(in oklab, var(${variable}) calc(<alpha-value> * 100%), transparent)`;
 
 export default defineConfig({
   presets: [presetWind3()],
