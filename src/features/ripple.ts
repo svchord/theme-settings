@@ -281,9 +281,14 @@ export const rippleFeature: ThemeFeature = {
       const host = findHost(event.target);
       if (!host) return;
 
-      // pointerenter / pointerleave 会沿祖先链派发，只认目标就是宿主本身的那次。
+      /* pointerenter / pointerleave 不冒泡，但在 <html> 上用 capture 做委托时，会在
+       * 指针实际进入/离开的那个元素上触发一次，目标是内部的 svg / use 而不是宿主。
+       * 原先把「目标必须是宿主本身」当过滤条件，鼠标从图标内部移出时 pointerleave
+       * 全被丢掉，hovered 类永远清不掉，按钮一直停在悬停底色上。
+       * 这里改为看 relatedTarget：它还在宿主内就说明只是在子元素间移动，不算离开。 */
       if (event.type === 'pointerenter' || event.type === 'pointerleave') {
-        if (event.target !== host) return;
+        const related = (event as PointerEvent).relatedTarget;
+        if (related instanceof Node && host.contains(related)) return;
       }
 
       const entry = getHostRipple(host);

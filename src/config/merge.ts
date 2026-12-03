@@ -13,7 +13,41 @@ import { allItems } from './parse';
 export const BASE_TAB_ID = '__base__';
 
 export const baseConfig: ThemeConfig = {
-  tabs: [],
+  tabs: [
+    {
+      id: BASE_TAB_ID,
+      title: { default: 'Built-in', 'zh-CN': '内置' },
+      icon: 'iconLayoutGrid',
+      groups: [
+        {
+          id: 'tabbar',
+          title: { default: 'Tab bar', 'zh-CN': '页签栏' },
+          items: [
+            {
+              id: 'tabStyle',
+              type: 'select',
+              title: { default: 'Tab bar style', 'zh-CN': '页签栏样式' },
+              description: {
+                default: 'Chrome tab geometry and open/close animation; classic keeps the host default.',
+                'zh-CN': 'Chrome 的页签几何与开合动画；经典样式交还给主题，插件不再插手。',
+              },
+              default: 'chrome',
+              options: [
+                { value: 'chrome', label: { default: 'Chrome', 'zh-CN': 'Chrome' } },
+                { value: 'classic', label: { default: 'Classic', 'zh-CN': '经典' } },
+              ],
+              apply: { kind: 'attribute', name: 'data-ts-tab-style' },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  /* 只有 tab-bar 是跨主题的内置功能：页签栏几何属于插件，换到任何主题都该在。
+   * 其余 feature（ripple / slider / scroll-capsule / dialog-id / install-progress）
+   * 是这套主题的设计语言的一部分，由主题的 theme-setting.json 声明——
+   * 切到别的主题时就该跟着消失，不该由插件强加。 */
+  features: [{ id: 'tab-bar' }],
   texts: {},
 };
 

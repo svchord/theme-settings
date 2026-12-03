@@ -1,12 +1,16 @@
-import { addDisposableListener } from '../dom';
-import { toDisposable } from '../lifecycle';
-import type { ThemeFeature } from './types';
+import { addDisposableListener } from '../../dom';
+import { insertStyle, toDisposable } from '../../lifecycle';
+import type { ThemeFeature } from '../types';
+import tabBarCss from './tab-bar.css?inline';
 
 const DEFAULT_BAR_SELECTOR = '#layouts .layout-tab-bar';
 const READONLY_BAR = 'layout-tab-bar--readonly';
 const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
+/** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
+const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
+const TAB_STYLE_CLASSIC = 'classic';
 /** 思源关闭页签写的就是这个内联值；见 common.js 的 removeTabAction。 */
 const CLOSING_MAX_WIDTH = '0px';
 const FALLBACK_DURATION = 200;
@@ -59,10 +63,10 @@ function timingOf(el: Element): { duration: number; easing: string } {
  *
  * 时长和曲线一律读页签上的计算样式，主题仍是唯一真源，插件不内置任何数值。
  */
-export const tabAnimFeature: ThemeFeature = {
-  id: 'tab-anim',
-  title: { default: 'Tab open/close animation', 'zh-CN': '页签开合动画' },
-  mount({ options, disposables }) {
+export const tabBarFeature: ThemeFeature = {
+  id: 'tab-bar',
+  title: { default: 'Tab bar', 'zh-CN': '页签栏' },
+  mount({ root, options, disposables }) {
     const barSelector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_BAR_SELECTOR;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -197,6 +201,8 @@ export const tabAnimFeature: ThemeFeature = {
           opening.push(node);
         }
       }
+      /* 经典模式下插件不碰页签：几何交给主题，开合就该是主题自己的样子。 */
+      if (root.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC) return;
       for (const el of closing) animateClose(bar, el);
       for (const el of opening) animateOpen(bar, el);
     };
@@ -235,6 +241,9 @@ export const tabAnimFeature: ThemeFeature = {
 
     scan();
     scheduleScan();
+    /* 几何和动画是同一件事：样式在 classic 下整份不匹配，动画也在 classic 下直接跳过，
+     * 两者共用同一个开关，不可能出现「有几何没动画」的半截状态。 */
+    disposables.add(insertStyle('theme-tab-bar', tabBarCss));
     disposables.add(addDisposableListener(document, 'pointerdown', scheduleScan, { capture: true, passive: true }));
     disposables.add(addDisposableListener(document, 'focusin', scheduleScan, { capture: true, passive: true }));
     disposables.add(addDisposableListener(window, 'resize', scheduleScan, { passive: true }));

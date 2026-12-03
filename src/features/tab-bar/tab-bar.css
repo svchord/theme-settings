@@ -1,0 +1,270 @@
+/*
+ * Chrome 风格页签栏。
+ *
+ * 这份样式属于插件，不属于任何主题：换主题只要装上本插件就能拿到同一套页签。
+ * 只在 <html data-ts-tab-style="chrome"> 时生效；切到 classic 时整份规则不匹配，
+ * 页面回到思源默认样式，由主题自己决定经典模式长什么样。
+ *
+ * 颜色只用思源原生的 --b3-theme-* 变量：插件不定义、也不读取任何主题侧的
+ * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
+ */
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar {
+  box-sizing: border-box;
+  background-color: #0000;
+  border-bottom-width: 0;
+  gap: 6px;
+  height: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+  position: relative;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar:not(.layout-tab-bar--readonly) {
+  flex: 0 auto;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item {
+  z-index: 1;
+  box-sizing: border-box;
+  --un-text-opacity: 1;
+  width: 232px;
+  min-width: 0;
+  max-width: 232px;
+  height: 35px;
+  min-height: 35px;
+  color: color-mix(in oklab, var(--b3-theme-on-surface) calc(var(--un-text-opacity) * 100%), transparent);
+  background-color: #0000;
+  border-radius: 10px 10px 0 0;
+  flex: 0 auto;
+  align-self: flex-end;
+  gap: 2px;
+  margin: 0;
+  padding: 1px 0 4px;
+  position: relative;
+  overflow: hidden;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:not(.item--pin):not(.item--readonly) {
+  container-type: inline-size;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:not(.item--readonly) > :first-child {
+  margin-left: 8px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:not(.item--readonly) > .item__text:last-child {
+  margin-right: 8px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item {
+  transition-property: none;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1);
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--full {
+  flex: 1;
+  width: auto;
+  max-width: none;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--pin {
+  flex: none;
+  width: auto;
+  min-width: 34px;
+  max-width: none;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item > * {
+  z-index: 1;
+  position: relative;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus {
+  z-index: 2;
+  --un-bg-opacity: 1;
+  background-color: color-mix(in oklab, var(--b3-theme-background) calc(var(--un-bg-opacity) * 100%), transparent);
+  --un-text-opacity: 1;
+  color: color-mix(in oklab, var(--b3-theme-on-background) calc(var(--un-text-opacity) * 100%), transparent);
+  --un-shadow: 0 0 var(--un-shadow-color, #0000);
+  box-shadow: var(--un-ring-offset-shadow), var(--un-ring-shadow), var(--un-shadow);
+  overflow: visible;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus:before,
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus:after {
+  pointer-events: none;
+  --un-text-opacity: 1;
+  width: 12px;
+  height: 12px;
+  color: color-mix(in oklab, var(--b3-theme-background) calc(var(--un-text-opacity) * 100%), transparent);
+  content: '';
+  position: absolute;
+  bottom: 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus:before {
+  background-image: radial-gradient(12px at 0 0, #0000 11px, currentColor 12px);
+  left: -12px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus:after {
+  background-image: radial-gradient(12px at 100% 0, #0000 11px, currentColor 12px);
+  right: -12px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:not(.item--focus):not(.item--readonly):before {
+  pointer-events: none;
+  content: '';
+  background-color: #0000;
+  border-radius: 10px;
+  transition-property: background-color;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333);
+  position: absolute;
+  inset: 1px 0 4px;
+}
+
+:root:not([data-ts-tab-style='classic'])
+  #layouts
+  .layout-tab-bar
+  .item:not(.item--focus):not(.item--readonly):hover:before {
+  background-color: color-mix(in oklab, var(--b3-theme-on-background) calc(0.08 * 100%), transparent);
+  transition-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1);
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:hover:not(.item--focus):not(.item--readonly) {
+  --un-text-opacity: 1;
+  color: color-mix(in oklab, var(--b3-theme-on-background) calc(var(--un-text-opacity) * 100%), transparent);
+}
+
+:root:not([data-ts-tab-style='classic'])
+  #layouts
+  .layout-tab-bar
+  .item:not(.item--focus):not(.item--readonly):active:before {
+  background-color: color-mix(in oklab, var(--b3-theme-on-background) calc(0.12 * 100%), transparent);
+  transition-duration: 0s;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__text {
+  white-space: nowrap;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  transition-property: none;
+  overflow: hidden;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__icon {
+  margin-right: 6px;
+  padding: 0;
+  line-height: 16px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__icon > img,
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__icon > svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__graphic {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__close {
+  border-radius: 9999px;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 2px;
+  padding: 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__close svg {
+  box-sizing: border-box;
+  border-radius: 9999px;
+  opacity: 0.6;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  transition-property: none;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item--focus .item__close svg,
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item:hover .item__close svg {
+  opacity: 1;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar .item__close:hover svg {
+  background-color: color-mix(in oklab, var(--b3-theme-on-background) calc(0.1 * 100%), transparent);
+  opacity: 1;
+}
+
+@container (width<=83.98px) {
+  :root:not([data-ts-tab-style='classic'])
+    #layouts
+    .layout-tab-bar
+    .item:not(.item--focus):not([data-theme-tab-closing])
+    .item__close {
+    display: none;
+  }
+  :root:not([data-ts-tab-style='classic'])
+    #layouts
+    .layout-tab-bar
+    .item:not(.item--focus):not([data-theme-tab-closing])
+    .item__text {
+    margin-right: 8px;
+  }
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar--readonly {
+  margin-left: -14px;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar--readonly .item--readonly {
+  border-radius: 0;
+  background-color: #0000;
+  gap: 0;
+  width: auto;
+  max-width: none;
+  height: 40px;
+  margin: 0;
+  padding: 6px 0 0;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar--readonly .block__icon {
+  box-sizing: border-box;
+  border-radius: 9999px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar--readonly .block__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar--readonly .block__icon:hover:not(.theme-ripple-host) {
+  background-color: color-mix(in oklab, var(--b3-theme-on-background) calc(0.08 * 100%), transparent);
+  --un-text-opacity: 1;
+  color: color-mix(in oklab, var(--b3-theme-on-background) calc(var(--un-text-opacity) * 100%), transparent);
+}
