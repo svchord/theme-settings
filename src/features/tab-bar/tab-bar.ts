@@ -85,7 +85,7 @@ function timingOf(el: Element): { duration: number; easing: string } {
  * 页签开合动画的几何驱动。
  *
  * 思源关闭页签只写一条内联 max-width:0，200ms 后 remove()。等宽几何下页签的真实
- * 宽度由 flex 分出来、远小于 232 的上限，max-width 收到 0 的前半程完全没有位移，
+ * 宽度由 flex 分出来、远小于 200 的上限，max-width 收到 0 的前半程完全没有位移，
  * 看起来就是先卡一下再猛收。这里在属性变化落地前把 max-width 换成显式 width，
  * 从当前宽度收到 0，同时把条子的 flex gap 一起收掉，移除那一帧才不会整体平移。
  *
@@ -174,7 +174,7 @@ export const tabBarFeature: ThemeFeature = {
       if (duration <= 0) return;
 
       /* 撤掉思源写的 max-width:0，读回真实宽度。等宽几何下页签的真实宽度是 flex
-       * 分出来的、远小于 232 的上限，max-width 收 0 的前半程根本没有位移。
+       * 分出来的、远小于 200 的上限，max-width 收 0 的前半程根本没有位移。
        * 这一次读是整条路径上唯一一次强制布局。 */
       el.style.maxWidth = 'none';
       const width = el.getBoundingClientRect().width;
