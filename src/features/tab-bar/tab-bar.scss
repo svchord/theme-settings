@@ -52,11 +52,11 @@
        和关闭按钮(28×28)都还是全尺寸、直接溢出到页签外面。先压暗再淡入。
        图标在左边、和左肩同步；关闭按钮在右边、和右肩同步。 */
     &[data-theme-tab-animating] > .item__icon {
-      opacity: var(--ts-icon-alpha, 0);
+      opacity: var(--ts-left-alpha, 0);
     }
 
     &[data-theme-tab-animating] > .item__close {
-      opacity: var(--ts-close-alpha, 0);
+      opacity: var(--ts-right-alpha, 0);
     }
 
     > * {
@@ -78,7 +78,7 @@
          它们是绝对定位在页签外侧的固定 12px 弧，不随宽度收缩——页签被压到
          0 宽时本体已经没了，弧还留在原地就是两个孤立的凹弧。
          但整段动画都藏起来的话，结束那一刻又会凭空蹦出来。所以动画期间保留，
-         只让不透明度跟着动画进度走（JS 逐帧写 --ts-shoulder-left/right）。 */
+         只让不透明度跟着动画进度走（JS 逐帧写 --ts-left-alpha / --ts-right-alpha）。 */
       &:before,
       &:after {
         @apply pointer-events-none w-[12px] h-[12px] text-surface absolute bottom-0;
@@ -88,11 +88,11 @@
       /* 左右肩分开控制：展开时左边缘不动、右边缘在移动，两者时机不同。 */
       &[data-theme-tab-animating] {
         &:before {
-          opacity: var(--ts-shoulder-left, 0);
+          opacity: var(--ts-left-alpha, 0);
         }
 
         &:after {
-          opacity: var(--ts-shoulder-right, 0);
+          opacity: var(--ts-right-alpha, 0);
         }
       }
 
