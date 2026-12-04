@@ -8,11 +8,6 @@ const READONLY_BAR = 'layout-tab-bar--readonly';
 const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
-/**
- * 开合动画期间挂在页签上：底部那对肩部和两侧的图标/关闭按钮都改由
- * --ts-left-alpha / --ts-right-alpha 控制不透明度，随动画进度淡入淡出。
- */
-const ANIMATING_MARK = 'data-theme-tab-animating';
 /** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
 const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
 const TAB_STYLE_CLASSIC = 'classic';
@@ -190,11 +185,10 @@ export const tabBarFeature: ThemeFeature = {
       el.style.flex = '0 0 auto';
       el.style.width = width + 'px';
       el.style.marginRight = '0px';
-      /* 起点不透明度必须和 ANIMATING_MARK 同一帧写，否则挂上标记那一帧
-       * 会读到兜底的 0，满宽页签的肩部和图标会先闪一下。 */
+      /* 起点必须先写成 1：收起时两侧内容本来是可见的，等第一帧 rAF 再写
+       * 会先闪一下。 */
       el.style.setProperty('--ts-left-alpha', '1');
       el.style.setProperty('--ts-right-alpha', '1');
-      el.setAttribute(ANIMATING_MARK, '');
 
       /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
        * 布局）会把主线程占住十几毫秒，此时启动的话第一帧画出来就已经走了约 10%
@@ -217,8 +211,7 @@ export const tabBarFeature: ThemeFeature = {
           ],
           { duration: Math.min(duration, remaining), easing, fill: 'forwards' }
         );
-        /* 和展开对称：两侧内容跟着收窄一起淡出，不然挂上 ANIMATING_MARK
-         * 那一刻它们会从 1 直接掉到 0。 */
+        /* 和展开对称：两侧内容跟着收窄一起淡出。 */
         const stopFade = fadeSides(el, anim, true);
         anim.onfinish = stopFade;
       });
@@ -238,7 +231,6 @@ export const tabBarFeature: ThemeFeature = {
       el.style.marginRight = -gap + 'px';
       el.style.setProperty('--ts-left-alpha', '0');
       el.style.setProperty('--ts-right-alpha', '0');
-      el.setAttribute(ANIMATING_MARK, '');
 
       /* 主线程被占住的这段时间浏览器不会绘制，屏幕停在旧画面，所以页签
        * 以 0 宽存在多久用户是看不见的——看见的是主线程恢复后的那一帧。
@@ -254,7 +246,6 @@ export const tabBarFeature: ThemeFeature = {
         el.style.marginRight = '';
         el.style.removeProperty('--ts-left-alpha');
         el.style.removeProperty('--ts-right-alpha');
-        el.removeAttribute(ANIMATING_MARK);
       };
       let prev = insertedAt;
       /* 当前这段「连续正常」是从什么时候开始的；0 表示刚遇到重帧。 */

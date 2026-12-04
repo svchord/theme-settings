@@ -49,14 +49,15 @@
     }
 
     /* 选中态是 overflow:visible，页签被压到 0 宽等动画启动时，图标(16×16)
-       和关闭按钮(28×28)都还是全尺寸、直接溢出到页签外面。先压暗再淡入。
+       和关闭按钮(28×28)都还是全尺寸、直接溢出到页签外面。
+       动画期间 JS 写 --ts-*-alpha 压暗，不写时取默认 1，和没有这条规则等价。
        图标在左边、和左肩同步；关闭按钮在右边、和右肩同步。 */
-    &[data-theme-tab-animating] > .item__icon {
-      opacity: var(--ts-left-alpha, 0);
+    > .item__icon {
+      opacity: var(--ts-left-alpha, 1);
     }
 
-    &[data-theme-tab-animating] > .item__close {
-      opacity: var(--ts-right-alpha, 0);
+    > .item__close {
+      opacity: var(--ts-right-alpha, 1);
     }
 
     > * {
@@ -85,25 +86,18 @@
         content: '';
       }
 
-      /* 左右肩分开控制：展开时左边缘不动、右边缘在移动，两者时机不同。 */
-      &[data-theme-tab-animating] {
-        &:before {
-          opacity: var(--ts-left-alpha, 0);
-        }
-
-        &:after {
-          opacity: var(--ts-right-alpha, 0);
-        }
-      }
-
+      /* 左右肩分开控制：展开时左边缘不动、右边缘在移动，两者时机不同。
+         不写变量时取默认 1，和没有动画时一样。 */
       &:before {
         background-image: radial-gradient(12px at 0 0, #0000 11px, currentColor 12px);
         left: -12px;
+        opacity: var(--ts-left-alpha, 1);
       }
 
       &:after {
         background-image: radial-gradient(12px at 100% 0, #0000 11px, currentColor 12px);
         right: -12px;
+        opacity: var(--ts-right-alpha, 1);
       }
     }
 
