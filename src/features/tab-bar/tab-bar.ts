@@ -151,6 +151,10 @@ export const tabBarFeature: ThemeFeature = {
         const right = closing ? 1 - early : late;
         el.style.setProperty('--ts-shoulder-left', left.toFixed(3));
         el.style.setProperty('--ts-shoulder-right', right.toFixed(3));
+        /* 关闭按钮同样要压住：页签窄的时候它是 28×28，会溢出到页签外面。 */
+        const closeAlpha = closing ? 1 - ramp(progress, SHOULDER_LEFT_FROM, SHOULDER_LEFT_TO)
+                                   : ramp(progress, SHOULDER_RIGHT_FROM, SHOULDER_RIGHT_TO);
+        el.style.setProperty('--ts-close-alpha', closeAlpha.toFixed(3));
       };
       let running = true;
       const step = (): void => {
@@ -190,6 +194,7 @@ export const tabBarFeature: ThemeFeature = {
        * 会读到兜底的 0，满宽的肩部先闪一下。 */
       el.style.setProperty('--ts-shoulder-left', '1');
       el.style.setProperty('--ts-shoulder-right', '1');
+      el.style.setProperty('--ts-close-alpha', '1');
       el.setAttribute(ANIMATING_MARK, '');
 
       /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
@@ -234,6 +239,7 @@ export const tabBarFeature: ThemeFeature = {
       el.style.marginRight = -gap + 'px';
       el.style.setProperty('--ts-shoulder-left', '0');
       el.style.setProperty('--ts-shoulder-right', '0');
+      el.style.setProperty('--ts-close-alpha', '0');
       el.setAttribute(ANIMATING_MARK, '');
 
       /* 主线程被占住的这段时间浏览器不会绘制，屏幕停在旧画面，所以页签
@@ -250,6 +256,7 @@ export const tabBarFeature: ThemeFeature = {
         el.style.marginRight = '';
         el.style.removeProperty('--ts-shoulder-left');
         el.style.removeProperty('--ts-shoulder-right');
+        el.style.removeProperty('--ts-close-alpha');
         el.removeAttribute(ANIMATING_MARK);
       };
       let prev = insertedAt;

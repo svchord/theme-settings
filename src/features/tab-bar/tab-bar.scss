@@ -48,6 +48,12 @@
       @apply mr-[8px];
     }
 
+    /* 选中态是 overflow:visible，页签被压到 0 宽等动画启动时，关闭按钮
+       仍是 28×28 全尺寸、直接溢出到页签外面。先压暗，随页签长起来再淡入。 */
+    &[data-theme-tab-animating] > .item__close {
+      opacity: var(--ts-close-alpha, 0);
+    }
+
     > * {
       @apply z-1 relative;
     }
