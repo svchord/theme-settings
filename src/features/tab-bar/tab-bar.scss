@@ -142,15 +142,24 @@
       @apply flex-none w-[16px] h-[16px] p-0;
     }
 
+    /* 20×20 的按钮 + 2px 内边距包住 16px 图标。margin-right 由 2px 改成 6px，
+       把图标右边缘到页签右边缘的距离维持在 8px。 */
     &__close {
-      @apply rounded-full flex-none justify-center items-center w-[28px] h-[28px] mr-[2px] p-0;
+      @apply rounded-full flex-none justify-center items-center box-border w-[20px] h-[20px] mr-[6px] p-[2px];
 
       svg {
         @apply box-border rounded-full opacity-60 w-[16px] h-[16px] p-0 transition-none;
       }
 
+      /* 底色画在按钮上，不再画在图标上——图标只有 16px，按钮才有完整的点击区。
+         宿主自己有一条 .item__close:hover svg 的背景色，必须显式清掉，
+         否则图标上会叠出一块实心方块。 */
+      &:hover {
+        @apply bg-on-background/10;
+      }
+
       &:hover svg {
-        @apply bg-on-background/10 opacity-100;
+        @apply bg-transparent opacity-100;
       }
     }
   }
