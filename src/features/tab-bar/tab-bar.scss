@@ -67,17 +67,21 @@
          它们是绝对定位在页签外侧的固定 12px 弧，不随宽度收缩——页签被压到
          0 宽时本体已经没了，弧还留在原地就是两个孤立的凹弧。
          但整段动画都藏起来的话，结束那一刻又会凭空蹦出来。所以动画期间保留，
-         只让不透明度跟着宽度走（JS 逐帧写 --ts-shoulder-alpha）。 */
+         只让不透明度跟着动画进度走（JS 逐帧写 --ts-shoulder-left/right）。 */
       &:before,
       &:after {
         @apply pointer-events-none w-[12px] h-[12px] text-surface absolute bottom-0;
         content: '';
       }
 
+      /* 左右肩分开控制：展开时左边缘不动、右边缘在移动，两者时机不同。 */
       &[data-theme-tab-animating] {
-        &:before,
+        &:before {
+          opacity: var(--ts-shoulder-left, 0);
+        }
+
         &:after {
-          opacity: var(--ts-shoulder-alpha, 0);
+          opacity: var(--ts-shoulder-right, 0);
         }
       }
 
