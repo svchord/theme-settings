@@ -10,6 +10,15 @@
  * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
  */
 
+/* 思源用内联 style 把按钮条的最小宽度写死成两个按钮之和（56px），它不知道
+   我们右侧加了 8px 内距。页签一多，按钮条被压到 56px，扣掉内距只剩 48px，
+   .item--readonly 的 overflow:hidden 就把下拉按钮裁掉 8px。
+   内联样式只能用 !important 盖。chrome 需要 56+8=64，classic 还有 4px 左内距，
+   取 72 同时覆盖两种模式。 */
+#layouts .layout-tab-bar--readonly {
+  min-width: 72px !important;
+}
+
 /* 全部规则共享同一个开关条件和祖先，嵌套在这里，不必每条重复书写。 */
 :root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar {
   @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
