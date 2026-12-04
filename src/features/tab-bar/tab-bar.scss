@@ -129,26 +129,24 @@
              leading-[1.3] transition-none overflow-hidden;
     }
 
-    /* 图标 14px、关闭按钮 18px（14px 图标 + 上下左右 2px 内边距），
-       取自 Obsidian 的 --icon-xs 与 .workspace-tab-header-inner-close-button。 */
     &__icon {
-      @apply mr-[6px] p-0 leading-[14px] text-[14px];
+      @apply mr-[6px] p-0 leading-[16px];
 
       > img,
       > svg {
-        @apply w-[14px] h-[14px] mt-0;
+        @apply w-[16px] h-[16px] mt-0;
       }
     }
 
     &__graphic {
-      @apply flex-none w-[14px] h-[14px] p-0;
+      @apply flex-none w-[16px] h-[16px] p-0;
     }
 
     &__close {
-      @apply rounded-[8px] flex-none justify-center items-center box-border w-[18px] h-[18px] mr-[2px] p-[2px];
+      @apply rounded-full flex-none justify-center items-center w-[28px] h-[28px] mr-[2px] p-0;
 
       svg {
-        @apply box-border rounded-[8px] opacity-60 w-[14px] h-[14px] p-0 transition-none;
+        @apply box-border rounded-full opacity-60 w-[16px] h-[16px] p-0 transition-none;
       }
 
       &:hover svg {
