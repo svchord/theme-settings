@@ -7,6 +7,7 @@ const DEFAULT_BAR_SELECTOR = '#layouts .layout-tab-bar';
 const READONLY_BAR = 'layout-tab-bar--readonly';
 const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
+/** 标记正在收起的页签：展开动画遇到它要让位，收起自身也靠它避免重复接管。 */
 const CLOSING_MARK = 'data-theme-tab-closing';
 /** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
 const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
@@ -131,9 +132,6 @@ export const tabBarFeature: ThemeFeature = {
 
     /**
      * 驱动页签两侧内容的不透明度：左侧是左肩和图标，右侧是右肩和关闭按钮。
-     *
-     * 两侧共用两个变量就够了——图标和左肩的曲线完全一致，关闭按钮和右肩也
-     * 一致，没必要各写一个。
      *
      * 页签压到 0 宽时，图标(16×16)和关闭按钮(28×28)不会跟着收缩，而选中态
      * 是 overflow:visible，它们会溢出到页签外面，所以必须一起压暗。
