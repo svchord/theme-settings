@@ -46,8 +46,8 @@ const OPEN_SETTLE_RATIO = 1.6;
  *   右肩跟着移动的右边缘跑，要等边缘快到位才出现 → 晚窗口。
  * 按宽度算会把淡入压成一小段（缓动前段很快），所以用进度。
  */
-const SHOULDER_LEFT_FROM = 0.05;
-const SHOULDER_LEFT_TO = 0.3;
+const SHOULDER_LEFT_FROM = 0;
+const SHOULDER_LEFT_TO = 0.1;
 const SHOULDER_RIGHT_FROM = 0.6;
 const SHOULDER_RIGHT_TO = 0.95;
 
