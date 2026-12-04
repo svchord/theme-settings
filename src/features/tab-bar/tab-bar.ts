@@ -37,16 +37,21 @@ const OPEN_SETTLE_MS = 80;
 const OPEN_SETTLE_MAX_MS = 400;
 /** 超过「正常帧间隔 × 这个倍数」就算重帧。 */
 const OPEN_SETTLE_RATIO = 1.6;
-/** 页签宽到这个值之前肩部完全不显（肩部本身 12px，左右各一）。 */
-const SHOULDER_FADE_START = 24;
-/** 页签宽到这个值肩部完全显出来。 */
-const SHOULDER_FADE_END = 72;
+/**
+ * 肩部从动画进度多少开始渐显。
+ *
+ * 按进度而不是按宽度：缓动曲线前段很快，页签在头 20% 的时间里就长过了
+ * 24–72px，按宽度算会把淡入压成 38ms 的一小段，看起来就是「跳变」。
+ * 按进度放在后半段，实测能铺开约 90ms。
+ */
+const SHOULDER_FADE_FROM = 0.5;
+/** 进度到这个值肩部完全显出来，留一点余量让它在页签长满前就位。 */
+const SHOULDER_FADE_TO = 0.95;
 
-/** 页签宽到多少时肩部该多显。窄于 SHOULDER_FADE_START 时肩部比页签还宽，
- * 露出来只是两个孤立的弧，所以从 0 起算；到 SHOULDER_FADE_END 全显。 */
-function shoulderAlphaAt(width: number): number {
-  if (width <= SHOULDER_FADE_START) return 0;
-  return Math.min(1, (width - SHOULDER_FADE_START) / (SHOULDER_FADE_END - SHOULDER_FADE_START));
+/** 动画进度 → 肩部不透明度。前半段完全透明，后半段线性拉到全显。 */
+function shoulderAlphaAt(progress: number): number {
+  if (progress <= SHOULDER_FADE_FROM) return 0;
+  return Math.min(1, (progress - SHOULDER_FADE_FROM) / (SHOULDER_FADE_TO - SHOULDER_FADE_FROM));
 }
 
 /** transition-timing-function 里 cubic-bezier() 自带逗号，不能按逗号裸切。 */
@@ -127,16 +132,15 @@ export const tabBarFeature: ThemeFeature = {
     };
 
     /**
-     * 让底部那对肩部跟着页签宽度一起淡入淡出，from/to 是动画起止时的页签宽度。
-     * 展开是 0→target，收起是 width→0，两条路径共用同一条曲线。
+     * 让底部那对肩部随动画进度淡入淡出。展开是渐显，收起是渐隐（invert）。
      *
-     * 用 WAAPI 的合成进度算而不是每帧读 getBoundingClientRect：后者要强制
-     * 布局，而且 rAF 采样点会漏掉中间帧（实测宽度从 45 直接跳到 181），
-     * 算出来的 alpha 是阶梯状的。
+     * 读 WAAPI 的合成进度而不是每帧 getBoundingClientRect：后者要强制布局，
+     * 而且 rAF 采样点会漏掉中间帧，算出来的 alpha 是阶梯状的。
      */
-    const fadeShoulder = (el: HTMLElement, anim: Animation, from: number, to: number): (() => void) => {
-      const write = (done: number): void => {
-        el.style.setProperty('--ts-shoulder-alpha', shoulderAlphaAt(from + (to - from) * done).toFixed(3));
+    const fadeShoulder = (el: HTMLElement, anim: Animation, invert: boolean): (() => void) => {
+      const write = (progress: number): void => {
+        const alpha = shoulderAlphaAt(progress);
+        el.style.setProperty('--ts-shoulder-alpha', (invert ? 1 - alpha : alpha).toFixed(3));
       };
       let running = true;
       const step = (): void => {
@@ -174,7 +178,7 @@ export const tabBarFeature: ThemeFeature = {
       el.style.marginRight = '0px';
       /* 起点不透明度必须和 ANIMATING_MARK 同一帧写，否则挂上标记那一帧
        * 会读到兜底的 0，满宽的肩部先闪一下。 */
-      el.style.setProperty('--ts-shoulder-alpha', shoulderAlphaAt(width).toFixed(3));
+      el.style.setProperty('--ts-shoulder-alpha', '1');
       el.setAttribute(ANIMATING_MARK, '');
 
       /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
@@ -200,7 +204,7 @@ export const tabBarFeature: ThemeFeature = {
         );
         /* 和展开对称：肩部跟着收窄一起淡出，不然挂上 ANIMATING_MARK 那一刻
          * 它会从 1 直接掉到 0。 */
-        const stopFade = fadeShoulder(el, anim, width, 0);
+        const stopFade = fadeShoulder(el, anim, true);
         anim.onfinish = stopFade;
       });
     };
@@ -258,7 +262,7 @@ export const tabBarFeature: ThemeFeature = {
           ],
           { duration, easing, fill: 'forwards' }
         );
-        const stopFade = fadeShoulder(el, anim, 0, target);
+        const stopFade = fadeShoulder(el, anim, false);
         anim.onfinish = () => {
           /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
           stopFade();
