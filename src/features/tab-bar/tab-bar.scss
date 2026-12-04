@@ -48,8 +48,13 @@
       @apply mr-[8px];
     }
 
-    /* 选中态是 overflow:visible，页签被压到 0 宽等动画启动时，关闭按钮
-       仍是 28×28 全尺寸、直接溢出到页签外面。先压暗，随页签长起来再淡入。 */
+    /* 选中态是 overflow:visible，页签被压到 0 宽等动画启动时，图标(16×16)
+       和关闭按钮(28×28)都还是全尺寸、直接溢出到页签外面。先压暗再淡入。
+       图标在左边、和左肩同步；关闭按钮在右边、和右肩同步。 */
+    &[data-theme-tab-animating] > .item__icon {
+      opacity: var(--ts-icon-alpha, 0);
+    }
+
     &[data-theme-tab-animating] > .item__close {
       opacity: var(--ts-close-alpha, 0);
     }
