@@ -59,7 +59,27 @@ const RIGHT_FADE_TO = 0.95;
  * 推迟 250ms 后降到 0.6ms 和 4.4px，动画期零冻结。200ms 不够（动画本身要
  * 200ms 以上），250ms 正好让 Protyle 构造落在动画之后。
  */
-const DEFER_MODEL_MS = 250;
+/**
+ * 兜底延迟：展开动画没跑起来（不在监听的页签栏、被中断）时也要把模型建出来，
+ * 否则页签会永远空着。正常路径不等它，见 openContinuations。
+ */
+const OPEN_FALLBACK_MS = 300;
+
+/** 经典模式下插件不碰页签，也就不该推迟模型创建。 */
+function isClassicTabStyle(): boolean {
+  return document.documentElement.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC;
+}
+
+/** 等展开动画结束后立刻建模型的挂起点，按页签头元素索引。 */
+const openContinuations = new WeakMap<HTMLElement, () => void>();
+
+/** 动画结束（或决定不animate）时唤醒等着的模型创建。 */
+function settleOpen(el: HTMLElement): void {
+  const resume = openContinuations.get(el);
+  if (!resume) return;
+  openContinuations.delete(el);
+  resume();
+}
 
 /** 思源 Tab 实例里这里用得到的部分。 */
 interface DeferrableTab {
@@ -97,7 +117,15 @@ function deferTabModels(): (() => void) | null {
     if (isCenter && typeof callback === 'function' && !tab.__themeDeferred) {
       tab.__themeDeferred = true;
       tab.callback = function (this: unknown, t: unknown): void {
-        window.setTimeout(() => callback.call(this, t), DEFER_MODEL_MS);
+        const head = (t as { headElement?: HTMLElement } | null)?.headElement;
+        /* 减少动效或经典模式下不会有插件动画，直接建，别等兜底超时。 */
+        if (!head || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || isClassicTabStyle()) {
+          callback.call(this, t);
+          return;
+        }
+        const resume = (): void => callback.call(this, t);
+        openContinuations.set(head, resume);
+        window.setTimeout(() => settleOpen(head), OPEN_DURATION + OPEN_FALLBACK_MS);
       };
     }
     return Reflect.apply(original, this, [tab, ...rest]);
@@ -230,7 +258,10 @@ export const tabBarFeature: ThemeFeature = {
     /** 新插入的页签此刻已经是最终宽度，先记下来，再按到 0 放回去。 */
     const animateOpen = (bar: HTMLElement, el: HTMLElement): void => {
       const target = el.getBoundingClientRect().width;
-      if (!(target > 0)) return;
+      if (!(target > 0)) {
+        settleOpen(el);
+        return;
+      }
       const duration = OPEN_DURATION;
       const easing = OPEN_EASING;
 
@@ -253,7 +284,10 @@ export const tabBarFeature: ThemeFeature = {
       /* 等一帧再启动：插入到下一帧之间会先按最终宽度画一帧。
        * 主线程此时是空的——Protyle 创建被 deferTabModels 推迟到了动画之后。 */
       requestAnimationFrame(() => {
-        if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
+        if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) {
+          settleOpen(el);
+          return;
+        }
         const anim = el.animate(
           [
             { width: '0px', marginRight: -gap + 'px' },
@@ -265,9 +299,14 @@ export const tabBarFeature: ThemeFeature = {
         anim.onfinish = () => {
           /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
           stopFade();
-          if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
+          if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) {
+            settleOpen(el);
+            return;
+          }
           anim.cancel();
           restore();
+          /* 动画真正结束的这一帧才开始建编辑器。 */
+          settleOpen(el);
         };
       });
     };
