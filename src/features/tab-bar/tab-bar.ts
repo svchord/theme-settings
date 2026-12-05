@@ -70,6 +70,23 @@ function isClassicTabStyle(): boolean {
   return document.documentElement.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC;
 }
 
+/**
+ * 算「用户主动开页签」的点击目标。只有这些才推迟编辑器创建。
+ *
+ * 推迟会让 openFileById 的 afterOpen 拿不到 model（思源的契约是 addTab 返回后
+ * 立刻读 tab.model），所以默认不推迟、只在认得的手势上推迟：认错最多白卡一次，
+ * 认不出就退回原生行为，不会把「打开到指定块」这类定位弄坏。
+ */
+const USER_OPEN_SELECTOR = '.layout-tab-bar [data-type="new"], .b3-list-item[data-type="navigation-file"]';
+/** 点击到真正插页签之间隔着一次网络往返（openFileById 先取 blockInfo），留足余量。 */
+const USER_OPEN_WINDOW_MS = 600;
+let userOpenDeadline = 0;
+
+/** 记录一次「用户主动开页签」的点击。 */
+function markUserOpen(): void {
+  userOpenDeadline = performance.now() + USER_OPEN_WINDOW_MS;
+}
+
 /** 等展开动画结束后立刻建模型的挂起点，按页签头元素索引。 */
 const openContinuations = new WeakMap<HTMLElement, () => void>();
 
@@ -114,7 +131,10 @@ function deferTabModels(): (() => void) | null {
      * 但它紧接着读 tab.model（Dock.add 里 this.data[type] = tab.model），推迟会
      * 让那份数据变成 undefined，所以侧栏必须保持同步。 */
     const isCenter = (this as { parent?: { type?: string } } | null)?.parent?.type === 'center';
-    if (isCenter && typeof callback === 'function' && !tab.__themeDeferred) {
+    const userInitiated = performance.now() < userOpenDeadline;
+    /* 用掉即清：避免这次点击的标记顺延到后面某次程序化打开。 */
+    if (userInitiated) userOpenDeadline = 0;
+    if (isCenter && userInitiated && typeof callback === 'function' && !tab.__themeDeferred) {
       tab.__themeDeferred = true;
       tab.callback = function (this: unknown, t: unknown): void {
         const head = (t as { headElement?: HTMLElement } | null)?.headElement;
@@ -350,6 +370,19 @@ export const tabBarFeature: ThemeFeature = {
     };
 
     /* 布局树要等思源就绪才有，mount 时可能还拿不到，所以每次 scan 都补一次。 */
+    /* 捕获阶段记录用户的开页签点击，供 deferTabModels 判断该不该推迟。 */
+    disposables.add(
+      addDisposableListener(
+        document,
+        'click',
+        (event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest(USER_OPEN_SELECTOR)) markUserOpen();
+        },
+        { capture: true, passive: true }
+      )
+    );
+
     let restoreDefer: (() => void) | null = null;
     const ensureDefer = (): void => {
       if (restoreDefer) return;
