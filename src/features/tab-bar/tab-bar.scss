@@ -31,10 +31,9 @@
   }
 
   .item {
-    /* 过渡由各状态自己声明；基座上的 duration/easing 供未单独声明的状态继承。 */
-    /* transition-property: none 只是说「没有属性要过渡」，duration 仍必须留着：
-       开合动画由 JS 读这里的 duration/easing 驱动 WAAPI，读到 0 就直接跳过。
-       所以不能用 transition-none（它会把 duration 一起清零）。 */
+    /* 开合动画由插件的 WAAPI 驱动，不走 CSS transition。这里必须关掉宿主的
+       transition，否则它会和 WAAPI 抢同一个 width，互相干扰。
+       动画的时长和曲线由插件常量持有，见 tab-bar.ts 的 OPEN_/CLOSE_DURATION。 */
     /* 底部圆角必须显式压成 0：宿主的 .layout-tab-bar .item 有 border-radius:
        var(--b3-border-radius)，只写 rounded-t-[10px] 会漏出下面那半圈 6px。 */
     @apply z-1 box-border w-[200px] min-w-0 max-w-[200px] h-[35px] min-h-[35px]
@@ -43,8 +42,6 @@
     flex: 0 auto;
     border-radius: 10px 10px 0 0;
     transition-property: none;
-    transition-duration: 0.2s;
-    transition-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1);
 
     &:not(.item--pin):not(.item--readonly) {
       container-type: inline-size;

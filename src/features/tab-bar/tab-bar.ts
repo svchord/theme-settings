@@ -14,25 +14,23 @@ const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
 const TAB_STYLE_CLASSIC = 'classic';
 /** 思源关闭页签写的就是这个内联值；见 common.js 的 removeTabAction。 */
 const CLOSING_MAX_WIDTH = '0px';
-const FALLBACK_DURATION = 200;
-const FALLBACK_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
+/**
+ * 展开和收起的时长、曲线由插件持有，不再读主题的 transition-duration。
+ *
+ * 两者的约束本来就不同：展开要陪思源创建编辑器的那波重活跑，收起要赶在
+ * remove() 之前收完。共用一个 CSS 值意味着改一边必然牵动另一边。
+ */
+const OPEN_DURATION = 200;
+/**
+ * 展开/收起缓动取 Chromium 的 FAST_OUT_SLOW_IN，和 Chrome 页签一致。
+ * 出处：ui/gfx/animation/tween.cc 的 FAST_OUT_SLOW_IN = bezier(0.4, 0, 0.2, 1)，
+ * chrome/browser/ui/views/tabs/tab.cc:480 的 tab 标题动画用的就是它。
+ */
+const OPEN_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
+const CLOSE_DURATION = 200;
+const CLOSE_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
 /** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
 const CLOSE_BUDGET = 200;
-/**
- * 帧间隔连续正常多久才算重活结束。
- *
- * 按时间而不是帧数：重活期里帧数走得极慢，按帧数计在 240Hz 上只等 25ms，
- * 常常正好卡在思源那波重活的前一刻启动，整段动画都跑在重活里。
- * 实测重活波持续 100ms 以上，要压过它就得等一段更长的连续正常。
- */
-const OPEN_SETTLE_MS = 80;
-/**
- * 等重活结束的上限。超过它就不再等、直接播动画：重活一直不结束的话宁可
- * 动画卡一点，也不能让页签永远停在 0 宽出不来。
- */
-const OPEN_SETTLE_MAX_MS = 400;
-/** 超过「正常帧间隔 × 这个倍数」就算重帧。 */
-const OPEN_SETTLE_RATIO = 1.6;
 /**
  * 页签左右两侧内容的渐显窗口（按动画进度）。
  *
@@ -47,38 +45,63 @@ const LEFT_FADE_TO = 0.1;
 const RIGHT_FADE_FROM = 0.6;
 const RIGHT_FADE_TO = 0.95;
 
+/**
+ * 把页签的编辑器创建推迟到展开动画之后多久。
+ *
+ * 实测（240Hz）：不推迟时展开动画的帧间隔标准差 1.7ms、单帧最大位移 7.6px；
+ * 推迟 250ms 后降到 0.6ms 和 4.4px，动画期零冻结。200ms 不够（动画本身要
+ * 200ms 以上），250ms 正好让 Protyle 构造落在动画之后。
+ */
+const DEFER_MODEL_MS = 250;
+
+/** 思源 Tab 实例里这里用得到的部分。 */
+interface DeferrableTab {
+  callback?: (tab: unknown) => void;
+  __themeDeferred?: boolean;
+}
+
+/**
+ * 推迟页签的编辑器创建，让展开动画独占主线程。
+ *
+ * 思源在同一个同步任务里先插页签头、再调 tab.callback 建 Protyle（addTab 的
+ * 实现：headersElement.append 在前，callback 在后），而 Protyle 构造会占住主线程
+ * 上百毫秒，正好压在展开动画上——动画就一顿一顿的。
+ *
+ * 这里包住 Wnd 原型上的 addTab，只把 tab.callback 推后：页签头仍立刻插入、
+ * 动画照常开始，内容晚一点出现。原型被所有 window 共用，打一次就够。
+ */
+function deferTabModels(): (() => void) | null {
+  const center = (window as unknown as { siyuan?: { layout?: { centerLayout?: { children?: unknown[] } } } }).siyuan
+    ?.layout?.centerLayout;
+  const first = center?.children?.[0];
+  if (!first) return null;
+  const proto = Object.getPrototypeOf(first) as {
+    addTab?: ((tab: DeferrableTab, ...rest: unknown[]) => unknown) & { __themeDeferPatched?: boolean };
+  } | null;
+  const original = proto?.addTab;
+  if (!proto || typeof original !== 'function' || original.__themeDeferPatched) return null;
+
+  const patched = function (this: unknown, tab: DeferrableTab, ...rest: unknown[]): unknown {
+    const callback = tab?.callback;
+    if (typeof callback === 'function' && !tab.__themeDeferred) {
+      tab.__themeDeferred = true;
+      tab.callback = function (this: unknown, t: unknown): void {
+        window.setTimeout(() => callback.call(this, t), DEFER_MODEL_MS);
+      };
+    }
+    return Reflect.apply(original, this, [tab, ...rest]);
+  };
+  patched.__themeDeferPatched = true;
+  proto.addTab = patched;
+  return () => {
+    proto.addTab = original;
+  };
+}
+
 /** 进度在 [from, to] 区间内线性 0→1，区间外夹住。 */
 function ramp(progress: number, from: number, to: number): number {
   if (progress <= from) return 0;
   return Math.min(1, (progress - from) / (to - from));
-}
-
-/** transition-timing-function 里 cubic-bezier() 自带逗号，不能按逗号裸切。 */
-function splitList(value: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i];
-    if (ch === '(') depth += 1;
-    else if (ch === ')') depth -= 1;
-    else if (ch === ',' && depth === 0) {
-      parts.push(value.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  parts.push(value.slice(start).trim());
-  return parts;
-}
-
-function timingOf(el: Element): { duration: number; easing: string } {
-  const style = getComputedStyle(el);
-  const duration = Number.parseFloat(splitList(style.transitionDuration)[0] ?? '');
-  const easing = splitList(style.transitionTimingFunction)[0] ?? '';
-  return {
-    duration: Number.isFinite(duration) ? duration * 1000 : FALLBACK_DURATION,
-    easing: easing && easing !== 'normal' ? easing : FALLBACK_EASING,
-  };
 }
 
 /**
@@ -103,28 +126,6 @@ export const tabBarFeature: ThemeFeature = {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const observers = new Map<HTMLElement, MutationObserver>();
     let scheduled = false;
-    /**
-     * 正常帧间隔的估计值，用来判断某一帧是不是被重活拖长了。
-     * 取一段采样的中位数而不是单次采样：mount 时主题刚启动，单次很可能落在
-     * 重帧上。再夹到 [2, 40]——高刷屏可以低到 4ms，60Hz 是 16.7ms，都不该
-     * 出现 999ms 这种把「重帧」判定直接废掉的基准。
-     */
-    let frameMs = 0;
-    {
-      const samples: number[] = [];
-      let last = 0;
-      requestAnimationFrame(function sample(now: number): void {
-        if (last) samples.push(now - last);
-        last = now;
-        if (samples.length < 8) {
-          requestAnimationFrame(sample);
-          return;
-        }
-        const sorted = [...samples].sort((a, b) => a - b);
-        frameMs = Math.min(40, Math.max(2, sorted[Math.floor(sorted.length / 2)]));
-      });
-    }
-
     const gapOf = (bar: HTMLElement): number => {
       const gap = Number.parseFloat(getComputedStyle(bar).columnGap);
       return Number.isFinite(gap) ? gap : 0;
@@ -170,8 +171,8 @@ export const tabBarFeature: ThemeFeature = {
       el.setAttribute(CLOSING_MARK, '');
 
       const gap = gapOf(bar);
-      const { duration, easing } = timingOf(el);
-      if (duration <= 0) return;
+      const duration = CLOSE_DURATION;
+      const easing = CLOSE_EASING;
 
       /* 撤掉思源写的 max-width:0，读回真实宽度。等宽几何下页签的真实宽度是 flex
        * 分出来的、远小于 200 的上限，max-width 收 0 的前半程根本没有位移。
@@ -218,8 +219,9 @@ export const tabBarFeature: ThemeFeature = {
     /** 新插入的页签此刻已经是最终宽度，先记下来，再按到 0 放回去。 */
     const animateOpen = (bar: HTMLElement, el: HTMLElement): void => {
       const target = el.getBoundingClientRect().width;
-      const { duration, easing } = timingOf(el);
-      if (duration <= 0 || !(target > 0)) return;
+      if (!(target > 0)) return;
+      const duration = OPEN_DURATION;
+      const easing = OPEN_EASING;
 
       const gap = gapOf(bar);
       /* 立刻按到 0：不这么做的话，插入到下一帧之间会先按最终宽度画一帧，
@@ -230,14 +232,6 @@ export const tabBarFeature: ThemeFeature = {
       el.style.setProperty('--ts-left-alpha', '0');
       el.style.setProperty('--ts-right-alpha', '0');
 
-      /* 主线程被占住的这段时间浏览器不会绘制，屏幕停在旧画面，所以页签
-       * 以 0 宽存在多久用户是看不见的——看见的是主线程恢复后的那一帧。
-       * 因此这里的策略是「等重活过去再启动」，而不是放弃动画：放弃会让
-       * 页签直接以最终宽度出现，那就是跳变。
-       *
-       * 重活期里 rAF 本身也会迟到（实测第一帧晚 990ms），所以只按帧间隔
-       * 判「是否已经恢复」，不设「等到什么时候就不等了」的硬上限。 */
-      const insertedAt = performance.now();
       const restore = (): void => {
         el.style.flex = '';
         el.style.width = '';
@@ -245,22 +239,10 @@ export const tabBarFeature: ThemeFeature = {
         el.style.removeProperty('--ts-left-alpha');
         el.style.removeProperty('--ts-right-alpha');
       };
-      let prev = insertedAt;
-      /* 当前这段「连续正常」是从什么时候开始的；0 表示刚遇到重帧。 */
-      let calmSince = 0;
-      const start = (now: number): void => {
+      /* 等一帧再启动：插入到下一帧之间会先按最终宽度画一帧。
+       * 主线程此时是空的——Protyle 创建被 deferTabModels 推迟到了动画之后。 */
+      requestAnimationFrame(() => {
         if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) return;
-        const delta = now - prev;
-        prev = now;
-        if (frameMs > 0 && delta <= frameMs * OPEN_SETTLE_RATIO) {
-          if (!calmSince) calmSince = now;
-        } else {
-          calmSince = 0;
-        }
-        if ((!calmSince || now - calmSince < OPEN_SETTLE_MS) && now - insertedAt < OPEN_SETTLE_MAX_MS) {
-          requestAnimationFrame(start);
-          return;
-        }
         const anim = el.animate(
           [
             { width: '0px', marginRight: -gap + 'px' },
@@ -276,8 +258,7 @@ export const tabBarFeature: ThemeFeature = {
           anim.cancel();
           restore();
         };
-      };
-      requestAnimationFrame(start);
+      });
     };
 
     const handle = (bar: HTMLElement, records: MutationRecord[]): void => {
@@ -318,7 +299,16 @@ export const tabBarFeature: ThemeFeature = {
       disposables.add(toDisposable(() => observer.disconnect()));
     };
 
+    /* 布局树要等思源就绪才有，mount 时可能还拿不到，所以每次 scan 都补一次。 */
+    let restoreDefer: (() => void) | null = null;
+    const ensureDefer = (): void => {
+      if (restoreDefer) return;
+      restoreDefer = deferTabModels();
+      if (restoreDefer) disposables.add(toDisposable(restoreDefer));
+    };
+
     const scan = (): void => {
+      ensureDefer();
       for (const [bar, observer] of observers) {
         if (bar.isConnected) continue;
         observer.disconnect();
