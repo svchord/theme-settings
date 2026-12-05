@@ -76,8 +76,13 @@ function isClassicTabStyle(): boolean {
  * 推迟会让 openFileById 的 afterOpen 拿不到 model（思源的契约是 addTab 返回后
  * 立刻读 tab.model），所以默认不推迟、只在认得的手势上推迟：认错最多白卡一次，
  * 认不出就退回原生行为，不会把「打开到指定块」这类定位弄坏。
+ *
+ * .b3-list-item 是各面板通用的行（文件树、搜索、书签、反链、大纲）。它们要么不传
+ * afterOpen，要么传的是不带参数的 afterOpen（只清 data-opening），所以推迟安全。
+ * 用到模型参数的三处入口都不在这个选择器里：openFileByURL、块浮窗的图标栏
+ * （.block__popover .block__icons）、属性视图行（.av__row）。
  */
-const USER_OPEN_SELECTOR = '.layout-tab-bar [data-type="new"], .b3-list-item[data-type="navigation-file"]';
+const USER_OPEN_SELECTOR = '.layout-tab-bar [data-type="new"], .b3-list-item';
 /** 点击到真正插页签之间隔着一次网络往返（openFileById 先取 blockInfo），留足余量。 */
 const USER_OPEN_WINDOW_MS = 600;
 let userOpenDeadline = 0;
