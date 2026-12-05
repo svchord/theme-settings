@@ -90,7 +90,11 @@ function deferTabModels(): (() => void) | null {
 
   const patched = function (this: unknown, tab: DeferrableTab, ...rest: unknown[]): unknown {
     const callback = tab?.callback;
-    if (typeof callback === 'function' && !tab.__themeDeferred) {
+    /* 只推迟中间区域的页签。侧栏（left/right/bottom）也用 Wnd.addTab 建面板，
+     * 但它紧接着读 tab.model（Dock.add 里 this.data[type] = tab.model），推迟会
+     * 让那份数据变成 undefined，所以侧栏必须保持同步。 */
+    const isCenter = (this as { parent?: { type?: string } } | null)?.parent?.type === 'center';
+    if (isCenter && typeof callback === 'function' && !tab.__themeDeferred) {
       tab.__themeDeferred = true;
       tab.callback = function (this: unknown, t: unknown): void {
         window.setTimeout(() => callback.call(this, t), DEFER_MODEL_MS);
