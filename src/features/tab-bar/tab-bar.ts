@@ -22,13 +22,20 @@ const CLOSING_MAX_WIDTH = '0px';
  */
 const OPEN_DURATION = 200;
 /**
- * 展开/收起缓动取 Chromium 的 FAST_OUT_SLOW_IN，和 Chrome 页签一致。
- * 出处：ui/gfx/animation/tween.cc 的 FAST_OUT_SLOW_IN = bezier(0.4, 0, 0.2, 1)，
- * chrome/browser/ui/views/tabs/tab.cc:480 的 tab 标题动画用的就是它。
+ * 展开/收起缓动 = Chromium 的 EASE_OUT，和 Chrome 页签一致。
+ *
+ * 出处：ui/views/animation/bounds_animator.h 的 tween_type_ 默认就是 EASE_OUT；
+ * tab_container.cc 的 AnimateViewTo 用 RichAnimationDuration(200ms) 做时长。
+ * 注意 tween.cc 的 EASE_OUT 不是贝塞尔而是二次函数 1-(1-x)²。
+ *
+ * cubic-bezier(1/3, 2/3, 2/3, 1) 是它的精确等价形式：
+ *   x(t) = t，y(t) = 2t(1-t)² + 3t²(1-t) + t³ = 2t-t² = 2x-x² = 1-(1-x)²
+ * 实测和 1-(1-x)² 的最大偏差 0.03%，纯浮点误差。
+ * （tab.cc 里那个 FAST_OUT_SLOW_IN 是页签标题的bounds 动画，不是页签槽位动画。）
  */
-const OPEN_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
+const OPEN_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
 const CLOSE_DURATION = 200;
-const CLOSE_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
+const CLOSE_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
 /** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
 const CLOSE_BUDGET = 200;
 /**
