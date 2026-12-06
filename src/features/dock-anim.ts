@@ -189,7 +189,7 @@ function animatePin(dock: DockLike, original: () => void): void {
 
   const keys = Object.keys(frames);
   const restore = (): void => {
-    tabAnim?.cancel();
+    cancelIfRunning(tabAnim);
     unlockTransition(el);
     if (toFixed) el.style.removeProperty('top');
     if (toStatic) {
@@ -214,7 +214,7 @@ function animatePin(dock: DockLike, original: () => void): void {
 
   const anim = el.animate([from, to], timingOf(el));
   anim.onfinish = () => {
-    anim.cancel();
+    /* 不 cancel：播完的动画 fill: none 已自动脱离效果栈，再取消只是多算一次样式。 */
     restore();
   };
 }
@@ -233,6 +233,17 @@ function tabPadHost(
   const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
   if (!host) return null;
   return { host, property: position === 'Right' ? 'paddingRight' : 'paddingLeft' };
+}
+
+/**
+ * 只取消还在跑的动画。
+ *
+ * fill: none 的动画播完会自动脱离效果栈，这时再 cancel 只是多一次样式重算——
+ * 固定/浮动切换结束那一下的卡顿就出在这里：cancel 让中心区和页签容器的
+ * 整棵子树在动画最后一帧之后又算了一遍。
+ */
+function cancelIfRunning(...anims: Array<Animation | null | undefined>): void {
+  for (const anim of anims) if (anim && anim.playState === 'running') anim.cancel();
 }
 
 /** 切换前读一次当前 padding，供 animateTabPad 当起点。 */
@@ -275,9 +286,8 @@ function animateTabPad(
     timing
   );
   anim.onfinish = () => {
-    anim.cancel();
     /* 把终值钉住：宿主开合侧窗时要晚 ~300ms 才写，不写回内联的话
-       cancel 会回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
+       动画播完回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
     if (value > 0) target.host.style[target.property] = value + 'px';
     else target.host.style.removeProperty(target.property === 'paddingLeft' ? 'padding-left' : 'padding-right');
   };
@@ -327,9 +337,11 @@ function animateCenter(
 
   const anim = center.animate([{ [property]: `${base + delta}px` }, { [property]: `${base}px` }], timing);
   centerRunning.set(center, anim);
+  /* 只从表里摘掉，不 cancel：动画已经播完，终值和内联值一致（base），
+     默认 fill: none 播完就自动脱离效果栈，多调一次 cancel 只会额外触发
+     一次中心区子树的样式重算——那就是动画结束那一下的卡顿。 */
   anim.onfinish = () => {
     if (centerRunning.get(center) === anim) centerRunning.delete(center);
-    anim.cancel();
   };
 }
 
@@ -478,9 +490,7 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   running.set(el, running_);
   const finish = (): void => {
     if (running.get(el) === running_) running.delete(el);
-    anim?.cancel();
-    sizeAnim?.cancel();
-    tabAnim?.cancel();
+    cancelIfRunning(anim, sizeAnim, tabAnim);
     unlockTransition(el);
   };
   if (anim) anim.onfinish = finish;
