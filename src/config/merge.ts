@@ -50,8 +50,9 @@ export const baseConfig: ThemeConfig = {
               title: { default: 'Smoother tab animation', 'zh-CN': '页签开合动画优化' },
               description: {
                 default:
-                  'Makes opening and closing tabs transition smoothly. Turn off to use the built-in CSS transition.',
-                'zh-CN': '让页签开合更顺滑。关闭后使用思源自带的 CSS 过渡。',
+                  'Animates tab open/close the way Chrome does, and delays the editor render until the animation ends. Turn off to use the built-in CSS transition.',
+                'zh-CN':
+                  '参考 Chrome 页签动画，开合页签时补间宽度与相邻页签让位，并把编辑器渲染延后到动画结束。关闭后使用思源自带的 CSS 过渡。',
               },
               default: true,
               showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
