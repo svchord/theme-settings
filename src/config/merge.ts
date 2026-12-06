@@ -44,6 +44,22 @@ export const baseConfig: ThemeConfig = {
             },
           ],
         },
+        {
+          id: 'dock',
+          title: { default: 'Dock', 'zh-CN': '停靠栏' },
+          items: [
+            {
+              id: 'dockAnim',
+              type: 'switch',
+              title: { default: 'Dock fixed/floating transition', 'zh-CN': '停靠栏固定/浮动过渡' },
+              description: {
+                default: 'Animates dock size, shadow and radius when switching between fixed and floating layouts.',
+                'zh-CN': '固定与浮动布局之间过渡停靠栏的尺寸、阴影和圆角。',
+              },
+              default: true,
+            },
+          ],
+        },
       ],
     },
   ],
@@ -54,7 +70,10 @@ export const baseConfig: ThemeConfig = {
    *
    * when 让 feature 跟着自己的开关挂载：切到 classic 时整个卸载（观察器、
    * addTab 补丁、样式表一起回收），不是挂着空转。 */
-  features: [{ id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } }],
+  features: [
+    { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
+    { id: 'dock-anim', when: { dockAnim: true } },
+  ],
   texts: {},
 };
 
