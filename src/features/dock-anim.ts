@@ -49,6 +49,22 @@ interface DockLike {
   togglePin?: (() => void) & { __themeDockPatched?: boolean };
   showDock?: ((force?: boolean) => void) & { __themeDockPatched?: boolean };
   hideDock?: ((force?: boolean) => void) & { __themeDockPatched?: boolean };
+  togglePanel?: ((type?: string, keep?: boolean) => void) & { __themeDockPatched?: boolean };
+  toggleModel?: ((type?: string, ...rest: unknown[]) => void) & { __themeDockPatched?: boolean };
+}
+
+/*
+ * 点击侧窗图标走的是 togglePanel：它在内部先把内联 width/height 改成目标值，
+ * 再调 showDock/hideDock。那两个补丁读到的「切换前尺寸」因此已经是新值，
+ * 尺寸补间永远判定为没变化。这里在 togglePanel 之前抢一份快照。
+ */
+let pendingSize: { el: HTMLElement; property: 'width' | 'height'; value: string } | null = null;
+
+function takePendingSize(el: HTMLElement): string | null {
+  if (!pendingSize || pendingSize.el !== el) return null;
+  const value = pendingSize.value;
+  pendingSize = null;
+  return value;
 }
 
 interface Snapshot {
@@ -272,6 +288,11 @@ function unlockTransition(el: HTMLElement): void {
   el.style.transition = saved;
 }
 
+/** 固定态开合时该补间哪个尺寸属性。底栏用 height，左右栏用 width。 */
+function sizeProperty(position: string): 'width' | 'height' {
+  return position === 'Bottom' ? 'height' : 'width';
+}
+
 const RAIL_VARS = { Left: '--ts-dock-rail-left', Right: '--ts-dock-rail-right' } as const;
 
 function railWidth(position: string): number {
@@ -316,13 +337,22 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
      dock 各调一次 hideDock，这里一旦有强制布局或样式重算，就会压在弹窗的入场
      动画开头，看起来是卡一下。内联 opacity 就是宿主写的可见性状态，足够判断。 */
   const beforeInline = el.style.opacity;
+  /* 尺寸也读内联：打开前是 "0px"（宿主上次收起时写的），关闭前是 "423px"。
+     读它不触发强制布局，正好满足这条路径"不碰 getComputedStyle"的约束。 */
+  const sizingProperty = el.classList.contains('layout--float') ? null : sizeProperty(position);
+  /* togglePanel 已经把内联值改掉了，优先用它在之前抢的快照。 */
+  const pending = sizingProperty ? takePendingSize(el) : null;
+  const beforeInlineSize = pending ?? (sizingProperty ? el.style[sizingProperty] : '');
   original();
-  /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态），
-     此时内联 opacity 没变，再往下走会覆盖掉当前的收起/展开态。 */
-  if (el.style.opacity === beforeInline) return;
+  /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态）。
+     固定态开合改的是内联 width/height，opacity 全程不变，所以尺寸变了也算它做了事。 */
+  const opacityChanged = el.style.opacity !== beforeInline;
+  const sizeChanged = sizingProperty ? el.style[sizingProperty] !== beforeInlineSize : false;
+  if (!opacityChanged && !sizeChanged) return;
   /* 已经在目标可见度时不要补间：固定/浮动切换会顺带触发一次 showDock，
-     面板本来就可见，再从 0 淡入就是一次没来由的闪烁。 */
-  if (shown === (beforeInline !== '0')) {
+     面板本来就可见，再从 0 淡入就是一次没来由的闪烁。
+     只看 opacity：固定态开合不改 opacity，那条路径要走到尺寸补间。 */
+  if (opacityChanged && shown === (beforeInline !== '0')) {
     el.style.pointerEvents = shown ? '' : 'none';
     return;
   }
@@ -339,8 +369,24 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* 收起态不写进内联：动画结束 cancel 后 translate 回落到 0，但那时 opacity
      已经是 0，跳回看不见。这样固定/浮动切换就不用额外清位移。 */
   const offset = slideOffset(position);
-  const from = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
-  const to = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
+  const from: Keyframe = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
+  const to: Keyframe = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
+
+  /* 固定态开合的宽度过渡由宿主 .layout__dockl 写死 80ms，主题改不了。这里把它
+     也并进同一条动画：只认 width/height，不认 margin——宿主的 margin 过渡和
+     flex 分配绑在一起，接管了反而会和中间区的补间打架。
+     浮动态没有这条宽度过渡（宿主靠 transform 移出屏幕），不需要补。 */
+  if (sizingProperty) {
+    /* 宿主已经把内联值改成目标值了。起点是切换前记下的那个内联值，
+       两个方向都能覆盖：打开 0 → 423，关闭 423 → 0。 */
+    const current = Number.parseFloat(beforeInlineSize) || 0;
+    const target = Number.parseFloat(el.style[sizingProperty]) || 0;
+    if (Math.abs(target - current) >= 1) {
+      from[sizingProperty] = current + 'px';
+      to[sizingProperty] = target + 'px';
+    }
+  }
+
   const anim = el.animate(shown ? [from, to] : [to, from], timingOf(el));
   running.set(el, anim);
   anim.onfinish = () => {
@@ -381,6 +427,46 @@ function patchDock(dock: DockLike | null | undefined, disposables: DisposableSto
     disposables.add(
       toDisposable(() => {
         if (dock.togglePin === patched) dock.togglePin = original;
+      })
+    );
+  }
+
+  /* 点击图标实际走 toggleModel，它内部再调 showDock。宽度在 toggleModel 里就
+     改好了，所以快照必须打在这一层。 */
+  if (typeof dock.toggleModel === 'function' && !dock.toggleModel.__themeDockPatched) {
+    const original = dock.toggleModel;
+    const patched = function (this: DockLike, ...args: [string?, ...unknown[]]): void {
+      const position = (this as DockLike & { position?: string }).position ?? 'Left';
+      if (!el.classList.contains('layout--float')) {
+        const property = sizeProperty(position);
+        pendingSize = { el, property, value: el.style[property] };
+      }
+      original.apply(this, args);
+    };
+    patched.__themeDockPatched = true;
+    dock.toggleModel = patched;
+    disposables.add(
+      toDisposable(() => {
+        if (dock.toggleModel === patched) dock.toggleModel = original;
+      })
+    );
+  }
+
+  if (typeof dock.togglePanel === 'function' && !dock.togglePanel.__themeDockPatched) {
+    const original = dock.togglePanel;
+    const patched = function (this: DockLike, ...args: [string?, boolean?]): void {
+      const position = (this as DockLike & { position?: string }).position ?? 'Left';
+      if (!el.classList.contains('layout--float')) {
+        const property = sizeProperty(position);
+        pendingSize = { el, property, value: el.style[property] };
+      }
+      original.apply(this, args);
+    };
+    patched.__themeDockPatched = true;
+    dock.togglePanel = patched;
+    disposables.add(
+      toDisposable(() => {
+        if (dock.togglePanel === patched) dock.togglePanel = original;
       })
     );
   }
