@@ -87,11 +87,18 @@ function animatePin(dock: DockLike, original: () => void): void {
   running.get(el)?.cancel();
   el.style.removeProperty('pointer-events');
   const before = snapshot(el);
+  const center = centerOf(el);
+  const beforeCenter = center?.getBoundingClientRect();
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
   lockTransition(el);
   original();
   const after = snapshot(el);
+
+  if (center && beforeCenter) {
+    centerRunning.get(center)?.cancel();
+    animateCenter(center, beforeCenter, center.getBoundingClientRect(), timingOf(el));
+  }
 
   const frames: Record<string, [string, string]> = {};
   for (const property of PIN_PROPERTIES) {
@@ -141,6 +148,60 @@ function animatePin(dock: DockLike, original: () => void): void {
   anim.onfinish = () => {
     anim.cancel();
     restore();
+  };
+}
+
+/* 固定/浮动切换时，停靠栏让出的那块空间由中间区补上，宿主是硬跳变
+   （它只给停靠栏自己加了 width 过渡）。这里按切换前后中间区的实际位移补一段
+   margin 动画：中间区宽度随 flex 重新分配，是真实的布局过渡，不是位移假象。 */
+const centerRunning = new WeakMap<HTMLElement, Animation>();
+
+/** 停靠栏所在布局里的中间区。分屏下每块布局各有一个，不能全局取第一个。 */
+function centerOf(el: HTMLElement): HTMLElement | null {
+  return el.closest('.layout')?.querySelector<HTMLElement>('.layout__center') ?? null;
+}
+
+/**
+ * 中间区补间。
+ *
+ * 只补被停靠栏挤动的那一侧：左栏动 left、右栏动 right、底栏动 bottom。
+ * 三个方向同时动的情况不存在（一次只切一个栏），按差值正负挑一个即可。
+ */
+function animateCenter(
+  center: HTMLElement,
+  before: DOMRect,
+  after: DOMRect,
+  timing: { duration: number; easing: string }
+): void {
+  /* 三个方向都可能动，但一次只切一个栏。按绝对值挑出真正变了的那个：
+     转浮动时该侧边沿向外扩，转固定时向内缩，两种符号都要能补。 */
+  const cs = getComputedStyle(center);
+  const candidates = [
+    {
+      property: 'marginLeft' as const,
+      delta: Math.round(before.left - after.left),
+      base: Number.parseFloat(cs.marginLeft) || 0,
+    },
+    {
+      property: 'marginRight' as const,
+      delta: Math.round(after.right - before.right),
+      base: Number.parseFloat(cs.marginRight) || 0,
+    },
+    {
+      property: 'marginBottom' as const,
+      delta: Math.round(after.bottom - before.bottom),
+      base: Number.parseFloat(cs.marginBottom) || 0,
+    },
+  ];
+  const picked = candidates.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
+  if (Math.abs(picked.delta) < 1) return;
+  const { property, delta, base } = picked;
+
+  const anim = center.animate([{ [property]: `${base + delta}px` }, { [property]: `${base}px` }], timing);
+  centerRunning.set(center, anim);
+  anim.onfinish = () => {
+    if (centerRunning.get(center) === anim) centerRunning.delete(center);
+    anim.cancel();
   };
 }
 
