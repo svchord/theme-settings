@@ -376,18 +376,20 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
      也并进同一条动画：只认 width/height，不认 margin——宿主的 margin 过渡和
      flex 分配绑在一起，接管了反而会和中间区的补间打架。
      浮动态没有这条宽度过渡（宿主靠 transform 移出屏幕），不需要补。 */
-  if (sizingProperty) {
-    /* 宿主已经把内联值改成目标值了。起点是切换前记下的那个内联值，
-       两个方向都能覆盖：打开 0 → 423，关闭 423 → 0。 */
+  /* 尺寸单独一组关键帧：它的方向由「切换前 → 切换后」决定，和 shown 无关。
+     塞进上面的 from/to 会被 [to, from] 反转——关闭时宽度会从 0 长回满宽。 */
+  const sizeFrames: Keyframe[] | null = (() => {
+    if (!sizingProperty) return null;
     const current = Number.parseFloat(beforeInlineSize) || 0;
     const target = Number.parseFloat(el.style[sizingProperty]) || 0;
-    if (Math.abs(target - current) >= 1) {
-      from[sizingProperty] = current + 'px';
-      to[sizingProperty] = target + 'px';
-    }
-  }
+    if (Math.abs(target - current) < 1) return null;
+    return [{ [sizingProperty]: current + 'px' }, { [sizingProperty]: target + 'px' }];
+  })();
 
+  /* 显隐（translate/opacity）和尺寸是两条独立的时间线，方向语义不同，不能合并：
+     opacity 的 to 是「可见」，关闭要反过来走；width 的终点永远是宿主写的目标值。 */
   const anim = el.animate(shown ? [from, to] : [to, from], timingOf(el));
+  if (sizeFrames) el.animate(sizeFrames, timingOf(el));
   running.set(el, anim);
   anim.onfinish = () => {
     if (running.get(el) === anim) running.delete(el);
