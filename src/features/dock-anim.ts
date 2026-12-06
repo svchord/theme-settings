@@ -206,20 +206,21 @@ const running = new WeakMap<HTMLElement, Animation>();
  * 里），插件不维护可见性状态，只把硬跳变换成淡入淡出。
  */
 function animateVisibility(el: HTMLElement, position: string, shown: boolean, original: () => void): void {
-  syncRail(position);
+  /* 全程只读内联值，不碰 getComputedStyle / clientWidth：宿主每次开弹窗都会对三个
+     dock 各调一次 hideDock，这里一旦有强制布局或样式重算，就会压在弹窗的入场
+     动画开头，看起来是卡一下。内联 opacity 就是宿主写的可见性状态，足够判断。 */
   const beforeInline = el.style.opacity;
-  const beforeOpacity = +getComputedStyle(el).opacity;
   original();
   /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态），
-     此时内联 opacity 没变，再往下走会覆盖掉当前的收起/展开态。
-     比的是内联值而不是计算值：计算值在过渡中读到的还是旧值。 */
+     此时内联 opacity 没变，再往下走会覆盖掉当前的收起/展开态。 */
   if (el.style.opacity === beforeInline) return;
   /* 已经在目标可见度时不要补间：固定/浮动切换会顺带触发一次 showDock，
      面板本来就可见，再从 0 淡入就是一次没来由的闪烁。 */
-  if (shown ? beforeOpacity > 0.99 : beforeOpacity < 0.01) {
+  if (shown === (beforeInline !== '0')) {
     el.style.pointerEvents = shown ? '' : 'none';
     return;
   }
+  if (el.classList.contains('layout--float')) syncRail(position);
 
   running.get(el)?.cancel();
   unlockTransition(el);
@@ -249,11 +250,14 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
  * 当前状态补一次。
  */
 function syncHiddenState(el: HTMLElement, position: string): void {
+  /* 只在值真的不对时才写 style：这是 pointerdown 的热路径，每次点任何东西都会跑，
+     无谓的样式写入会让随后打开的弹窗多付一次样式重算。 */
   if (!el.classList.contains('layout--float')) {
-    el.style.removeProperty('pointer-events');
+    if (el.style.pointerEvents) el.style.removeProperty('pointer-events');
     return;
   }
-  el.style.pointerEvents = el.style.opacity === '0' ? 'none' : '';
+  const next = el.style.opacity === '0' ? 'none' : '';
+  if (el.style.pointerEvents !== next) el.style.pointerEvents = next;
   syncRail(position);
 }
 
@@ -324,8 +328,14 @@ export const dockAnimFeature: ThemeFeature = {
     disposables.add(toDisposable(() => document.documentElement.removeAttribute('data-ts-dock-anim')));
     disposables.add(insertStyle(STYLE_ID, dockAnimCss));
     patchAll(disposables);
-    /* dock 实例在布局重建后会换新，重新补 patch；顺带按当前状态补收起位移。 */
+    /* dock 实例在布局重建后会换新，重新补 patch；顺带按当前状态补收起位移。
+       这一步挂在 pointerdown 上，所以先比一次元素身份，没换就直接返回——
+       每次点击都跑一遍 patchAll + syncAllHidden 是白给的开销。 */
+    let patched: Array<HTMLElement | null> = [];
     const retry = (): void => {
+      const current = docks().map(([, dock]) => dock?.layout?.element ?? null);
+      if (current.length === patched.length && current.every((el, i) => el === patched[i])) return;
+      patched = current;
       patchAll(disposables);
       syncAllHidden();
     };
