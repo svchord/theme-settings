@@ -366,11 +366,12 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
      结束后恢复，别动 dock 上其他的过渡（固定态的开合宽度动画就靠 transition）。 */
   lockTransition(el);
 
-  /* 收起态不写进内联：动画结束 cancel 后 translate 回落到 0，但那时 opacity
+  /* 固定态只补尺寸，不做淡入淡出：面板是被压窄收起来的，不是"消失"，
+     中途变透明反而不像收起。浮动才是飞出屏幕，那才需要配淡出。
+     收起态不写进内联：动画结束 cancel 后 translate 回落到 0，但那时 opacity
      已经是 0，跳回看不见。这样固定/浮动切换就不用额外清位移。 */
-  const offset = slideOffset(position);
-  const from: Keyframe = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
-  const to: Keyframe = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
+  const offset = el.classList.contains('layout--float') ? slideOffset(position) : '';
+  const fade = !!offset || el.classList.contains('layout--float');
 
   /* 固定态开合的宽度过渡由宿主 .layout__dockl 写死 80ms，主题改不了。这里把它
      也并进同一条动画：只认 width/height，不认 margin——宿主的 margin 过渡和
@@ -388,14 +389,30 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
 
   /* 显隐（translate/opacity）和尺寸是两条独立的时间线，方向语义不同，不能合并：
      opacity 的 to 是「可见」，关闭要反过来走；width 的终点永远是宿主写的目标值。 */
-  const anim = el.animate(shown ? [from, to] : [to, from], timingOf(el));
-  if (sizeFrames) el.animate(sizeFrames, timingOf(el));
-  running.set(el, anim);
-  anim.onfinish = () => {
-    if (running.get(el) === anim) running.delete(el);
-    anim.cancel();
+  /* 固定态没有显隐动画，只留尺寸那条；浮动态两条都跑。 */
+  const from: Keyframe = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
+  const to: Keyframe = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
+  const anim = fade ? el.animate(shown ? [from, to] : [to, from], timingOf(el)) : null;
+  const sizeAnim = sizeFrames ? el.animate(sizeFrames, timingOf(el)) : null;
+
+  /* 固定态宿主写的是 opacity: 0，但面板宽度收完就看不见了，不需要它。
+     直接清掉内联值，让面板保持不透明直到宽度归零。 */
+  if (!fade) el.style.opacity = '';
+
+  const running_ = anim ?? sizeAnim;
+  if (!running_) {
+    unlockTransition(el);
+    return;
+  }
+  running.set(el, running_);
+  const finish = (): void => {
+    if (running.get(el) === running_) running.delete(el);
+    anim?.cancel();
+    sizeAnim?.cancel();
     unlockTransition(el);
   };
+  if (anim) anim.onfinish = finish;
+  else if (sizeAnim) sizeAnim.onfinish = finish;
 }
 
 /**
