@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseItemIds, mergeConfigs } from '@/config/merge';
+import { baseConfig, baseItemIds, mergeConfigs, TAB_STYLE_CHROME, TAB_STYLE_ITEM_ID } from '@/config/merge';
 import type { ThemeConfig } from '@/config/types';
 
 const theme: ThemeConfig = {
@@ -53,6 +53,27 @@ describe('mergeConfigs', () => {
       { id: 'vertical-tabs', options: { x: 1 } },
     ]);
     expect(merged.texts).toEqual({ a: 'A', b: 'Theme B' });
+  });
+
+  it('tab-bar 的挂载条件跟着 tabStyle 开关，classic 时整块卸载', () => {
+    const entry = baseConfig.features?.find((feature) => feature.id === 'tab-bar');
+    expect(entry?.when).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME });
+    /* 条件依赖的配置项必须真的在面板里，否则 isVisible 会一直判为不可见，
+     * feature 永不挂载。 */
+    expect(baseItemIds().has(TAB_STYLE_ITEM_ID)).toBe(true);
+  });
+
+  it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {
+    const override: ThemeConfig = {
+      ...theme,
+      features: [{ id: 'tab-bar', options: { selector: '.x' } }],
+    };
+    const merged = mergeConfigs(override, baseConfig);
+    expect(merged.features?.find((feature) => feature.id === 'tab-bar')).toEqual({
+      id: 'tab-bar',
+      options: { selector: '.x' },
+      when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
+    });
   });
 
   it('baseItemIds 只包含内置配置项', () => {

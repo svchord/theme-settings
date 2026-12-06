@@ -2,9 +2,8 @@
  * Chrome 风格页签栏。
  *
  * 这份样式属于插件，不属于任何主题：换主题只要装上本插件就能拿到同一套页签。
- * 只要没切到 classic 就生效（:not([data-ts-tab-style='classic'])）——属性还没
- * 写上时也照样生效，配置加载前不会出现一帧无样式。切到 classic 时整份规则不
- * 匹配，页面回到思源默认样式，由主题自己决定经典模式长什么样。
+ * 挂载由 tabStyle 开关控制（见 baseConfig 的 when），classic 下整份不注入，
+ * 所以这里不再写 :not([data-ts-tab-style='classic'])——开关只有 when 一处。
  *
  * 颜色只用思源原生的 --b3-theme-* 变量：插件不定义、也不读取任何主题侧的
  * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
@@ -13,14 +12,14 @@
 /* 思源用内联 style 把按钮条的最小宽度写死成两个按钮之和（56px），它不知道
    我们右侧加了 8px 内距。页签一多，按钮条被压到 56px，扣掉内距只剩 48px，
    .item--readonly 的 overflow:hidden 就把下拉按钮裁掉 8px。
-   内联样式只能用 !important 盖。chrome 需要 56+8=64，classic 还有 4px 左内距，
-   取 72 同时覆盖两种模式。 */
+   内联样式只能用 !important 盖。chrome 需要 56+8=64。
+   classic 下的同名规则在主题里（本文件在 classic 下不加载）。 */
 #layouts .layout-tab-bar--readonly {
   min-width: 72px !important;
 }
 
-/* 全部规则共享同一个开关条件和祖先，嵌套在这里，不必每条重复书写。 */
-:root:not([data-ts-tab-style='classic']) #layouts .layout-tab-bar {
+/* 全部规则共享同一个祖先，嵌套在这里，不必每条重复书写。 */
+#layouts .layout-tab-bar {
   @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
 
   &:not(.layout-tab-bar--readonly) {

@@ -9,9 +9,6 @@ const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
 /** 标记正在收起的页签：展开动画遇到它要让位，收起自身也靠它避免重复接管。 */
 const CLOSING_MARK = 'data-theme-tab-closing';
-/** 页签样式开关写在 <html> 上；经典模式表示插件完全不介入页签。 */
-const TAB_STYLE_ATTRIBUTE = 'data-ts-tab-style';
-const TAB_STYLE_CLASSIC = 'classic';
 /** 思源关闭页签写的就是这个内联值；见 common.js 的 removeTabAction。 */
 const CLOSING_MAX_WIDTH = '0px';
 /**
@@ -64,11 +61,6 @@ const RIGHT_FADE_TO = 0.95;
  * 否则页签会永远空着。正常路径不等它，见 openContinuations。
  */
 const OPEN_FALLBACK_MS = 300;
-
-/** 经典模式下插件不碰页签，也就不该推迟模型创建。 */
-function isClassicTabStyle(): boolean {
-  return document.documentElement.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC;
-}
 
 /**
  * 算「用户主动开页签」的点击目标。只有这些才推迟编辑器创建。
@@ -143,8 +135,8 @@ function deferTabModels(): (() => void) | null {
       tab.__themeDeferred = true;
       tab.callback = function (this: unknown, t: unknown): void {
         const head = (t as { headElement?: HTMLElement } | null)?.headElement;
-        /* 减少动效或经典模式下不会有插件动画，直接建，别等兜底超时。 */
-        if (!head || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || isClassicTabStyle()) {
+        /* 减少动效时不会有插件动画，直接建，别等兜底超时。 */
+        if (!head || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
           callback.call(this, t);
           return;
         }
@@ -184,7 +176,7 @@ function ramp(progress: number, from: number, to: number): number {
 export const tabBarFeature: ThemeFeature = {
   id: 'tab-bar',
   title: { default: 'Tab bar', 'zh-CN': '页签栏' },
-  mount({ root, options, disposables }) {
+  mount({ options, disposables }) {
     const barSelector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_BAR_SELECTOR;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -338,9 +330,6 @@ export const tabBarFeature: ThemeFeature = {
 
     const handle = (bar: HTMLElement, records: MutationRecord[]): void => {
       if (reducedMotion?.matches) return;
-      /* 经典模式下插件不碰页签：几何交给主题，开合就该是主题自己的样子。
-       * 先判掉，省得白扫一遍 records。 */
-      if (root.getAttribute(TAB_STYLE_ATTRIBUTE) === TAB_STYLE_CLASSIC) return;
       const closing: HTMLElement[] = [];
       const opening: HTMLElement[] = [];
       for (const record of records) {
@@ -421,8 +410,8 @@ export const tabBarFeature: ThemeFeature = {
 
     scan();
     scheduleScan();
-    /* 几何和动画是同一件事：样式在 classic 下整份不匹配，动画也在 classic 下直接跳过，
-     * 两者共用同一个开关，不可能出现「有几何没动画」的半截状态。 */
+    /* 几何和动画同属一个 feature：切到 classic 时整个 feature 被卸载，样式表、
+     * 观察器和 addTab 补丁一起回收，不存在「有几何没动画」的半截状态。 */
     disposables.add(insertStyle('theme-tab-bar', tabBarCss));
     disposables.add(addDisposableListener(document, 'pointerdown', scheduleScan, { capture: true, passive: true }));
     disposables.add(addDisposableListener(document, 'focusin', scheduleScan, { capture: true, passive: true }));

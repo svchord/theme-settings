@@ -12,6 +12,10 @@ import { allItems } from './parse';
  */
 export const BASE_TAB_ID = '__base__';
 
+/** 页签栏样式开关：既是写属性的配置项，也是 tab-bar feature 的挂载条件。 */
+export const TAB_STYLE_ITEM_ID = 'tabStyle';
+export const TAB_STYLE_CHROME = 'chrome';
+
 export const baseConfig: ThemeConfig = {
   tabs: [
     {
@@ -46,8 +50,11 @@ export const baseConfig: ThemeConfig = {
   /* 只有 tab-bar 是跨主题的内置功能：页签栏几何属于插件，换到任何主题都该在。
    * 其余 feature（ripple / slider / scroll-capsule / dialog-id / install-progress）
    * 是这套主题的设计语言的一部分，由主题的 theme-setting.json 声明——
-   * 切到别的主题时就该跟着消失，不该由插件强加。 */
-  features: [{ id: 'tab-bar' }],
+   * 切到别的主题时就该跟着消失，不该由插件强加。
+   *
+   * when 让 feature 跟着自己的开关挂载：切到 classic 时整个卸载（观察器、
+   * addTab 补丁、样式表一起回收），不是挂着空转。 */
+  features: [{ id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } }],
   texts: {},
 };
 
@@ -74,7 +81,15 @@ function mergeTexts(base: TextTable, theme: TextTable): TextTable {
 /** 同 id 的主题优先，内置的补充在后。 */
 function mergeFeatures(base: FeatureEntry[] = [], theme: FeatureEntry[] = []): FeatureEntry[] {
   const themeIds = new Set(theme.map((entry) => entry.id));
-  return [...theme, ...base.filter((entry) => !themeIds.has(entry.id))];
+  return [
+    /* 主题没写 when 时继承内置的：挂载条件是 feature 自带的约束（如 tab-bar 只在
+     * chrome 样式下有意义），换主题改 options 不该把它一起丢掉。 */
+    ...theme.map((entry) => {
+      const builtin = base.find((candidate) => candidate.id === entry.id);
+      return entry.when || !builtin?.when ? entry : { ...entry, when: builtin.when };
+    }),
+    ...base.filter((entry) => !themeIds.has(entry.id)),
+  ];
 }
 
 /**
