@@ -13,9 +13,33 @@ import dockAnimCss from './dock-anim.scss?inline';
  * 显隐的判定（hover、菜单、弹层、延迟、focus）仍全部在宿主里，插件只在
  * 宿主决定好之后把「硬跳变」换成动画，不自己维护可见性状态。
  */
+
+/**
+ * 动画时长与曲线的兜底值。实际值优先读元素上的 --ts-dock-duration /
+ * --ts-dock-easing：主题可以声明这两个变量换成自己的 M3 曲线，插件不读任何
+ * --rc-*。变量不存在时用这里，所以换个主题也照样有动画。
+ */
 const DURATION = 200;
 const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 const STYLE_ID = 'theme-settings-dock-anim';
+
+/** 把 CSS 时间值（"200ms" / "0.2s"）转成毫秒。 */
+function parseDuration(raw: string, fallback: number): number {
+  const value = raw.trim();
+  if (!value) return fallback;
+  const num = Number.parseFloat(value);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return value.endsWith('ms') ? num : num * 1000;
+}
+
+/** 读元素上的时序变量。主题侧改这两个变量就能换曲线和时长。 */
+function timingOf(el: HTMLElement): { duration: number; easing: string } {
+  const cs = getComputedStyle(el);
+  return {
+    duration: parseDuration(cs.getPropertyValue('--ts-dock-duration'), DURATION),
+    easing: cs.getPropertyValue('--ts-dock-easing').trim() || EASING,
+  };
+}
 
 /** 固定/浮动切换时补间的属性。top 单独处理，因为定位模型会变。 */
 const PIN_PROPERTIES = ['width', 'height', 'boxShadow', 'borderRadius'] as const;
@@ -65,8 +89,7 @@ function animatePin(dock: DockLike, original: () => void): void {
   const before = snapshot(el);
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
-  const savedTransition = el.style.transition;
-  el.style.transition = 'none';
+  lockTransition(el);
   original();
   const after = snapshot(el);
 
@@ -93,7 +116,7 @@ function animatePin(dock: DockLike, original: () => void): void {
 
   const keys = Object.keys(frames);
   const restore = (): void => {
-    el.style.transition = savedTransition;
+    unlockTransition(el);
     if (toFixed) el.style.removeProperty('top');
     if (toStatic) {
       el.style.removeProperty('position');
@@ -114,11 +137,33 @@ function animatePin(dock: DockLike, original: () => void): void {
     to[key] = frames[key]![1];
   }
 
-  const anim = el.animate([from, to], { duration: DURATION, easing: EASING });
+  const anim = el.animate([from, to], timingOf(el));
   anim.onfinish = () => {
     anim.cancel();
     restore();
   };
+}
+
+/**
+ * 动画期间临时关掉元素上的 transition，结束后恢复。
+ *
+ * 不能就地存一份 savedTransition：动画随时会被下一次显隐取消，cancel 不触发
+ * onfinish，那份局部变量就丢了，transition 会永久停在 none——固定态的开合宽度
+ * 动画靠的就是宿主的 transition。用 WeakMap 记原值，取消路径也能恢复。
+ */
+const lockedTransitions = new WeakMap<HTMLElement, string>();
+
+function lockTransition(el: HTMLElement): void {
+  if (lockedTransitions.has(el)) return;
+  lockedTransitions.set(el, el.style.transition);
+  el.style.transition = 'none';
+}
+
+function unlockTransition(el: HTMLElement): void {
+  const saved = lockedTransitions.get(el);
+  if (saved === undefined) return;
+  lockedTransitions.delete(el);
+  el.style.transition = saved;
 }
 
 const RAIL_VARS = { Left: '--ts-dock-rail-left', Right: '--ts-dock-rail-right' } as const;
@@ -135,8 +180,17 @@ function syncRail(position: string): void {
   if (width > 0) document.documentElement.style.setProperty(RAIL_VARS[position as 'Left' | 'Right'], width + 'px');
 }
 
-const VISIBILITY_DURATION = 200;
-const VISIBILITY_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+/**
+ * 收起态的位移：面板静止时贴着图标条，退一个图标条宽度正好缩到窗口边缘。
+ *
+ * 只动左右两侧。底栏宿主的 transform 没被压掉，它自己就带 CSS 过渡，
+ * 再叠一层 translate 会打架。
+ */
+function slideOffset(position: string): string | null {
+  if (position === 'Bottom') return null;
+  const width = railWidth(position);
+  return position === 'Right' ? `${width}px 0` : `-${width}px 0`;
+}
 
 /* 快速来回 hover 会叠多条动画在 opacity 上。后启动的虽然胜出，但旧动画 finish 后
    cancel 会瞬间回吐一帧，所以启动前先停掉旧的。 */
@@ -168,21 +222,24 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   }
 
   running.get(el)?.cancel();
+  unlockTransition(el);
   el.style.pointerEvents = shown ? '' : 'none';
   /* 宿主 .layout--float 自带 opacity 过渡，会和这里的动画抢：动画结束时 cancel
      回落到内联值，CSS 过渡还在半路，观感上是一帧回吐。只在动画期间关掉它，
      结束后恢复，别动 dock 上其他的过渡（固定态的开合宽度动画就靠 transition）。 */
-  const savedTransition = el.style.transition;
-  el.style.transition = 'none';
-  const anim = el.animate(shown ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], {
-    duration: VISIBILITY_DURATION,
-    easing: VISIBILITY_EASING,
-  });
+  lockTransition(el);
+
+  /* 收起态不写进内联：动画结束 cancel 后 translate 回落到 0，但那时 opacity
+     已经是 0，跳回看不见。这样固定/浮动切换就不用额外清位移。 */
+  const offset = slideOffset(position);
+  const from = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
+  const to = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
+  const anim = el.animate(shown ? [from, to] : [to, from], timingOf(el));
   running.set(el, anim);
   anim.onfinish = () => {
     if (running.get(el) === anim) running.delete(el);
     anim.cancel();
-    el.style.transition = savedTransition;
+    unlockTransition(el);
   };
 }
 
