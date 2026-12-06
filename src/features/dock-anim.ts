@@ -89,15 +89,43 @@ function animatePin(dock: DockLike, original: () => void): void {
   const before = snapshot(el);
   const center = centerOf(el);
   const beforeCenter = center?.getBoundingClientRect();
+  /* 页签容器的 padding 由宿主按 #drag 位置算，切换时只算一次、不跟着中间区动。
+     快照前后值，下面和中间区一起补间。 */
+  const tabHost = tabHostOf(center);
+  const beforeTabPad = tabHost ? Number.parseFloat(getComputedStyle(tabHost).paddingLeft) || 0 : 0;
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
   lockTransition(el);
   original();
   const after = snapshot(el);
 
+  const toStatic = after.position !== 'fixed' && before.position === 'fixed';
+  const toFixed = after.position === 'fixed' && before.position !== 'fixed';
+
   if (center && beforeCenter) {
     centerRunning.get(center)?.cancel();
     animateCenter(center, beforeCenter, center.getBoundingClientRect(), timingOf(el));
+  }
+
+  /* 宿主的 padding 是内联值，切换瞬间就跳到了终值。这里从切换前的值补回它：
+     动画期间内联值先按旧值钉住，结束后再放开，宿主后续重算才有意义。 */
+  let tabAnim: Animation | null = null;
+  /* 两个方向都补：宿主在切换瞬间一次性写死新值（转浮动写 144、转固定写 0），
+     中间区位置却由 WAAPI 慢慢走，不补的话页签条会先一步跳到位。 */
+  if (tabHost) {
+    /* 目标值只能从内联值推：宿主刚写的就是它，计算值要等下一帧才更新。
+       清空内联 = 目标 0，否则按内联的 px 数走。 */
+    const afterTabPad = Number.parseFloat(tabHost.style.paddingLeft) || 0;
+    if (Math.abs(afterTabPad - beforeTabPad) >= 1) {
+      tabAnim = tabHost.animate(
+        [{ paddingLeft: beforeTabPad + 'px' }, { paddingLeft: afterTabPad + 'px' }],
+        timingOf(el)
+      );
+      /* 结束时只 cancel：fill 会停在最后一帧，撤掉即回到宿主写的内联值。
+         不能再写一次内联——宿主原本清空表示 0，写成 "0px" 会让它下次重算
+         误判成已有值。 */
+      tabAnim.onfinish = () => tabAnim?.cancel();
+    }
   }
 
   const frames: Record<string, [string, string]> = {};
@@ -105,8 +133,6 @@ function animatePin(dock: DockLike, original: () => void): void {
     if (before[property] !== after[property]) frames[property] = [before[property], after[property]];
   }
 
-  const toStatic = after.position !== 'fixed' && before.position === 'fixed';
-  const toFixed = after.position === 'fixed' && before.position !== 'fixed';
   const topDelta = after.top - before.top;
 
   if (toFixed) {
@@ -128,6 +154,7 @@ function animatePin(dock: DockLike, original: () => void): void {
 
   const keys = Object.keys(frames);
   const restore = (): void => {
+    tabAnim?.cancel();
     unlockTransition(el);
     if (toFixed) el.style.removeProperty('top');
     if (toStatic) {
@@ -161,6 +188,18 @@ function animatePin(dock: DockLike, original: () => void): void {
    （它只给停靠栏自己加了 width 过渡）。这里按切换前后中间区的实际位移补一段
    margin 动画：中间区宽度随 flex 重新分配，是真实的布局过渡，不是位移假象。 */
 const centerRunning = new WeakMap<HTMLElement, Animation>();
+
+/**
+ * 顶栏页签条的容器：宿主给它写内联 padding 来把页签条推出 #drag 拖动区。
+ *
+ * 只在固定/浮动切换时用得上——那时宿主只算一次 padding，而中间区位置由下面的
+ * WAAPI 动画驱动，两者对不上，页签条会先一步跳到新位置。开合侧窗时宿主自己
+ * 逐帧重算，不需要这里补。
+ */
+function tabHostOf(center: HTMLElement | null): HTMLElement | null {
+  const bar = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)');
+  return bar?.parentElement ?? null;
+}
 
 /** 停靠栏所在布局里的中间区。分屏下每块布局各有一个，不能全局取第一个。 */
 function centerOf(el: HTMLElement): HTMLElement | null {
