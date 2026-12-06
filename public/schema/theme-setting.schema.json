@@ -78,7 +78,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "enum": ["ripple", "install-progress", "slider", "scroll-capsule", "dialog-id", "tab-bar"]
+          "enum": ["ripple", "install-progress", "slider", "scroll-capsule", "dialog-id", "tab-bar", "dock-anim"]
         },
         "place": {
           "$ref": "#/definitions/place"
@@ -186,7 +186,7 @@
           "if": {
             "properties": {
               "id": {
-                "enum": ["slider", "scroll-capsule", "dialog-id"]
+                "enum": ["slider", "scroll-capsule", "dialog-id", "dock-anim"]
               }
             },
             "required": ["id"]

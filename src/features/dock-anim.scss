@@ -1,0 +1,36 @@
+/*
+ * 停靠栏固定/浮动的内置基线。
+ *
+ * 内置功能必须在任何主题、任何风格下都成立，所以这里只用宿主的 --b3-* 和自身
+ * 常量，不读主题的 --rc-*。主题要换外观时用更高特异性的选择器覆盖同名属性即可。
+ *
+ * 过渡本身一律不动：固定态的开合宽度动画在宿主的 .layout__dockl 上，
+ * 浮动态的 transition 列表也和显隐动画不冲突（见 dock-anim.ts 的说明）。
+ */
+
+/* 宿主把浮动态位置写在内联 transform 上：showDock 写 translateX(图标条宽度)，
+   hideDock 写 translateX(-(宽度+8))。切回固定态时那条内联值不会被清掉，固定态
+   的 dock 会整体右移一个图标条宽度；浮动态又靠它定位。两种模式都不能要它，
+   位置改用 left/right。内联样式没有 !important，一条声明就能压住。 */
+.layout__dockl,
+.layout__dockr {
+  transform: none !important;
+}
+
+.layout--float.layout__dockl,
+.layout--float.layout__dockr,
+.layout--float.layout__dockb {
+  @apply z-10;
+}
+
+/* 浮动态贴着图标条停靠。宽度由 feature 实测写入（左右两条可能不等宽），
+   主题改了 dock 尺寸也不用改这里。 */
+.layout--float.layout__dockl {
+  left: var(--ts-dock-rail-left, 42px) !important;
+  right: auto !important;
+}
+
+.layout--float.layout__dockr {
+  right: var(--ts-dock-rail-right, 42px) !important;
+  left: auto !important;
+}

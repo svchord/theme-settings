@@ -1,0 +1,279 @@
+import { insertStyle, toDisposable } from '../lifecycle';
+import type { DisposableStore } from '../lifecycle';
+import type { ThemeFeature } from './types';
+import dockAnimCss from './dock-anim.scss?inline';
+
+/**
+ * 停靠栏固定/浮动过渡与浮动态显隐。
+ *
+ * 内置功能，必须在任何主题、任何风格下都成立：插件只用宿主的 --b3-* 与自身
+ * 常量，不读主题的 --rc-*。尺寸/阴影/圆角在切换瞬间读实际计算值再补间，
+ * 所以主题换成什么外观都能跟着动。
+ *
+ * 显隐的判定（hover、菜单、弹层、延迟、focus）仍全部在宿主里，插件只在
+ * 宿主决定好之后把「硬跳变」换成动画，不自己维护可见性状态。
+ */
+const DURATION = 200;
+const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+const STYLE_ID = 'theme-settings-dock-anim';
+
+/** 固定/浮动切换时补间的属性。top 单独处理，因为定位模型会变。 */
+const PIN_PROPERTIES = ['width', 'height', 'boxShadow', 'borderRadius'] as const;
+
+interface DockLike {
+  layout?: { element?: HTMLElement };
+  togglePin?: (() => void) & { __themeDockPatched?: boolean };
+  showDock?: ((force?: boolean) => void) & { __themeDockPatched?: boolean };
+  hideDock?: ((force?: boolean) => void) & { __themeDockPatched?: boolean };
+}
+
+interface Snapshot {
+  top: number;
+  position: string;
+  width: string;
+  height: string;
+  boxShadow: string;
+  borderRadius: string;
+}
+
+function snapshot(el: HTMLElement): Snapshot {
+  const cs = getComputedStyle(el);
+  return {
+    top: el.getBoundingClientRect().top,
+    position: cs.position,
+    width: cs.width,
+    height: cs.height,
+    boxShadow: cs.boxShadow,
+    borderRadius: cs.borderRadius,
+  };
+}
+
+/**
+ * 固定态是 static、浮动态是 fixed，top 的基准不同，纯 CSS 无法跨定位模型插值，
+ * 只能用 WAAPI 补这段差值；其余属性一并放进同一组关键帧，保证同步。
+ */
+function animatePin(dock: DockLike, original: () => void): void {
+  const el = dock.layout?.element;
+  if (!el) {
+    original();
+    return;
+  }
+
+  syncRail((dock as DockLike & { position?: string }).position ?? 'Left');
+  running.get(el)?.cancel();
+  el.style.removeProperty('pointer-events');
+  const before = snapshot(el);
+  /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
+     抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
+  const savedTransition = el.style.transition;
+  el.style.transition = 'none';
+  original();
+  const after = snapshot(el);
+
+  const frames: Record<string, [string, string]> = {};
+  for (const property of PIN_PROPERTIES) {
+    if (before[property] !== after[property]) frames[property] = [before[property], after[property]];
+  }
+
+  const toStatic = after.position !== 'fixed' && before.position === 'fixed';
+  const toFixed = after.position === 'fixed' && before.position !== 'fixed';
+  const topDelta = after.top - before.top;
+
+  if (toFixed) {
+    el.style.top = before.top + 'px';
+    if (Math.abs(topDelta) >= 1) frames['top'] = [before.top + 'px', after.top + 'px'];
+  } else if (toStatic) {
+    /* 固定态是 static：用 position:relative + top 补差值。left:auto 防止 base.css
+       的 left:0 在 relative 下被激活，把面板整体左移。 */
+    el.style.position = 'relative';
+    el.style.left = 'auto';
+    el.style.top = before.top - after.top + 'px';
+    if (Math.abs(topDelta) >= 1) frames['top'] = [before.top - after.top + 'px', '0px'];
+  }
+
+  const keys = Object.keys(frames);
+  const restore = (): void => {
+    el.style.transition = savedTransition;
+    if (toFixed) el.style.removeProperty('top');
+    if (toStatic) {
+      el.style.removeProperty('position');
+      el.style.removeProperty('left');
+      el.style.removeProperty('top');
+    }
+  };
+
+  if (!keys.length) {
+    restore();
+    return;
+  }
+
+  const from: Record<string, string> = {};
+  const to: Record<string, string> = {};
+  for (const key of keys) {
+    from[key] = frames[key]![0];
+    to[key] = frames[key]![1];
+  }
+
+  const anim = el.animate([from, to], { duration: DURATION, easing: EASING });
+  anim.onfinish = () => {
+    anim.cancel();
+    restore();
+  };
+}
+
+const RAIL_VARS = { Left: '--ts-dock-rail-left', Right: '--ts-dock-rail-right' } as const;
+
+function railWidth(position: string): number {
+  const id = position === 'Right' ? 'dockRight' : 'dockLeft';
+  return document.getElementById(id)?.clientWidth ?? 42;
+}
+
+/** 浮动态贴图标条停靠，位置写在 CSS 变量里，主题改了 dock 宽度也不用改插件。 */
+function syncRail(position: string): void {
+  if (position === 'Bottom') return;
+  const width = railWidth(position);
+  if (width > 0) document.documentElement.style.setProperty(RAIL_VARS[position as 'Left' | 'Right'], width + 'px');
+}
+
+const VISIBILITY_DURATION = 200;
+const VISIBILITY_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+
+/* 快速来回 hover 会叠多条动画在 opacity 上。后启动的虽然胜出，但旧动画 finish 后
+   cancel 会瞬间回吐一帧，所以启动前先停掉旧的。 */
+const running = new WeakMap<HTMLElement, Animation>();
+
+/**
+ * 浮动态显隐只做透明度，不做位移。
+ *
+ * 宿主的 hideDock 靠内联 translateX 把面板甩出屏幕，那条已被样式表压掉，
+ * 所以收起后必须 pointer-events: none，否则透明面板仍会盖住编辑区。
+ *
+ * 是否该显隐仍由宿主判定（hover、菜单、弹层、focus、全屏都在 showDock/hideDock
+ * 里），插件不维护可见性状态，只把硬跳变换成淡入淡出。
+ */
+function animateVisibility(el: HTMLElement, position: string, shown: boolean, original: () => void): void {
+  syncRail(position);
+  const beforeInline = el.style.opacity;
+  const beforeOpacity = +getComputedStyle(el).opacity;
+  original();
+  /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态），
+     此时内联 opacity 没变，再往下走会覆盖掉当前的收起/展开态。
+     比的是内联值而不是计算值：计算值在过渡中读到的还是旧值。 */
+  if (el.style.opacity === beforeInline) return;
+  /* 已经在目标可见度时不要补间：固定/浮动切换会顺带触发一次 showDock，
+     面板本来就可见，再从 0 淡入就是一次没来由的闪烁。 */
+  if (shown ? beforeOpacity > 0.99 : beforeOpacity < 0.01) {
+    el.style.pointerEvents = shown ? '' : 'none';
+    return;
+  }
+
+  running.get(el)?.cancel();
+  el.style.pointerEvents = shown ? '' : 'none';
+  /* 宿主 .layout--float 自带 opacity 过渡，会和这里的动画抢：动画结束时 cancel
+     回落到内联值，CSS 过渡还在半路，观感上是一帧回吐。只在动画期间关掉它，
+     结束后恢复，别动 dock 上其他的过渡（固定态的开合宽度动画就靠 transition）。 */
+  const savedTransition = el.style.transition;
+  el.style.transition = 'none';
+  const anim = el.animate(shown ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], {
+    duration: VISIBILITY_DURATION,
+    easing: VISIBILITY_EASING,
+  });
+  running.set(el, anim);
+  anim.onfinish = () => {
+    if (running.get(el) === anim) running.delete(el);
+    anim.cancel();
+    el.style.transition = savedTransition;
+  };
+}
+
+/**
+ * 宿主把「已收起」只表达成 opacity: 0 + 内联 translateX 屏幕外，后者被样式表的
+ * !important 压掉后，透明面板会停在图标条旁边挡住编辑区。加载和每次交互前按
+ * 当前状态补一次。
+ */
+function syncHiddenState(el: HTMLElement, position: string): void {
+  if (!el.classList.contains('layout--float')) {
+    el.style.removeProperty('pointer-events');
+    return;
+  }
+  el.style.pointerEvents = el.style.opacity === '0' ? 'none' : '';
+  syncRail(position);
+}
+
+function patchDock(dock: DockLike | null | undefined, disposables: DisposableStore): void {
+  if (!dock || !dock.layout?.element) return;
+  const el = dock.layout.element;
+
+  if (typeof dock.togglePin === 'function' && !dock.togglePin.__themeDockPatched) {
+    const original = dock.togglePin;
+    const patched = function (this: DockLike): void {
+      animatePin(this, original.bind(this));
+    };
+    patched.__themeDockPatched = true;
+    dock.togglePin = patched;
+    disposables.add(
+      toDisposable(() => {
+        if (dock.togglePin === patched) dock.togglePin = original;
+      })
+    );
+  }
+
+  for (const name of ['showDock', 'hideDock'] as const) {
+    const original = dock[name];
+    if (typeof original !== 'function' || original.__themeDockPatched) continue;
+    const patched = function (this: DockLike, force?: boolean): void {
+      const position = (this as DockLike & { position?: string }).position ?? 'Left';
+      animateVisibility(el, position, name === 'showDock', () => original.call(this, force));
+    };
+    patched.__themeDockPatched = true;
+    dock[name] = patched;
+    disposables.add(
+      toDisposable(() => {
+        if (dock[name] === patched) dock[name] = original;
+      })
+    );
+  }
+}
+
+function docks(): Array<[string, DockLike | undefined]> {
+  const layout = (window as unknown as { siyuan?: { layout?: Record<string, DockLike> } }).siyuan?.layout;
+  if (!layout) return [];
+  return [
+    ['Left', layout.leftDock],
+    ['Right', layout.rightDock],
+    ['Bottom', layout.bottomDock],
+  ];
+}
+
+function syncAllHidden(): void {
+  for (const [position, dock] of docks()) {
+    const el = dock?.layout?.element;
+    if (el) syncHiddenState(el, position);
+  }
+}
+
+function patchAll(disposables: DisposableStore): void {
+  for (const [, dock] of docks()) patchDock(dock, disposables);
+}
+
+export const dockAnimFeature: ThemeFeature = {
+  id: 'dock-anim',
+  title: { default: 'Dock pin transition', 'zh-CN': '停靠栏固定/浮动过渡' },
+  mount({ disposables }) {
+    /* 主题侧用 opt:dock-anim:on: / m3-dock-anim-only 覆盖外观，条件是
+     * data-ts-dock-anim="on"。由 feature 写：设置项只管 when 的挂载判断，
+     * 默认值不写属性，否则「默认开」反而命中不到主题的默认分支。 */
+    document.documentElement.setAttribute('data-ts-dock-anim', 'on');
+    disposables.add(toDisposable(() => document.documentElement.removeAttribute('data-ts-dock-anim')));
+    disposables.add(insertStyle(STYLE_ID, dockAnimCss));
+    patchAll(disposables);
+    /* dock 实例在布局重建后会换新，重新补 patch；顺带按当前状态补收起位移。 */
+    const retry = (): void => {
+      patchAll(disposables);
+      syncAllHidden();
+    };
+    retry();
+    document.addEventListener('pointerdown', retry, { capture: true, passive: true });
+    disposables.add(toDisposable(() => document.removeEventListener('pointerdown', retry, { capture: true })));
+  },
+};
