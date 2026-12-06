@@ -12,9 +12,11 @@ import { allItems } from './parse';
  */
 export const BASE_TAB_ID = '__base__';
 
-/** 页签栏样式开关：既是写属性的配置项，也是 tab-bar feature 的挂载条件。 */
+/** 页签栏样式开关：既是写属性的配置项，也是 tab-bar / tab-anim 的挂载条件。 */
 export const TAB_STYLE_ITEM_ID = 'tabStyle';
 export const TAB_STYLE_CHROME = 'chrome';
+/** 页签开合动画开关；只在 chrome 样式下有意义，见下面的 showWhen。 */
+export const TAB_ANIM_ITEM_ID = 'tabAnim';
 
 export const baseConfig: ThemeConfig = {
   tabs: [
@@ -42,6 +44,17 @@ export const baseConfig: ThemeConfig = {
               ],
               apply: { kind: 'attribute', name: 'data-ts-tab-style' },
             },
+            {
+              id: TAB_ANIM_ITEM_ID,
+              type: 'switch',
+              title: { default: 'Tab open/close animation', 'zh-CN': '页签开合动画' },
+              description: {
+                default: 'Animates tab width and neighbour reflow when opening or closing a tab. Chrome style only.',
+                'zh-CN': '开合页签时补间宽度与相邻页签的让位；仅 Chrome 样式下可用。',
+              },
+              default: true,
+              showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
+            },
           ],
         },
         {
@@ -63,15 +76,17 @@ export const baseConfig: ThemeConfig = {
       ],
     },
   ],
-  /* 只有 tab-bar 是跨主题的内置功能：页签栏几何属于插件，换到任何主题都该在。
+  /* 只有 tab-bar / tab-anim 是跨主题的内置功能：页签栏几何和开合动画都属于插件，
+   * 换到任何主题都该在。
    * 其余 feature（ripple / slider / scroll-capsule / dialog-id / install-progress）
    * 是这套主题的设计语言的一部分，由主题的 theme-setting.json 声明——
    * 切到别的主题时就该跟着消失，不该由插件强加。
    *
-   * when 让 feature 跟着自己的开关挂载：切到 classic 时整个卸载（观察器、
-   * addTab 补丁、样式表一起回收），不是挂着空转。 */
+   * when 让 feature 跟着自己的开关挂载：切到 classic 时两个都卸载；只关掉动画
+   * 开关时只卸载 tab-anim（观察器、addTab 补丁一起回收），几何样式保留。 */
   features: [
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
+    { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
     { id: 'dock-anim', when: { dockAnim: true } },
   ],
   texts: {},

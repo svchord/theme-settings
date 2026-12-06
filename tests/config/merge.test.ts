@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { baseConfig, baseItemIds, mergeConfigs, TAB_STYLE_CHROME, TAB_STYLE_ITEM_ID } from '@/config/merge';
+import {
+  baseConfig,
+  baseItemIds,
+  mergeConfigs,
+  TAB_ANIM_ITEM_ID,
+  TAB_STYLE_CHROME,
+  TAB_STYLE_ITEM_ID,
+} from '@/config/merge';
 import type { ThemeConfig } from '@/config/types';
 
 const theme: ThemeConfig = {
@@ -61,6 +68,20 @@ describe('mergeConfigs', () => {
     /* 条件依赖的配置项必须真的在面板里，否则 isVisible 会一直判为不可见，
      * feature 永不挂载。 */
     expect(baseItemIds().has(TAB_STYLE_ITEM_ID)).toBe(true);
+  });
+
+  it('tab-anim 同时依赖 tabStyle=chrome 与 tabAnim 开关', () => {
+    const entry = baseConfig.features?.find((feature) => feature.id === 'tab-anim');
+    expect(entry?.when).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true });
+    /* 同样：条件依赖的配置项必须真的在面板里。 */
+    expect(baseItemIds().has(TAB_ANIM_ITEM_ID)).toBe(true);
+  });
+
+  it('tab-anim 的开关只在 chrome 下可见', () => {
+    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
+      (candidate) => candidate.id === TAB_ANIM_ITEM_ID
+    );
+    expect(item?.showWhen).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME });
   });
 
   it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {

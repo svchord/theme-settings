@@ -4,6 +4,7 @@
  * 这份样式属于插件，不属于任何主题：换主题只要装上本插件就能拿到同一套页签。
  * 挂载由 tabStyle 开关控制（见 baseConfig 的 when），classic 下整份不注入，
  * 所以这里不再写 :not([data-ts-tab-style='classic'])——开关只有 when 一处。
+ * 开合动画在 tab-anim feature（tab-anim.ts），可以单独关掉，几何不受影响。
  *
  * 颜色只用思源原生的 --b3-theme-* 变量：插件不定义、也不读取任何主题侧的
  * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
@@ -30,9 +31,11 @@
   }
 
   .item {
-    /* 开合动画由插件的 WAAPI 驱动，不走 CSS transition。这里必须关掉宿主的
+    /* 开合动画由 tab-anim 的 WAAPI 驱动，不走 CSS transition。这里必须关掉宿主的
        transition，否则它会和 WAAPI 抢同一个 width，互相干扰。
-       动画的时长和曲线由插件常量持有，见 tab-bar.ts 的 OPEN_/CLOSE_DURATION。 */
+       关掉动画开关时这条仍然生效：宿主那套 max-width 过渡在等宽几何下是
+       「先卡住再猛收」，宁可瞬断也不要那个观感。
+       动画的时长和曲线由插件常量持有，见 tab-anim.ts 的 OPEN_/CLOSE_DURATION。 */
     /* 底部圆角必须显式压成 0：宿主的 .layout-tab-bar .item 有 border-radius:
        var(--b3-border-radius)，只写 rounded-t-[10px] 会漏出下面那半圈 6px。 */
     @apply z-1 box-border w-[200px] min-w-0 max-w-[200px] h-[35px] min-h-[35px]

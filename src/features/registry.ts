@@ -5,6 +5,7 @@ import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
+import { tabAnimFeature } from './tab-bar/tab-anim';
 import { tabBarFeature } from './tab-bar/tab-bar';
 import type { PaletteExtension } from '../apply/types';
 import type { ThemeFeature } from './types';
@@ -20,6 +21,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [dialogIdFeature.id, dialogIdFeature],
   [installProgressFeature.id, installProgressFeature],
   [tabBarFeature.id, tabBarFeature],
+  [tabAnimFeature.id, tabAnimFeature],
   [dockAnimFeature.id, dockAnimFeature],
 ]);
 
