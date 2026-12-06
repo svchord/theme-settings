@@ -67,6 +67,40 @@ function takePendingSize(el: HTMLElement): string | null {
   return value;
 }
 
+/**
+ * 页签容器该有的内联 padding。
+ *
+ * 宿主按 #drag 的位置算这个值，把页签条推出拖动区。它在侧窗收完后 ~300ms 才写一次，
+ * 太晚，而且没有过渡——看到的就是"页面已经收好了，页签条才啪地跳过去"。
+ *
+ * 这里按几何关系直接算：padding = max(0, dragLeft - hostLeft)，
+ * hostLeft 是侧窗到位后页签容器的左边缘 = 布局左缘 + (侧窗宽 + 接缝宽)。
+ * 侧窗宽度读内联值（宿主刚写好的目标宽度），接缝宽度读计算值——它 display:none
+ * 时仍返回声明的 2px，正是我们需要的那份。
+ */
+function targetTabPad(
+  dockEl: HTMLElement,
+  position: string,
+  finalSize: number
+): { host: HTMLElement; property: 'paddingLeft' | 'paddingRight'; value: number } | null {
+  const layoutEl = dockEl.closest('.layout');
+  const center = layoutEl?.querySelector<HTMLElement>('.layout__center');
+  const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
+  const drag = document.getElementById('drag');
+  if (!layoutEl || !host || !drag) return null;
+  const layoutRect = layoutEl.getBoundingClientRect();
+  const dragRect = drag.getBoundingClientRect();
+  const resizer = position === 'Right' ? dockEl.previousElementSibling : dockEl.nextElementSibling;
+  const seam = resizer ? Number.parseFloat(getComputedStyle(resizer).width) || 0 : 0;
+  const inset = finalSize > 0 ? finalSize + seam : 0;
+  if (position === 'Right') {
+    const hostRight = layoutRect.right - inset;
+    return { host, property: 'paddingRight', value: Math.max(0, Math.round(hostRight - dragRect.right)) };
+  }
+  const hostLeft = layoutRect.left + inset;
+  return { host, property: 'paddingLeft', value: Math.max(0, Math.round(dragRect.left - hostLeft)) };
+}
+
 interface Snapshot {
   top: number;
   position: string;
@@ -107,8 +141,7 @@ function animatePin(dock: DockLike, original: () => void): void {
   const beforeCenter = center?.getBoundingClientRect();
   /* 页签容器的 padding 由宿主按 #drag 位置算，切换时只算一次、不跟着中间区动。
      快照前后值，下面和中间区一起补间。 */
-  const tabHost = tabHostOf(center);
-  const beforeTabPad = tabHost ? Number.parseFloat(getComputedStyle(tabHost).paddingLeft) || 0 : 0;
+  const beforeTabPad = currentTabPad(el, (dock as DockLike & { position?: string }).position ?? 'Left');
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
   lockTransition(el);
@@ -123,26 +156,12 @@ function animatePin(dock: DockLike, original: () => void): void {
     animateCenter(center, beforeCenter, center.getBoundingClientRect(), timingOf(el));
   }
 
-  /* 宿主的 padding 是内联值，切换瞬间就跳到了终值。这里从切换前的值补回它：
-     动画期间内联值先按旧值钉住，结束后再放开，宿主后续重算才有意义。 */
-  let tabAnim: Animation | null = null;
-  /* 两个方向都补：宿主在切换瞬间一次性写死新值（转浮动写 144、转固定写 0），
-     中间区位置却由 WAAPI 慢慢走，不补的话页签条会先一步跳到位。 */
-  if (tabHost) {
-    /* 目标值只能从内联值推：宿主刚写的就是它，计算值要等下一帧才更新。
-       清空内联 = 目标 0，否则按内联的 px 数走。 */
-    const afterTabPad = Number.parseFloat(tabHost.style.paddingLeft) || 0;
-    if (Math.abs(afterTabPad - beforeTabPad) >= 1) {
-      tabAnim = tabHost.animate(
-        [{ paddingLeft: beforeTabPad + 'px' }, { paddingLeft: afterTabPad + 'px' }],
-        timingOf(el)
-      );
-      /* 结束时只 cancel：fill 会停在最后一帧，撤掉即回到宿主写的内联值。
-         不能再写一次内联——宿主原本清空表示 0，写成 "0px" 会让它下次重算
-         误判成已有值。 */
-      tabAnim.onfinish = () => tabAnim?.cancel();
-    }
-  }
+  const tabAnim = animateTabPad(
+    el,
+    (dock as DockLike & { position?: string }).position ?? 'Left',
+    timingOf(el),
+    beforeTabPad
+  );
 
   const frames: Record<string, [string, string]> = {};
   for (const property of PIN_PROPERTIES) {
@@ -205,16 +224,64 @@ function animatePin(dock: DockLike, original: () => void): void {
    margin 动画：中间区宽度随 flex 重新分配，是真实的布局过渡，不是位移假象。 */
 const centerRunning = new WeakMap<HTMLElement, Animation>();
 
+/** 页签容器与它对应的 padding 属性；取起点用，不触发补间。 */
+function tabPadHost(
+  dockEl: HTMLElement,
+  position: string
+): { host: HTMLElement; property: 'paddingLeft' | 'paddingRight' } | null {
+  const center = dockEl.closest('.layout')?.querySelector<HTMLElement>('.layout__center');
+  const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
+  if (!host) return null;
+  return { host, property: position === 'Right' ? 'paddingRight' : 'paddingLeft' };
+}
+
+/** 切换前读一次当前 padding，供 animateTabPad 当起点。 */
+function currentTabPad(dockEl: HTMLElement, position: string): number {
+  const slot = tabPadHost(dockEl, position);
+  return slot ? Number.parseFloat(getComputedStyle(slot.host)[slot.property]) || 0 : 0;
+}
+
 /**
- * 顶栏页签条的容器：宿主给它写内联 padding 来把页签条推出 #drag 拖动区。
+ * 页签容器 padding 的唯一补间入口，固定/浮动切换和侧窗开合共用。
  *
- * 只在固定/浮动切换时用得上——那时宿主只算一次 padding，而中间区位置由下面的
- * WAAPI 动画驱动，两者对不上，页签条会先一步跳到新位置。开合侧窗时宿主自己
- * 逐帧重算，不需要这里补。
+ * 两处的 padding 变化本来就一样：转固定 = 144 → 0，转浮动 = 0 → 144，
+ * 开侧窗 = 144 → 0，关侧窗 = 0 → 144。之前各写各的，观感才对不上。
+ *
+ * 目标值优先用宿主已经写好的内联值（转固定/浮动时它同步写好了），
+ * 没有才回落到几何推算（开合侧窗时它要晚 ~300ms 才写）。
  */
-function tabHostOf(center: HTMLElement | null): HTMLElement | null {
-  const bar = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)');
-  return bar?.parentElement ?? null;
+function animateTabPad(
+  dockEl: HTMLElement,
+  position: string,
+  timing: { duration: number; easing: string },
+  /* 起点必须在切换前取好：宿主在 original() 里会同步改掉 padding，
+     之后再读「当前值」拿到的已经是终值，补间会被判定成没变化而跳过。 */
+  fromValue: number
+): Animation | null {
+  const finalSize = dockEl.classList.contains('layout--float')
+    ? 0
+    : Number.parseFloat(dockEl.style[sizeProperty(position)]) || 0;
+  const target = targetTabPad(dockEl, position, finalSize);
+  if (!target) return null;
+
+  /* 目标值一律用几何推算，不信宿主的当前内联值：它是上一个状态留下的
+     （关着的时候内联还停在 144px），拿它当目标会算出"没变化"而跳过补间。 */
+  const value = target.value;
+  const current = fromValue;
+  if (Math.abs(value - current) < 1) return null;
+
+  const anim = target.host.animate(
+    [{ [target.property]: current + 'px' }, { [target.property]: value + 'px' }],
+    timing
+  );
+  anim.onfinish = () => {
+    anim.cancel();
+    /* 把终值钉住：宿主开合侧窗时要晚 ~300ms 才写，不写回内联的话
+       cancel 会回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
+    if (value > 0) target.host.style[target.property] = value + 'px';
+    else target.host.style.removeProperty(target.property === 'paddingLeft' ? 'padding-left' : 'padding-right');
+  };
+  return anim;
 }
 
 /** 停靠栏所在布局里的中间区。分屏下每块布局各有一个，不能全局取第一个。 */
@@ -343,6 +410,7 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* togglePanel 已经把内联值改掉了，优先用它在之前抢的快照。 */
   const pending = sizingProperty ? takePendingSize(el) : null;
   const beforeInlineSize = pending ?? (sizingProperty ? el.style[sizingProperty] : '');
+  const beforeTabPad = sizingProperty ? currentTabPad(el, position) : 0;
   original();
   /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态）。
      固定态开合改的是内联 width/height，opacity 全程不变，所以尺寸变了也算它做了事。 */
@@ -395,11 +463,14 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   const anim = fade ? el.animate(shown ? [from, to] : [to, from], timingOf(el)) : null;
   const sizeAnim = sizeFrames ? el.animate(sizeFrames, timingOf(el)) : null;
 
+  /* 和固定/浮动切换共用同一个补间入口，两个场景的观感才一致。 */
+  const tabAnim = sizingProperty ? animateTabPad(el, position, timingOf(el), beforeTabPad) : null;
+
   /* 固定态宿主写的是 opacity: 0，但面板宽度收完就看不见了，不需要它。
      直接清掉内联值，让面板保持不透明直到宽度归零。 */
   if (!fade) el.style.opacity = '';
 
-  const running_ = anim ?? sizeAnim;
+  const running_ = anim ?? sizeAnim ?? tabAnim;
   if (!running_) {
     unlockTransition(el);
     return;
@@ -409,10 +480,12 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
     if (running.get(el) === running_) running.delete(el);
     anim?.cancel();
     sizeAnim?.cancel();
+    tabAnim?.cancel();
     unlockTransition(el);
   };
   if (anim) anim.onfinish = finish;
   else if (sizeAnim) sizeAnim.onfinish = finish;
+  else if (tabAnim) tabAnim.onfinish = finish;
 }
 
 /**
@@ -467,25 +540,6 @@ function patchDock(dock: DockLike | null | undefined, disposables: DisposableSto
     disposables.add(
       toDisposable(() => {
         if (dock.toggleModel === patched) dock.toggleModel = original;
-      })
-    );
-  }
-
-  if (typeof dock.togglePanel === 'function' && !dock.togglePanel.__themeDockPatched) {
-    const original = dock.togglePanel;
-    const patched = function (this: DockLike, ...args: [string?, boolean?]): void {
-      const position = (this as DockLike & { position?: string }).position ?? 'Left';
-      if (!el.classList.contains('layout--float')) {
-        const property = sizeProperty(position);
-        pendingSize = { el, property, value: el.style[property] };
-      }
-      original.apply(this, args);
-    };
-    patched.__themeDockPatched = true;
-    dock.togglePanel = patched;
-    disposables.add(
-      toDisposable(() => {
-        if (dock.togglePanel === patched) dock.togglePanel = original;
       })
     );
   }
