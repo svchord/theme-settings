@@ -119,6 +119,11 @@ function animatePin(dock: DockLike, original: () => void): void {
     el.style.left = 'auto';
     el.style.top = before.top - after.top + 'px';
     if (Math.abs(topDelta) >= 1) frames['top'] = [before.top - after.top + 'px', '0px'];
+    /* 浮动态的 z-index 在 original() 里被清成 auto，dock 回到文档流后
+       变成中间区的前一个兄弟节点——同层级、后出现的 center 画在上面，
+       于是滑回去的整段路上都被内容页盖住（实测 56 帧里 18 帧）。
+       补一个临时层级，动画结束由 restore() 撤掉。 */
+    el.style.zIndex = '1';
   }
 
   const keys = Object.keys(frames);
@@ -129,6 +134,7 @@ function animatePin(dock: DockLike, original: () => void): void {
       el.style.removeProperty('position');
       el.style.removeProperty('left');
       el.style.removeProperty('top');
+      el.style.removeProperty('z-index');
     }
   };
 
