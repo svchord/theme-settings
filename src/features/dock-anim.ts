@@ -88,6 +88,10 @@ function targetTabPad(
   const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
   const drag = document.getElementById('drag');
   if (!layoutEl || !host || !drag) return null;
+  /* 宿主算这个 padding 还有一条前置条件：页签条必须贴着窗口顶边（ee.top <= 0），
+     也就是「顶栏融合」开着、工具栏收进标题栏的情况。工具栏可见时页签条在它下面
+     （top 约等于工具栏高度），#drag 盖不到，padding 必须是 0。 */
+  if (host.getBoundingClientRect().top > 0) return null;
   const layoutRect = layoutEl.getBoundingClientRect();
   const dragRect = drag.getBoundingClientRect();
   const resizer = position === 'Right' ? dockEl.previousElementSibling : dockEl.nextElementSibling;
@@ -273,7 +277,13 @@ function animateTabPad(
     ? 0
     : Number.parseFloat(dockEl.style[sizeProperty(position)]) || 0;
   const target = targetTabPad(dockEl, position, finalSize);
-  if (!target) return null;
+  if (!target) {
+    /* 顶栏融合关闭（或找不到 #drag）时这里不该有 padding。
+       把可能残留的内联值清掉，免得从上次「融合开启」的状态带过来。 */
+    const slot = tabPadHost(dockEl, position);
+    if (slot) slot.host.style.removeProperty(slot.property === 'paddingLeft' ? 'padding-left' : 'padding-right');
+    return null;
+  }
 
   /* 目标值一律用几何推算，不信宿主的当前内联值：它是上一个状态留下的
      （关着的时候内联还停在 144px），拿它当目标会算出"没变化"而跳过补间。 */
