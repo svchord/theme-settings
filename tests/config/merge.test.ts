@@ -84,6 +84,17 @@ describe('mergeConfigs', () => {
     expect(item?.showWhen).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME });
   });
 
+  it('tab-anim 开关默认开，语义是选插件过渡而非宿主过渡', () => {
+    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
+      (candidate) => candidate.id === TAB_ANIM_ITEM_ID
+    );
+    expect(item?.type).toBe('switch');
+    expect(item?.default).toBe(true);
+    /* 开关只管挂载，不写属性：关掉时 feature 整个卸载，
+     * 宿主自己的 transition 就恢复了，不需要额外的 CSS 分支。 */
+    expect(item?.apply).toBeUndefined();
+  });
+
   it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {
     const override: ThemeConfig = {
       ...theme,

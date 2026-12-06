@@ -19,6 +19,27 @@
   min-width: 72px !important;
 }
 
+/*
+ * 原生过渡分支：插件动画关掉时（`tab-anim` feature 不挂载，不写
+ * `data-ts-tab-anim`），只用 CSS 把宿主那套 max-width 过渡补全，不跑任何 JS。
+ *
+ * 宿主的过渡只对「关闭」有效：它写内联 `max-width: 0`，从 200 收到 0 有起点有终点。
+ * 「打开」时新页签一插入就已经是最终宽度，没有可过渡的起点，所以是瞬断——
+ * `@starting-style` 正好补上这个缺失的首帧。
+ *
+ * gap 收不掉：条子用 flex `gap: 6px`，不在 max-width 的过渡范围里。页签收成 0 宽后
+ * 两侧各留一个 gap，`remove()` 那一刻两个 gap 合成一个，它右边的页签整体左移 6px。
+ * 纯 CSS 无解——要补的是 `margin-right: -gap`，而 gap 值只能靠 JS 读，
+ * 且这条内联会和宿主写 max-width 的同一批样式打架。接受这 6px。
+ */
+:root:not([data-ts-tab-anim]) #layouts .layout-tab-bar .item:not(.item--readonly) {
+  transition: max-width 200ms cubic-bezier(0, 0, 0.2, 1);
+
+  @starting-style {
+    max-width: 0;
+  }
+}
+
 /* 全部规则共享同一个祖先，嵌套在这里，不必每条重复书写。 */
 #layouts .layout-tab-bar {
   @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
@@ -31,11 +52,9 @@
   }
 
   .item {
-    /* 开合动画由 tab-anim 的 WAAPI 驱动，不走 CSS transition。这里必须关掉宿主的
-       transition，否则它会和 WAAPI 抢同一个 width，互相干扰。
-       关掉动画开关时这条仍然生效：宿主那套 max-width 过渡在等宽几何下是
-       「先卡住再猛收」，宁可瞬断也不要那个观感。
-       动画的时长和曲线由插件常量持有，见 tab-anim.ts 的 OPEN_/CLOSE_DURATION。 */
+    /* 宿主的 transition 由 tab-anim 按需关掉（它自己 inject 一张表），不写在这里：
+       写在这里会让「关掉动画开关」也失去宿主的原生过渡，变成瞬断。
+       几何只负责尺寸，过渡归动画那一边管。 */
     /* 底部圆角必须显式压成 0：宿主的 .layout-tab-bar .item 有 border-radius:
        var(--b3-border-radius)，只写 rounded-t-[10px] 会漏出下面那半圈 6px。 */
     @apply z-1 box-border w-[200px] min-w-0 max-w-[200px] h-[35px] min-h-[35px]
@@ -43,7 +62,6 @@
            gap-[2px] m-0 pt-[1px] pb-[4px] relative overflow-hidden;
     flex: 0 auto;
     border-radius: 10px 10px 0 0;
-    transition-property: none;
 
     &:not(.item--pin):not(.item--readonly) {
       container-type: inline-size;

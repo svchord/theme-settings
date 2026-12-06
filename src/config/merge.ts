@@ -34,8 +34,8 @@ export const baseConfig: ThemeConfig = {
               type: 'select',
               title: { default: 'Tab bar style', 'zh-CN': '页签栏样式' },
               description: {
-                default: 'Chrome tab geometry and open/close animation; classic keeps the host default.',
-                'zh-CN': 'Chrome 的页签几何与开合动画；经典样式交还给主题，插件不再插手。',
+                default: 'Chrome tab geometry. Classic hands the tab bar back to the theme.',
+                'zh-CN': 'Chrome 的页签几何。经典样式交还给主题，插件不再插手。',
               },
               default: 'chrome',
               options: [
@@ -47,10 +47,11 @@ export const baseConfig: ThemeConfig = {
             {
               id: TAB_ANIM_ITEM_ID,
               type: 'switch',
-              title: { default: 'Tab open/close animation', 'zh-CN': '页签开合动画' },
+              title: { default: 'Smoother tab animation', 'zh-CN': '页签开合动画优化' },
               description: {
-                default: 'Animates tab width and neighbour reflow when opening or closing a tab. Chrome style only.',
-                'zh-CN': '开合页签时补间宽度与相邻页签的让位；仅 Chrome 样式下可用。',
+                default:
+                  'Makes opening and closing tabs transition smoothly. Turn off to use the built-in CSS transition.',
+                'zh-CN': '让页签开合更顺滑。关闭后使用思源自带的 CSS 过渡。',
               },
               default: true,
               showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
@@ -64,10 +65,10 @@ export const baseConfig: ThemeConfig = {
             {
               id: 'dockAnim',
               type: 'switch',
-              title: { default: 'Dock fixed/floating transition', 'zh-CN': '停靠栏固定/浮动过渡' },
+              title: { default: 'Smoother dock animation', 'zh-CN': '侧窗动画优化' },
               description: {
-                default: 'Animates dock size, shadow and radius when switching between fixed and floating layouts.',
-                'zh-CN': '固定与浮动布局之间过渡停靠栏的尺寸、阴影和圆角。',
+                default: 'Makes pinning and unpinning a side dock transition smoothly.',
+                'zh-CN': '让侧窗在固定与浮动之间切换时过渡更顺滑。',
               },
               default: true,
             },

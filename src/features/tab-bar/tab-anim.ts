@@ -1,17 +1,32 @@
 import { addDisposableListener } from '../../dom';
-import { toDisposable } from '../../lifecycle';
+import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
 /**
  * 页签开合动画（劫持宿主的 addTab 与 remove 流程）。
  *
  * 和 tab-bar 是两件事：tab-bar 只管几何和配色，这里只管动画。分开挂载的好处是
- * 能只要 Chrome 几何但不要动画（关掉开关时观察器、addTab 补丁一起回收，页签恢复
- * 瞬时开合）。挂载条件同时要求 tabStyle=chrome 与 tabAnim 打开，见 baseConfig。
+ * 能只要 Chrome 几何、把开合交还给宿主（关掉开关时观察器、addTab 补丁和
+ * transition-property: none 那张表一起回收，宿主的 max-width 过渡重新生效）。
+ * 挂载条件同时要求 tabStyle=chrome 与 tabAnim 打开，见 baseConfig。
  *
  * 动画的时长、曲线由插件常量持有，不读主题侧变量：展开要陪思源创建编辑器的
  * 那波重活跑，收起要赶在 remove() 的 200ms 定时器之前收完，两者约束不同。
  */
+
+const STYLE_ID = 'theme-tab-anim';
+/**
+ * 关掉宿主自己的 max-width 过渡，让 WAAPI 独占 width。
+ *
+ * 这张表跟着 feature 挂载/卸载：开关关掉时它一起被回收，宿主那条
+ * transition: all 0.2s 就恢复生效——「关」等于回到原生过渡，不是瞬断。
+ *
+ * 关掉是必须的：宿主的过渡会和自己写内联 width 的 WAAPI 抢同一个属性，
+ * 表现为动画跑到一半被 CSS 拉回去。宿主过渡只认 max-width（思源关闭页签
+ * 时写的就是它），而等宽几何下 max-width 恒为 200，收窄的前半程没有位移，
+ * 正是要绕开的那段空转。
+ */
+const STYLE_CSS = '#layouts .layout-tab-bar .item{transition-property:none}';
 
 const DEFAULT_BAR_SELECTOR = '#layouts .layout-tab-bar';
 const READONLY_BAR = 'layout-tab-bar--readonly';
@@ -187,6 +202,11 @@ export const tabAnimFeature: ThemeFeature = {
   id: 'tab-anim',
   title: { default: 'Tab open/close animation', 'zh-CN': '页签开合动画' },
   mount({ options, disposables }) {
+    /* 主题侧用 :root:not([data-ts-tab-anim]) 守着自己的纯 CSS 分支，
+     * 见 tab-bar.scss。默认不写属性，卸载即恢复。 */
+    document.documentElement.setAttribute('data-ts-tab-anim', 'on');
+    disposables.add(toDisposable(() => document.documentElement.removeAttribute('data-ts-tab-anim')));
+    disposables.add(insertStyle(STYLE_ID, STYLE_CSS));
     const barSelector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_BAR_SELECTOR;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
