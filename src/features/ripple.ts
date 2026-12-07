@@ -122,6 +122,17 @@ export const rippleFeature: ThemeFeature = {
       }
     };
 
+    /*
+     * surface 是 position: absolute + inset: 0，靠宿主的定位上下文锚定。
+     * 但宿主的定位状态会在 surface 建好之后变：思源重设顶栏项的内联样式时，
+     * 创建那一刻写下的 position 会被清掉，surface 于是退化成相对视口，
+     * 整个视口都被 hover 层盖住（表现为"移到一个按钮上，整片区域一起变灰"）。
+     * 所以不能只在创建时检查一次，每次要显示之前都重新确认。
+     */
+    const ensurePositioned = (host: HTMLElement): void => {
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    };
+
     const createSurface = (host: HTMLElement): HTMLElement => {
       const style = getComputedStyle(host);
       if (style.position === 'static') host.style.position = 'relative';
@@ -292,6 +303,7 @@ export const rippleFeature: ThemeFeature = {
       }
 
       const entry = getHostRipple(host);
+      ensurePositioned(host);
 
       switch (event.type) {
         case 'pointerenter':
