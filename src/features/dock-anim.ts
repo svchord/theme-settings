@@ -15,8 +15,8 @@ import dockAnimCss from './dock-anim.scss?inline';
  */
 
 /**
- * 动画时长与曲线的兜底值。实际值优先读元素上的 --ts-dock-duration /
- * --ts-dock-easing：主题可以声明这两个变量换成自己的 M3 曲线，插件不读任何
+ * 动画时长与曲线的兜底值。实际值优先读元素上的 --ts-layout-duration /
+ * --ts-layout-easing：主题可以声明这两个变量换成自己的 M3 曲线，插件不读任何
  * --rc-*。变量不存在时用这里，所以换个主题也照样有动画。
  */
 const DURATION = 200;
@@ -36,8 +36,8 @@ function parseDuration(raw: string, fallback: number): number {
 function timingOf(el: HTMLElement): { duration: number; easing: string } {
   const cs = getComputedStyle(el);
   return {
-    duration: parseDuration(cs.getPropertyValue('--ts-dock-duration'), DURATION),
-    easing: cs.getPropertyValue('--ts-dock-easing').trim() || EASING,
+    duration: parseDuration(cs.getPropertyValue('--ts-layout-duration'), DURATION),
+    easing: cs.getPropertyValue('--ts-layout-easing').trim() || EASING,
   };
 }
 
