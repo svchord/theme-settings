@@ -1,6 +1,6 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { isVisible } from '../apply/values';
+import { effectiveValue, isVisible } from '../apply/values';
 import { openColorPicker } from './color-panel';
 import { escapeHtml } from './html';
 
@@ -8,6 +8,8 @@ export interface SettingRowsOptions {
   config: ThemeConfig;
   items: ConfigItem[];
   values: SettingValues;
+  /** 只读运行时环境值（env.*）。 */
+  env: SettingValues;
   lang: string;
   t: (key: string) => string;
   onChange: (id: string, value: SettingValue) => void;
@@ -15,7 +17,7 @@ export interface SettingRowsOptions {
 
 export interface SettingRowsHandle {
   elements: HTMLElement[];
-  update(values: SettingValues): void;
+  update(values: SettingValues, env?: SettingValues): void;
 }
 
 interface CreatedControl {
@@ -38,9 +40,13 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
     return row;
   });
 
-  const update = (values: SettingValues) => {
+  let currentEnv = options.env;
+  const update = (values: SettingValues, env?: SettingValues) => {
+    if (env) currentEnv = env;
     for (const entry of live) {
-      const value = values[entry.item.id] ?? entry.item.default;
+      /* 显示生效值而不是存储值：force 命中时要看到强制后的结果，
+         否则会出现「面板显示 chrome、实际渲染 classic」的错位。 */
+      const value = effectiveValue(entry.item, options.config, values, currentEnv);
       if (entry.control) {
         if (entry.control instanceof HTMLInputElement && entry.control.type === 'checkbox') {
           entry.control.checked = value === true;
@@ -49,7 +55,7 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
         }
       }
       entry.sync?.(value);
-      entry.row.classList.toggle('fn__none', !isVisible(entry.item, options.config, values));
+      entry.row.classList.toggle('fn__none', !isVisible(entry.item, options.config, values, currentEnv));
     }
     let lastVisible: LiveRow | undefined;
     for (const entry of live) {
@@ -62,6 +68,7 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
 
   const handle = { elements, update };
   handle.update(options.values);
+
   return handle;
 }
 

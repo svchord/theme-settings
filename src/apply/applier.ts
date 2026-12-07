@@ -1,7 +1,7 @@
 import { allItems } from '../config/parse';
 import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import type { PaletteExtension } from './types';
-import { isVisible, resolveValue } from './values';
+import { effectiveValue, forcedValue, isVisible } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
 
@@ -26,14 +26,17 @@ export class ThemeApplier {
     private readonly paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map()
   ) {}
 
-  apply(config: ThemeConfig, values: SettingValues): string[] {
+  apply(config: ThemeConfig, values: SettingValues, env: SettingValues = {}): string[] {
     this.reset();
     const warnings: string[] = [];
 
     for (const item of allItems(config)) {
-      if (!isVisible(item, config, values)) continue;
       if (!item.apply) continue;
-      const warning = this.applyRule(item, item.apply, resolveValue(item, values));
+      /* 隐藏的项不写属性——除非 force 命中：那种情况下「隐藏」只是为了不让用户改，
+         实际生效的值仍必须落到属性上（比如顶栏融合关闭时把 tabStyle 钉成 classic）。 */
+      const forced = forcedValue(item, config, values, env);
+      if (!isVisible(item, config, values, env) && forced === undefined) continue;
+      const warning = this.applyRule(item, item.apply, effectiveValue(item, config, values, env));
       if (warning) warnings.push(warning);
     }
 

@@ -7,6 +7,7 @@ import {
   TAB_STYLE_CHROME,
   TAB_STYLE_ITEM_ID,
 } from '@/config/merge';
+import { ENV_TOOLBAR_MERGE } from '@/env';
 import type { ThemeConfig } from '@/config/types';
 
 const theme: ThemeConfig = {
@@ -81,7 +82,7 @@ describe('mergeConfigs', () => {
     const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
       (candidate) => candidate.id === TAB_ANIM_ITEM_ID
     );
-    expect(item?.showWhen).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME });
+    expect(item?.showWhen).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [ENV_TOOLBAR_MERGE]: true });
   });
 
   it('tab-anim 开关默认开，语义是选插件过渡而非宿主过渡', () => {

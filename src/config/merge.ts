@@ -1,3 +1,4 @@
+import { ENV_TOOLBAR_MERGE } from '../env';
 import type { ConfigTab, FeatureEntry, TextTable, ThemeConfig } from './types';
 import { allItems } from './parse';
 
@@ -42,6 +43,11 @@ export const baseConfig: ThemeConfig = {
                 { value: 'chrome', label: { default: 'Chrome', 'zh-CN': 'Chrome' } },
                 { value: 'classic', label: { default: 'Classic', 'zh-CN': '经典' } },
               ],
+              /* 顶栏融合关闭时页签栏落在工具栏下面，Chrome 那套几何没有意义：
+               开关隐藏，实际生效的值钉成 classic。force 不写回存储，
+               重新打开融合时用户原来选的 chrome 自动回来。 */
+              showWhen: { [ENV_TOOLBAR_MERGE]: true },
+              force: { value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } },
               apply: { kind: 'attribute', name: 'data-ts-tab-style' },
             },
             {
@@ -55,7 +61,7 @@ export const baseConfig: ThemeConfig = {
                   '参考 Chrome 页签动画，开合页签时补间宽度与相邻页签让位，并把编辑器渲染延后到动画结束。关闭后使用思源自带的 CSS 过渡。',
               },
               default: true,
-              showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
+              showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [ENV_TOOLBAR_MERGE]: true },
             },
           ],
         },

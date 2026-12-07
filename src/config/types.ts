@@ -25,6 +25,14 @@ export interface ConfigItem {
   /** feature 自带的设置项可以没有 apply，只用于取值。 */
   apply?: ApplyRule;
   showWhen?: Record<string, SettingValue | SettingValue[]>;
+  /**
+   * 条件成立时强制使用这个值。
+   *
+   * 不写回存储：条件消失后用户原来的选择自动回来。用于「宿主开关关掉时，
+   * 某个选项必须退回另一套取值」这类约束，和 showWhen 配合使用——
+   * showWhen 负责隐藏，force 负责隐藏期间实际生效的值。
+   */
+  force?: { value: SettingValue; when: Record<string, SettingValue | SettingValue[]> };
 }
 
 export interface ConfigGroup {

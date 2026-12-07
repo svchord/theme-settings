@@ -1,6 +1,7 @@
 import { Plugin } from 'siyuan';
 import { ThemeApplier } from '../apply/applier';
 import { loadThemeConfig } from '../config/load';
+import { readEnv, watchEnv } from '../env';
 import { mergeConfigs } from '../config/merge';
 import { resolveText } from '../config/text';
 import type { SettingValue } from '../config/types';
@@ -22,6 +23,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   private featureManager = new FeatureManager(document.documentElement, themeFeatures);
   private featureWarnings: string[] = [];
   private stopThemeWatch?: () => void;
+  private stopEnvWatch?: () => void;
 
   async onload() {
     this.panel = new SettingPanel({
@@ -30,6 +32,7 @@ export default class ThemeSettingsPlugin extends Plugin {
     });
     this.session = new ThemeSession({
       getThemeName: currentThemeName,
+      getEnvValues: readEnv,
       loadStore: () => loadStore(this),
       saveStore: (store) => saveStore(this, store),
       loadConfig: async (themeName) => {
@@ -43,13 +46,16 @@ export default class ThemeSettingsPlugin extends Plugin {
           warnings: [...result.warnings, ...placed.warnings],
         };
       },
-      apply: (config, values) => this.applier.apply(config ?? { tabs: [], texts: {} }, values),
+      apply: (config, values, env) => this.applier.apply(config ?? { tabs: [], texts: {} }, values, env),
     });
     await this.session.init();
     this.syncFeatures();
     this.buildPanel();
 
     this.stopThemeWatch = watchThemeChange(() => void this.refresh());
+    /* 宿主切「顶栏融合」只改 body class，不重载页面：环境一变就重算，
+       否则面板上的开关和实际生效的样式会对不上。 */
+    this.stopEnvWatch = watchEnv(() => void this.refresh());
     // 入口是顶部图标，不走宿主的插件设置入口（那里只能打开 Setting 生成的扁平面板）。
     this.mountEntry();
     this.addCommand({ langKey: 'commandOpen', callback: () => this.openPanel() });
@@ -69,6 +75,8 @@ export default class ThemeSettingsPlugin extends Plugin {
     this.featureManager.dispose();
     this.stopThemeWatch?.();
     this.stopThemeWatch = undefined;
+    this.stopEnvWatch?.();
+    this.stopEnvWatch = undefined;
     await this.session?.dispose();
     this.applier.reset();
   }
@@ -100,7 +108,11 @@ export default class ThemeSettingsPlugin extends Plugin {
   }
 
   private syncFeatures(): void {
-    this.featureManager.sync(this.session?.currentConfig ?? null, () => this.session?.currentValues ?? {});
+    this.featureManager.sync(
+      this.session?.currentConfig ?? null,
+      () => this.session?.currentValues ?? {},
+      () => this.session?.currentEnv ?? {}
+    );
     this.featureWarnings = [...this.featureManager.currentWarnings];
   }
 
@@ -140,6 +152,7 @@ export default class ThemeSettingsPlugin extends Plugin {
           config,
           items: group.items,
           values: this.session!.currentValues,
+          env: this.session!.currentEnv,
           lang,
           t: this.t,
           onChange: this.handleChange,
@@ -165,7 +178,7 @@ export default class ThemeSettingsPlugin extends Plugin {
 
   private readonly handleChange = (id: string, value: SettingValue) => {
     if (!this.session?.setValue(id, value)) return;
-    for (const rows of this.settingRows) rows.update(this.session.currentValues);
+    for (const rows of this.settingRows) rows.update(this.session.currentValues, this.session.currentEnv);
     /* 设置项变了要重算 feature 的 when 条件：否则切走风格后水波纹、滑块增强
      * 这些 feature 仍然挂着，视觉上不会回到初始样式。 */
     this.syncFeatures();

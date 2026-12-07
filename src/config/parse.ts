@@ -13,6 +13,7 @@ import type {
 } from './types';
 import { parseText } from './text';
 import { ID_PATTERN, isHexColor, isRecord } from './util';
+import { ENV_PREFIX } from '../env';
 
 export function allItems(config: ThemeConfig): ConfigItem[] {
   return config.tabs.flatMap((tab) => tab.groups.flatMap((group) => group.items));
@@ -63,6 +64,15 @@ function parseShowWhen(raw: unknown): Record<string, SettingValue | SettingValue
   return Object.keys(result).length ? result : undefined;
 }
 
+/** 解析 force：条件成立时强制生效的值，不写回存储。 */
+function parseForce(raw: unknown): ConfigItem['force'] {
+  if (!isRecord(raw)) return undefined;
+  const when = parseShowWhen(raw['when']);
+  const value = raw['value'];
+  if (!when || (typeof value !== 'string' && typeof value !== 'boolean')) return undefined;
+  return { value, when };
+}
+
 function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem | null {
   if (!isRecord(raw)) {
     warnings.push(`第 ${index + 1} 项不是对象，已跳过`);
@@ -104,6 +114,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
 
   const description = parseText(raw['description']) ?? undefined;
   const showWhen = parseShowWhen(raw['showWhen']);
+  const force = parseForce(raw['force']);
 
   if (type === 'color') {
     const fallback = raw['default'];
@@ -119,6 +130,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
       default: fallback,
       apply,
       ...(showWhen ? { showWhen } : {}),
+      ...(force ? { force } : {}),
     };
   }
 
@@ -138,6 +150,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
       default: defaultValue,
       apply,
       ...(showWhen ? { showWhen } : {}),
+      ...(force ? { force } : {}),
     };
   }
 
@@ -171,6 +184,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     options,
     apply,
     ...(showWhen ? { showWhen } : {}),
+    ...(force ? { force } : {}),
   };
 }
 
@@ -319,6 +333,8 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
   const itemIds = new Set(items.map((item) => item.id));
   for (const item of items) {
     for (const depId of Object.keys(item.showWhen ?? {})) {
+      /* env.* 是运行时环境值，本来就没有对应配置项。 */
+      if (depId.startsWith(ENV_PREFIX)) continue;
       if (!itemIds.has(depId)) warnings.push(`"${item.id}" 的 showWhen 依赖 "${depId}" 不存在`);
     }
   }

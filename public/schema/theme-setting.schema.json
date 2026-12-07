@@ -302,6 +302,20 @@
         },
         "showWhen": {
           "$ref": "#/definitions/when"
+        },
+        "force": {
+          "type": "object",
+          "description": "条件成立时强制使用该值；不写回存储，条件消失后恢复用户的选择。",
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": ["string", "boolean"]
+            },
+            "when": {
+              "$ref": "#/definitions/when"
+            }
+          },
+          "required": ["value", "when"]
         }
       },
       "required": ["id", "type", "title", "default"]

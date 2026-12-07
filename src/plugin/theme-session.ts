@@ -6,10 +6,12 @@ const SAVE_DELAY_MS = 200;
 
 export interface ThemeSessionHost {
   getThemeName(): string | null;
+  /** 只读运行时环境值（env.*），见 src/env.ts。 */
+  getEnvValues(): SettingValues;
   loadStore(): Promise<Store>;
   saveStore(store: Store): Promise<void>;
   loadConfig(themeName: string): Promise<LoadResult>;
-  apply(config: ThemeConfig | null, values: SettingValues): string[];
+  apply(config: ThemeConfig | null, values: SettingValues, env: SettingValues): string[];
 }
 
 /**
@@ -35,6 +37,11 @@ export class ThemeSession {
 
   get currentValues(): SettingValues {
     return this.values;
+  }
+
+  /** 只读运行时环境值，每次现取——宿主切开关只改 body class，没有缓存的意义。 */
+  get currentEnv(): SettingValues {
+    return this.host.getEnvValues();
   }
 
   get currentWarnings(): readonly string[] {
@@ -76,7 +83,7 @@ export class ThemeSession {
 
     if (generation !== this.generation) return;
     this.values = themeValues(this.store, this.themeName, this.config, baseItemIds());
-    this.applyWarnings = this.host.apply(this.config, this.values);
+    this.applyWarnings = this.host.apply(this.config, this.values, this.currentEnv);
 
     let pruned = false;
     if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) pruned = true;
@@ -90,7 +97,7 @@ export class ThemeSession {
     if (next[id] === this.values[id]) return false;
 
     this.values = next;
-    this.applyWarnings = this.host.apply(this.config, this.values);
+    this.applyWarnings = this.host.apply(this.config, this.values, this.currentEnv);
     /* 内置配置项的值跨主题共享，写进保留命名空间；其余写当前主题。 */
     const bucket = baseItemIds().has(id) ? BASE_NAMESPACE : this.themeName;
     if (bucket) this.pending.set(bucket, next);

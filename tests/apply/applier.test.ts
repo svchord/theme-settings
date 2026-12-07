@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ThemeApplier, VARS_CHANGED_EVENT } from '@/apply/applier';
 import { parseThemeConfig } from '@/config/parse';
-import { loadConfig } from '../fixtures';
+import { loadConfig, wrap } from '../fixtures';
 
 describe('ThemeApplier', () => {
   const config = loadConfig();
@@ -25,6 +25,48 @@ describe('ThemeApplier', () => {
     const applier = new ThemeApplier(root);
     applier.apply(config, { density: 'comfortable', motion: true, 'compact-radius': 'large', accent: false });
     expect(document.getElementById('theme-settings-vars')).toBeNull();
+  });
+
+  it('隐藏且没有 force 时不写属性；隐藏但 force 命中时仍写', () => {
+    const { config: cfgRaw } = parseThemeConfig(
+      wrap([
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'classic',
+          options: [
+            { value: 'chrome', label: 'c' },
+            { value: 'classic', label: 'k' },
+          ],
+          showWhen: { 'env.merged': true },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+        {
+          id: 'forced',
+          type: 'select',
+          title: 'forced',
+          default: 'chrome',
+          options: [
+            { value: 'chrome', label: 'c' },
+            { value: 'classic', label: 'k' },
+          ],
+          showWhen: { 'env.merged': true },
+          force: { value: 'classic', when: { 'env.merged': false } },
+          apply: { kind: 'attribute', name: 'data-forced' },
+        },
+      ])
+    );
+    const cfg = cfgRaw!;
+    const root = document.createElement('div');
+    const applier = new ThemeApplier(root);
+    applier.apply(cfg, { style: 'chrome', forced: 'chrome' }, { 'env.merged': false });
+    expect(root.hasAttribute('data-style')).toBe(false);
+    expect(root.getAttribute('data-forced')).toBe('classic');
+    applier.apply(cfg, { style: 'chrome', forced: 'chrome' }, { 'env.merged': true });
+    expect(root.getAttribute('data-style')).toBe('chrome');
+    /* force 条件不成立，退回用户值 chrome = 默认值，不写属性。 */
+    expect(root.hasAttribute('data-forced')).toBe(false);
   });
 
   it('palette 规则交给扩展，未知生成器返回 warning', () => {

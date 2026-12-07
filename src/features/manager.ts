@@ -79,7 +79,11 @@ export class FeatureManager {
     return this.warnings;
   }
 
-  sync(config: ThemeConfig | null, getValues: () => SettingValues = () => ({})): void {
+  sync(
+    config: ThemeConfig | null,
+    getValues: () => SettingValues = () => ({}),
+    getEnv: () => SettingValues = () => ({})
+  ): void {
     const wanted = new Map((config?.features ?? []).map((entry) => [entry.id, entry]));
     this.warnings = [];
 
@@ -104,7 +108,8 @@ export class FeatureManager {
         !isVisible(
           { id: `feature-${id}`, type: 'switch', title: id, default: true, showWhen: entry.when },
           config,
-          getValues()
+          getValues(),
+          getEnv()
         )
       ) {
         const existing = this.active.get(id);

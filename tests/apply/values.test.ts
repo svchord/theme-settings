@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isVisible, resolveValue } from '@/apply/values';
+import { effectiveValue, forcedValue, isVisible, resolveValue } from '@/apply/values';
 import { allItems, parseThemeConfig } from '@/config/parse';
 import { ITEMS, loadConfig, wrap } from '../fixtures';
 
@@ -10,6 +10,57 @@ describe('resolveValue', () => {
     const density = allItems(config)[0];
     expect(resolveValue(density, { density: 'nope' })).toBe('comfortable');
     expect(resolveValue(density, { density: 'compact' })).toBe('compact');
+  });
+});
+
+describe('env 条件与 force', () => {
+  it('env.* 从环境值读取，不看配置项', () => {
+    const { config: cfgRaw } = parseThemeConfig(
+      wrap([
+        {
+          id: 'a',
+          type: 'switch',
+          title: 'a',
+          default: false,
+          showWhen: { 'env.merged': true },
+          apply: { kind: 'attribute', name: 'data-a' },
+        },
+      ])
+    );
+    const cfg = cfgRaw!;
+    const item = allItems(cfg)[0];
+    expect(isVisible(item, cfg!, {}, { 'env.merged': true })).toBe(true);
+    expect(isVisible(item, cfg!, {}, { 'env.merged': false })).toBe(false);
+    /* 环境值缺失按不可见处理，不能当成 true。 */
+    expect(isVisible(item, cfg!, {})).toBe(false);
+  });
+
+  it('force 命中时覆盖用户值，且不改动存储值', () => {
+    const { config: cfgRaw } = parseThemeConfig(
+      wrap([
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [
+            { value: 'chrome', label: 'c' },
+            { value: 'classic', label: 'k' },
+          ],
+          force: { value: 'classic', when: { 'env.merged': false } },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    );
+    const cfg = cfgRaw!;
+    const item = allItems(cfg)[0];
+    const values = { style: 'chrome' };
+    expect(forcedValue(item, cfg!, values, { 'env.merged': false })).toBe('classic');
+    expect(effectiveValue(item, cfg!, values, { 'env.merged': false })).toBe('classic');
+    /* 条件不成立时回到用户选择，存储值始终没被改写。 */
+    expect(forcedValue(item, cfg!, values, { 'env.merged': true })).toBeUndefined();
+    expect(effectiveValue(item, cfg!, values, { 'env.merged': true })).toBe('chrome');
+    expect(values.style).toBe('chrome');
   });
 });
 

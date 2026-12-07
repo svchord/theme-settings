@@ -9,6 +9,7 @@ function makeHost(theme: string, config: ThemeConfig, store: Store) {
   return {
     applied,
     getThemeName: () => theme,
+    getEnvValues: () => ({}),
     loadStore: async () => store,
     saveStore: async (next: Store) => {
       store = next;

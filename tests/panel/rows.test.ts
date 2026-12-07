@@ -9,6 +9,7 @@ describe('createSettingRows', () => {
 
   it('每条配置项生成一行控件', () => {
     const handle = createSettingRows({
+      env: {},
       config,
       items: allItems(config),
       values: defaultValues(config),
@@ -23,6 +24,7 @@ describe('createSettingRows', () => {
   it('控件初值与变更回调正确', () => {
     const changes: Array<[string, unknown]> = [];
     const handle = createSettingRows({
+      env: {},
       config,
       items: allItems(config),
       values: { ...defaultValues(config), density: 'compact', motion: false },
@@ -46,6 +48,7 @@ describe('createSettingRows', () => {
 
   it('update 会同步 showWhen 的显隐', () => {
     const handle = createSettingRows({
+      env: {},
       config,
       items: allItems(config),
       values: defaultValues(config),
