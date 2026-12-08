@@ -167,6 +167,75 @@ describe('disabledWhen', () => {
     expect(isDisabled(item, config!, {})).toBe(false);
   });
 
+  it('被 force 钉住的依赖项按钉住后的值参与条件判断', () => {
+    const { config } = parseThemeConfig(
+      wrap([
+        {
+          id: 'merge',
+          type: 'switch',
+          title: 'merge',
+          default: true,
+          apply: { kind: 'attribute', name: 'data-merge' },
+        },
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [
+            { value: 'chrome', label: 'Chrome' },
+            { value: 'classic', label: 'Classic' },
+          ],
+          force: { value: 'classic', when: { merge: false } },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+        {
+          id: 'child',
+          type: 'switch',
+          title: 'child',
+          default: false,
+          showWhen: { style: 'chrome' },
+          apply: { kind: 'attribute', name: 'data-child' },
+        },
+      ])
+    );
+    const cfg = config!;
+    const child = allItems(cfg).find((item) => item.id === 'child')!;
+    const style = allItems(cfg).find((item) => item.id === 'style')!;
+    /* 存储值一直是 chrome；force 命中后下游必须看到 classic，否则 feature 还按
+       chrome 挂着，属性却已经写成 classic。 */
+    expect(effectiveValue(style, cfg, { merge: true })).toBe('chrome');
+    expect(isVisible(child, cfg, { merge: true })).toBe(true);
+    expect(effectiveValue(style, cfg, { merge: false })).toBe('classic');
+    expect(isVisible(child, cfg, { merge: false })).toBe(false);
+  });
+
+  it('force 互相依赖成环时不递归爆栈', () => {
+    const { config } = parseThemeConfig(
+      wrap([
+        {
+          id: 'a',
+          type: 'switch',
+          title: 'a',
+          default: false,
+          force: { value: true, when: { b: true } },
+          apply: { kind: 'attribute', name: 'data-a' },
+        },
+        {
+          id: 'b',
+          type: 'switch',
+          title: 'b',
+          default: false,
+          force: { value: true, when: { a: true } },
+          apply: { kind: 'attribute', name: 'data-b' },
+        },
+      ])
+    );
+    const cfg = config!;
+    const a = allItems(cfg).find((item) => item.id === 'a')!;
+    expect(effectiveValue(a, cfg, {})).toBe(false);
+  });
+
   it('没写 disabledWhen 的项永远不禁用', () => {
     const cfg = loadConfig();
     expect(allItems(cfg).every((item) => !isDisabled(item, cfg, {}))).toBe(true);

@@ -15,7 +15,13 @@ export function findItem(config: ThemeConfig, id: string): ConfigItem | undefine
   return allItems(config).find((item) => item.id === id);
 }
 
-/** 条件表是否全部命中。env.* 直接读环境值，其余按配置项解析。 */
+/**
+ * 条件表是否全部命中。env.* 直接读环境值，其余按依赖项的**生效值**解析。
+ *
+ * 必须用 effectiveValue 而不是存储值：force 把某个选项钉住时（顶栏融合关闭时
+ * tabStyle 钉成 classic），下游的 showWhen / feature 挂载条件要跟着钉住后的值走，
+ * 否则属性写的是 classic、feature 却还按 chrome 挂着，两边对不上。
+ */
 function matchesWhen(
   when: Record<string, SettingValue | SettingValue[]>,
   config: ThemeConfig,
@@ -31,9 +37,33 @@ function matchesWhen(
     }
     const dependency = findItem(config, depId);
     if (!dependency || !isVisible(dependency, config, values, env, stack)) return false;
-    if (!allowed.includes(resolveValue(dependency, values))) return false;
+    if (!allowed.includes(effectiveValueIn(dependency, config, values, env, stack))) return false;
   }
   return true;
+}
+
+/** 带环检测的 force 求值：A 的 force 依赖 B、B 又依赖 A 时放弃强制，退回存储值。 */
+function forcedValueIn(
+  item: ConfigItem,
+  config: ThemeConfig,
+  values: SettingValues,
+  env: SettingValues,
+  stack: ReadonlySet<string>
+): SettingValue | undefined {
+  if (!item.force || stack.has(item.id)) return undefined;
+  const nextStack = new Set(stack);
+  nextStack.add(item.id);
+  return matchesWhen(item.force.when, config, values, env, nextStack) ? item.force.value : undefined;
+}
+
+function effectiveValueIn(
+  item: ConfigItem,
+  config: ThemeConfig,
+  values: SettingValues,
+  env: SettingValues,
+  stack: ReadonlySet<string>
+): SettingValue {
+  return forcedValueIn(item, config, values, env, stack) ?? resolveValue(item, values);
 }
 
 /**
@@ -67,8 +97,7 @@ export function forcedValue(
   values: SettingValues,
   env: SettingValues = {}
 ): SettingValue | undefined {
-  if (!item.force) return undefined;
-  return matchesWhen(item.force.when, config, values, env, new Set([item.id])) ? item.force.value : undefined;
+  return forcedValueIn(item, config, values, env, new Set<string>());
 }
 
 /** 实际生效的值：force 命中就用强制值，否则用户值/默认值。 */
@@ -78,7 +107,7 @@ export function effectiveValue(
   values: SettingValues,
   env: SettingValues = {}
 ): SettingValue {
-  return forcedValue(item, config, values, env) ?? resolveValue(item, values);
+  return effectiveValueIn(item, config, values, env, new Set<string>());
 }
 
 /** 依赖判定：所有 showWhen 键都命中才算可见；数组表示命中其一。 */
