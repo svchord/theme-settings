@@ -80,32 +80,45 @@ function takePendingSize(el: HTMLElement): string | null {
  * 侧窗宽度读内联值（宿主刚写好的目标宽度），接缝宽度读计算值——它 display:none
  * 时仍返回声明的 2px，正是我们需要的那份。
  */
-function targetTabPad(
-  dockEl: HTMLElement,
-  position: string,
-  finalSize: number
-): { slot: TabPadSlot; value: number } | null {
-  const layoutEl = dockEl.closest('.layout');
-  const host = tabPadHost(dockEl);
+interface TabPadTarget {
+  host: HTMLElement;
+  slot: TabPadSlot;
+  value: number;
+}
+
+/**
+ * 每个页签容器该有的让位值。
+ *
+ * 横向分屏时每个分屏有自己的页签栏：只有**最左**那一栏会被宿主加 padding-left，
+ * 只有**最右**那一栏才会越过拖动区加 margin-right；不分屏时同一个容器两边都要。
+ * 所以不能只取第一条页签栏，必须逐栏按几何判断。
+ *
+ * 目标值用「该栏自己的 rect + 中心区这一侧的最终位移」推算：切换过程中布局还在动，
+ * 直接读 rect 拿到的是中间态，只有中心区边沿的最终位移是确定的。
+ */
+function targetTabPads(dockEl: HTMLElement, position: string): TabPadTarget[] {
   const drag = document.getElementById('drag');
-  if (!layoutEl || !host || !drag) return null;
-  /* 宿主算这个 padding 还有一条前置条件：页签条必须贴着窗口顶边（ee.top <= 0），
-     也就是「顶栏融合」开着、工具栏收进标题栏的情况。工具栏可见时页签条在它下面
-     （top 约等于工具栏高度），#drag 盖不到，padding 必须是 0。 */
-  if (host.getBoundingClientRect().top > 0) return null;
-  const slot = tabPadSlot(host, position);
-  if (!slot) return null;
-  const layoutRect = layoutEl.getBoundingClientRect();
+  if (!drag) return [];
+  /* 这里读的是**已经落到最终布局**的 rect：调用点是 original() 之后、且停靠栏
+     自身的 transition 已被锁成 none（width 已经是终值），getBoundingClientRect
+     会强制一次重排，拿到的就是宿主 ~300ms 后自己算 padding 时看到的几何。
+     所以不需要按「中心区位移」去推算——横向分屏时每个分屏的边沿各不相同，
+     推算反而会错。 */
   const dragRect = drag.getBoundingClientRect();
-  const resizer = position === 'Right' ? dockEl.previousElementSibling : dockEl.nextElementSibling;
-  const seam = resizer ? Number.parseFloat(getComputedStyle(resizer).width) || 0 : 0;
-  const inset = finalSize > 0 ? finalSize + seam : 0;
-  if (position === 'Right') {
-    const hostRight = layoutRect.right - inset;
-    return { slot, value: Math.max(0, Math.round(hostRight - dragRect.right)) };
+  const targets: TabPadTarget[] = [];
+  for (const host of tabPadHosts(dockEl)) {
+    const rect = host.getBoundingClientRect();
+    /* 宿主的前置条件：页签条必须贴着窗口顶边（顶栏融合开着）。 */
+    if (rect.top > 0) continue;
+    const slot = tabPadSlot(host, position);
+    if (!slot) continue;
+    const value =
+      position === 'Right'
+        ? Math.max(0, Math.round(rect.right - dragRect.right))
+        : Math.max(0, Math.round(dragRect.left - rect.left));
+    targets.push({ host, slot, value });
   }
-  const hostLeft = layoutRect.left + inset;
-  return { slot, value: Math.max(0, Math.round(dragRect.left - hostLeft)) };
+  return targets;
 }
 
 interface Snapshot {
@@ -148,7 +161,7 @@ function animatePin(dock: DockLike, original: () => void): void {
   const beforeCenter = center?.getBoundingClientRect();
   /* 页签容器的 padding 由宿主按 #drag 位置算，切换时只算一次、不跟着中间区动。
      快照前后值，下面和中间区一起补间。 */
-  const beforeTabPad = currentTabPad(el, (dock as DockLike & { position?: string }).position ?? 'Left');
+  const beforeTabPad = snapshotTabPads(el, (dock as DockLike & { position?: string }).position ?? 'Left');
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
   lockTransition(el);
@@ -242,10 +255,16 @@ interface TabPadSlot {
   property: TabPadProperty;
 }
 
-/** 页签容器：中心区里第一条非只读页签条的父级。 */
-function tabPadHost(dockEl: HTMLElement): HTMLElement | null {
+/** 中心区里所有页签容器：横向分屏时每个分屏各一个。 */
+function tabPadHosts(dockEl: HTMLElement): HTMLElement[] {
   const center = dockEl.closest('.layout')?.querySelector<HTMLElement>('.layout__center');
-  return center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement ?? null;
+  if (!center) return [];
+  const hosts = new Set<HTMLElement>();
+  for (const bar of center.querySelectorAll<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')) {
+    const host = bar.parentElement;
+    if (host) hosts.add(host);
+  }
+  return [...hosts];
 }
 
 /**
@@ -278,11 +297,17 @@ function cancelIfRunning(...anims: Array<Animation | null | undefined>): void {
   for (const anim of anims) if (anim && anim.playState === 'running') anim.cancel();
 }
 
-/** 切换前读一次当前 padding，供 animateTabPad 当起点。 */
-function currentTabPad(dockEl: HTMLElement, position: string): number {
-  const host = tabPadHost(dockEl);
-  const slot = host ? tabPadSlot(host, position) : null;
-  return slot ? Number.parseFloat(getComputedStyle(slot.el)[slot.property]) || 0 : 0;
+/**
+ * 切换前把每个页签容器的当前让位值快照下来。
+ * 起点必须在 original() 之前取：宿主在 original() 里会同步改掉 padding。
+ */
+function snapshotTabPads(dockEl: HTMLElement, position: string): Map<HTMLElement, number> {
+  const snapshot = new Map<HTMLElement, number>();
+  for (const host of tabPadHosts(dockEl)) {
+    const slot = tabPadSlot(host, position);
+    if (slot) snapshot.set(host, Number.parseFloat(getComputedStyle(slot.el)[slot.property]) || 0);
+  }
+  return snapshot;
 }
 
 /**
@@ -294,44 +319,47 @@ function currentTabPad(dockEl: HTMLElement, position: string): number {
  * 目标值优先用宿主已经写好的内联值（转固定/浮动时它同步写好了），
  * 没有才回落到几何推算（开合侧窗时它要晚 ~300ms 才写）。
  */
+const tabPadRunning = new WeakMap<HTMLElement, Animation[]>();
+
 function animateTabPad(
   dockEl: HTMLElement,
   position: string,
   timing: { duration: number; easing: string },
-  /* 起点必须在切换前取好：宿主在 original() 里会同步改掉 padding，
-     之后再读「当前值」拿到的已经是终值，补间会被判定成没变化而跳过。 */
-  fromValue: number
+  before: Map<HTMLElement, number>
 ): Animation | null {
-  const finalSize = dockEl.classList.contains('layout--float')
-    ? 0
-    : Number.parseFloat(dockEl.style[sizeProperty(position)]) || 0;
-  const target = targetTabPad(dockEl, position, finalSize);
-  if (!target) {
+  for (const anim of tabPadRunning.get(dockEl) ?? []) if (anim.playState === 'running') anim.cancel();
+  const targets = targetTabPads(dockEl, position);
+  if (!targets.length) {
     /* 顶栏融合关闭（或找不到 #drag）时这里不该有让位。
        把可能残留的内联值清掉，免得从上次「融合开启」的状态带过来。 */
-    const host = tabPadHost(dockEl);
-    const slot = host ? tabPadSlot(host, position) : null;
-    if (slot) slot.el.style.removeProperty(cssProperty(slot.property));
+    for (const host of tabPadHosts(dockEl)) {
+      const slot = tabPadSlot(host, position);
+      if (slot) slot.el.style.removeProperty(cssProperty(slot.property));
+    }
     return null;
   }
 
-  /* 目标值一律用几何推算，不信宿主的当前内联值：它是上一个状态留下的
-     （关着的时候内联还停在 144px），拿它当目标会算出"没变化"而跳过补间。 */
-  const value = target.value;
-  const current = fromValue;
-  if (Math.abs(value - current) < 1) return null;
-
-  const anim = target.slot.el.animate(
-    [{ [target.slot.property]: current + 'px' }, { [target.slot.property]: value + 'px' }],
-    timing
-  );
-  anim.onfinish = () => {
-    /* 把终值钉住：宿主开合侧窗时要晚 ~300ms 才写，不写回内联的话
-       动画播完回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
-    if (value > 0) target.slot.el.style[target.slot.property] = value + 'px';
-    else target.slot.el.style.removeProperty(cssProperty(target.slot.property));
-  };
-  return anim;
+  const anims: Animation[] = [];
+  for (const target of targets) {
+    const current = before.get(target.host) ?? 0;
+    /* 目标值一律用几何推算，不信宿主的当前内联值：它是上一个状态留下的
+       （关着的时候内联还停在 144px），拿它当目标会算出"没变化"而跳过补间。 */
+    if (Math.abs(target.value - current) < 1) continue;
+    const { slot } = target;
+    const anim = slot.el.animate(
+      [{ [slot.property]: current + 'px' }, { [slot.property]: target.value + 'px' }],
+      timing
+    );
+    anim.onfinish = () => {
+      /* 把终值钉住：宿主开合侧窗时要晚 ~300ms 才写，不写回内联的话
+         动画播完回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
+      if (target.value > 0) slot.el.style[slot.property] = target.value + 'px';
+      else slot.el.style.removeProperty(cssProperty(slot.property));
+    };
+    anims.push(anim);
+  }
+  tabPadRunning.set(dockEl, anims);
+  return anims[0] ?? null;
 }
 
 /** 停靠栏所在布局里的中间区。分屏下每块布局各有一个，不能全局取第一个。 */
@@ -462,7 +490,7 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* togglePanel 已经把内联值改掉了，优先用它在之前抢的快照。 */
   const pending = sizingProperty ? takePendingSize(el) : null;
   const beforeInlineSize = pending ?? (sizingProperty ? el.style[sizingProperty] : '');
-  const beforeTabPad = sizingProperty ? currentTabPad(el, position) : 0;
+  const beforeTabPad = sizingProperty ? snapshotTabPads(el, position) : new Map<HTMLElement, number>();
   original();
   /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态）。
      固定态开合改的是内联 width/height，opacity 全程不变，所以尺寸变了也算它做了事。 */
