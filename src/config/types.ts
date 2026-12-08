@@ -26,6 +26,17 @@ export interface ConfigItem {
   apply?: ApplyRule;
   showWhen?: Record<string, SettingValue | SettingValue[]>;
   /**
+   * 条件命中时控件禁用、行保留，并给出原因。
+   *
+   * 和 showWhen 的分工：showWhen 用于「这项当前完全不适用」，直接隐藏；disabledWhen
+   * 用于「用户需要知道它存在，只是暂时用不了」——藏起来就找不到了，禁用加说明才讲得清
+   * 为什么不可用、怎么恢复。reason 必填，禁用而不解释比不禁用更糟。
+   */
+  disabledWhen?: {
+    when: Record<string, SettingValue | SettingValue[]>;
+    reason: I18nText;
+  };
+  /**
    * 条件成立时强制使用这个值。
    *
    * 不写回存储：条件消失后用户原来的选择自动回来。用于「宿主开关关掉时，

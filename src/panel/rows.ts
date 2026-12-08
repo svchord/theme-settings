@@ -1,6 +1,6 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { effectiveValue, isVisible } from '../apply/values';
+import { effectiveValue, isDisabled, isVisible } from '../apply/values';
 import { openColorPicker } from './color-panel';
 import { escapeHtml } from './html';
 
@@ -24,19 +24,22 @@ interface CreatedControl {
   element: HTMLElement;
   control: HTMLInputElement | HTMLSelectElement | null;
   sync?: (value: SettingValue) => void;
+  /** 没有原生控件可禁用的类型（颜色块）自己处理禁用。 */
+  setDisabled?: (disabled: boolean) => void;
 }
 
 interface LiveRow extends CreatedControl {
   item: ConfigItem;
   row: HTMLElement;
+  hint: HTMLElement;
 }
 
 export function createSettingRows(options: SettingRowsOptions): SettingRowsHandle {
   const live: LiveRow[] = [];
   const elements = options.items.map((item) => {
     const created = createControl(item, options.values, options);
-    const row = buildRow(item, created.element, options);
-    live.push({ item, row, ...created });
+    const { row, hint } = buildRow(item, created.element, options);
+    live.push({ item, row, hint, ...created });
     return row;
   });
 
@@ -55,7 +58,21 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
         }
       }
       entry.sync?.(value);
-      entry.row.classList.toggle('fn__none', !isVisible(entry.item, options.config, values, currentEnv));
+      const visible = isVisible(entry.item, options.config, values, currentEnv);
+      entry.row.classList.toggle('fn__none', !visible);
+
+      /* disabledWhen 命中：行保留、控件禁用、原因写在描述下面。
+         隐藏行上的禁用没有意义，所以只在可见时算。 */
+      const disabled = visible && isDisabled(entry.item, options.config, values, currentEnv);
+      if (entry.control) entry.control.disabled = disabled;
+      entry.setDisabled?.(disabled);
+      entry.row.classList.toggle('config-item--disabled', disabled);
+      const reason =
+        disabled && entry.item.disabledWhen
+          ? resolveText(entry.item.disabledWhen.reason, options.lang, options.config.texts)
+          : '';
+      entry.hint.textContent = reason;
+      entry.hint.classList.toggle('fn__none', !reason);
     }
     let lastVisible: LiveRow | undefined;
     for (const entry of live) {
@@ -168,10 +185,17 @@ function createColor(item: ConfigItem, values: SettingValues, options: SettingRo
       current = String(value);
       paint(current);
     },
+    setDisabled: (disabled) => {
+      swatch.disabled = disabled;
+    },
   };
 }
 
-function buildRow(item: ConfigItem, control: HTMLElement, options: SettingRowsOptions): HTMLElement {
+function buildRow(
+  item: ConfigItem,
+  control: HTMLElement,
+  options: SettingRowsOptions
+): { row: HTMLElement; hint: HTMLElement } {
   const row = document.createElement(item.type === 'switch' ? 'label' : 'div');
   row.className = 'fn__flex b3-label config-item';
 
@@ -190,9 +214,15 @@ function buildRow(item: ConfigItem, control: HTMLElement, options: SettingRowsOp
     main.append(desc);
   }
 
+  /* 禁用原因单独一行：描述讲「这项是什么」，这里讲「为什么现在不能用、怎么恢复」，
+     两者都要留着，所以不能覆盖描述。 */
+  const hint = document.createElement('div');
+  hint.className = 'b3-label__text config-item__hint fn__none';
+  main.append(hint);
+
   const space = document.createElement('span');
   space.className = 'fn__space';
 
   row.append(main, space, control);
-  return row;
+  return { row, hint };
 }

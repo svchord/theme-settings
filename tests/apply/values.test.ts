@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveValue, forcedValue, isVisible, resolveValue } from '@/apply/values';
+import { effectiveValue, forcedValue, isDisabled, isVisible, resolveValue } from '@/apply/values';
 import { allItems, parseThemeConfig } from '@/config/parse';
 import { ITEMS, loadConfig, wrap } from '../fixtures';
 
@@ -111,5 +111,82 @@ describe('isVisible', () => {
     );
     const child = allItems(nested!).find((item) => item.id === 'child')!;
     expect(isVisible(child, nested!, { density: 'comfortable' })).toBe(false);
+  });
+});
+
+describe('disabledWhen', () => {
+  const build = () =>
+    parseThemeConfig(
+      wrap([
+        {
+          id: 'merge',
+          type: 'switch',
+          title: 'merge',
+          default: false,
+          apply: { kind: 'attribute', name: 'data-merge' },
+        },
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [
+            { value: 'chrome', label: 'Chrome' },
+            { value: 'classic', label: 'Classic' },
+          ],
+          disabledWhen: { when: { merge: false }, reason: '需要开启融合' },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    ).config!;
+
+  it('条件命中时禁用，条件恢复后解除', () => {
+    const cfg = build();
+    const style = allItems(cfg).find((item) => item.id === 'style')!;
+    expect(isDisabled(style, cfg, { merge: false })).toBe(true);
+    expect(isDisabled(style, cfg, { merge: true })).toBe(false);
+  });
+
+  it('env.* 条件同样生效，缺失按不命中处理', () => {
+    const { config } = parseThemeConfig(
+      wrap([
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [{ value: 'chrome', label: 'Chrome' }],
+          disabledWhen: { when: { 'env.merged': false }, reason: '需要开启融合' },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    );
+    const item = allItems(config!)[0];
+    expect(isDisabled(item, config!, {}, { 'env.merged': false })).toBe(true);
+    expect(isDisabled(item, config!, {}, { 'env.merged': true })).toBe(false);
+    expect(isDisabled(item, config!, {})).toBe(false);
+  });
+
+  it('没写 disabledWhen 的项永远不禁用', () => {
+    const cfg = loadConfig();
+    expect(allItems(cfg).every((item) => !isDisabled(item, cfg, {}))).toBe(true);
+  });
+
+  it('reason 缺失的 disabledWhen 被丢弃并给出警告', () => {
+    const { config, warnings } = parseThemeConfig(
+      wrap([
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [{ value: 'chrome', label: 'Chrome' }],
+          disabledWhen: { when: { merge: false } },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    );
+    expect(allItems(config!)[0].disabledWhen).toBeUndefined();
+    expect(warnings.some((line) => line.includes('disabledWhen'))).toBe(true);
   });
 });

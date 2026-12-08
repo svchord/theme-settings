@@ -78,6 +78,18 @@ describe('mergeConfigs', () => {
     expect(baseItemIds().has(TAB_ANIM_ITEM_ID)).toBe(true);
   });
 
+  it('tabStyle 依赖顶栏融合时禁用而不是隐藏', () => {
+    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
+      (candidate) => candidate.id === TAB_STYLE_ITEM_ID
+    );
+    /* 藏起来就找不到了：用户需要知道这个选项存在、现在为什么选不了。 */
+    expect(item?.showWhen).toBeUndefined();
+    expect(item?.disabledWhen?.when).toEqual({ [ENV_TOOLBAR_MERGE]: false });
+    expect(item?.disabledWhen?.reason).toBeTruthy();
+    /* 禁用只是「不能改」，实际生效值仍要钉成 classic。 */
+    expect(item?.force).toEqual({ value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } });
+  });
+
   it('tab-anim 的开关只在 chrome 下可见', () => {
     const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
       (candidate) => candidate.id === TAB_ANIM_ITEM_ID

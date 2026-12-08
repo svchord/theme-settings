@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSettingRows } from '@/panel/rows';
-import { allItems } from '@/config/parse';
+import { allItems, parseThemeConfig } from '@/config/parse';
 import { defaultValues } from '@/store';
-import { loadConfig } from '../fixtures';
+import { loadConfig, wrap } from '../fixtures';
 
 describe('createSettingRows', () => {
   const config = loadConfig();
@@ -60,5 +60,49 @@ describe('createSettingRows', () => {
     expect(handle.elements[2].classList.contains('fn__none')).toBe(false);
     handle.update({ ...defaultValues(config), density: 'comfortable' });
     expect(handle.elements[2].classList.contains('fn__none')).toBe(true);
+  });
+
+  it('disabledWhen 命中时行保留、控件禁用并显示原因', () => {
+    const { config: cfg } = parseThemeConfig(
+      wrap([
+        {
+          id: 'merge',
+          type: 'switch',
+          title: 'Merge',
+          default: false,
+          apply: { kind: 'attribute', name: 'data-merge' },
+        },
+        {
+          id: 'style',
+          type: 'select',
+          title: 'Style',
+          default: 'chrome',
+          options: [{ value: 'chrome', label: 'Chrome' }],
+          disabledWhen: { when: { merge: false }, reason: '需要开启融合' },
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    );
+    const handle = createSettingRows({
+      env: {},
+      config: cfg!,
+      items: allItems(cfg!),
+      values: { merge: false },
+      lang: 'zh-CN',
+      t: (key) => key,
+      onChange: () => undefined,
+    });
+
+    const row = handle.elements[1];
+    const select = row.querySelector('select') as HTMLSelectElement;
+    expect(row.classList.contains('fn__none')).toBe(false);
+    expect(row.classList.contains('config-item--disabled')).toBe(true);
+    expect(select.disabled).toBe(true);
+    expect(row.textContent).toContain('需要开启融合');
+
+    handle.update({ merge: true });
+    expect(row.classList.contains('config-item--disabled')).toBe(false);
+    expect(select.disabled).toBe(false);
+    expect(row.textContent).not.toContain('需要开启融合');
   });
 });

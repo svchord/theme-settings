@@ -37,6 +37,26 @@ function matchesWhen(
 }
 
 /**
+ * 依赖判定：disabledWhen 命中时控件禁用但仍显示。
+ *
+ * 和 isVisible 的分工见 ConfigItem.disabledWhen。依赖项自己不可见时，被依赖项的
+ * 禁用状态也就不重要了——调用方只在可见行上渲染禁用。
+ */
+export function isDisabled(
+  item: ConfigItem,
+  config: ThemeConfig,
+  values: SettingValues,
+  env: SettingValues = {},
+  stack: ReadonlySet<string> = new Set<string>()
+): boolean {
+  if (!item.disabledWhen) return false;
+  if (stack.has(item.id)) return false;
+  const nextStack = new Set(stack);
+  nextStack.add(item.id);
+  return matchesWhen(item.disabledWhen.when, config, values, env, nextStack);
+}
+
+/**
  * 条件成立时返回强制值，否则 undefined。
  *
  * 强制值只在求值时生效，**不写回存储**——条件消失后用户原来的选择自动回来。

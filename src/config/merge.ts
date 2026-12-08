@@ -44,9 +44,17 @@ export const baseConfig: ThemeConfig = {
                 { value: 'classic', label: { default: 'Classic', 'zh-CN': '经典' } },
               ],
               /* 顶栏融合关闭时页签栏落在工具栏下面，Chrome 那套几何没有意义：
-               开关隐藏，实际生效的值钉成 classic。force 不写回存储，
+               控件禁用而不是隐藏——用户得知道这个选项存在、现在为什么选不了；
+               实际生效的值钉成 classic。force 不写回存储，
                重新打开融合时用户原来选的 chrome 自动回来。 */
-              showWhen: { [ENV_TOOLBAR_MERGE]: true },
+              disabledWhen: {
+                when: { [ENV_TOOLBAR_MERGE]: false },
+                reason: {
+                  default:
+                    'Only available while the toolbar is merged. With it off the tab bar follows the theme and stays on the classic style.',
+                  'zh-CN': '仅在「顶栏融合」开启时可选。关闭融合时页签栏交还给主题，固定使用经典样式。',
+                },
+              },
               force: { value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } },
               apply: { kind: 'attribute', name: 'data-ts-tab-style' },
             },

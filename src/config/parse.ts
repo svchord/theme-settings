@@ -64,6 +64,23 @@ function parseShowWhen(raw: unknown): Record<string, SettingValue | SettingValue
   return Object.keys(result).length ? result : undefined;
 }
 
+/** 解析 disabledWhen：条件命中时禁用控件、行保留。reason 缺失就整条丢弃——
+ *  只禁不解释的控件比不禁用更难懂。 */
+function parseDisabledWhen(raw: unknown, label: string, warnings: string[]): ConfigItem['disabledWhen'] {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    warnings.push(`${label} 的 disabledWhen 不是对象，已忽略`);
+    return undefined;
+  }
+  const when = parseShowWhen(raw['when']);
+  const reason = parseText(raw['reason']);
+  if (!when || !reason) {
+    warnings.push(`${label} 的 disabledWhen 缺少 when 或 reason，已忽略`);
+    return undefined;
+  }
+  return { when, reason };
+}
+
 /** 解析 force：条件成立时强制生效的值，不写回存储。 */
 function parseForce(raw: unknown): ConfigItem['force'] {
   if (!isRecord(raw)) return undefined;
@@ -114,6 +131,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
 
   const description = parseText(raw['description']) ?? undefined;
   const showWhen = parseShowWhen(raw['showWhen']);
+  const disabledWhen = parseDisabledWhen(raw['disabledWhen'], label, warnings);
   const force = parseForce(raw['force']);
 
   if (type === 'color') {
@@ -130,6 +148,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
       default: fallback,
       apply,
       ...(showWhen ? { showWhen } : {}),
+      ...(disabledWhen ? { disabledWhen } : {}),
       ...(force ? { force } : {}),
     };
   }
@@ -150,6 +169,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
       default: defaultValue,
       apply,
       ...(showWhen ? { showWhen } : {}),
+      ...(disabledWhen ? { disabledWhen } : {}),
       ...(force ? { force } : {}),
     };
   }
@@ -184,6 +204,7 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     options,
     apply,
     ...(showWhen ? { showWhen } : {}),
+    ...(disabledWhen ? { disabledWhen } : {}),
     ...(force ? { force } : {}),
   };
 }
