@@ -51,6 +51,8 @@ interface DockLike {
   hideDock?: ((force?: boolean) => void) & { __themeDockPatched?: boolean };
   togglePanel?: ((type?: string, keep?: boolean) => void) & { __themeDockPatched?: boolean };
   toggleModel?: ((type?: string, ...rest: unknown[]) => void) & { __themeDockPatched?: boolean };
+  applyFloatingState?: ((...args: unknown[]) => void) & { __themeDockPatched?: boolean };
+  hasActive?: () => boolean;
 }
 
 /*
@@ -167,8 +169,12 @@ function animatePin(dock: DockLike, original: () => void): void {
     beforeTabPad
   );
 
+  /* 空面板不补外观：0 宽度的盒子上补 box-shadow，看到的就只有一条阴影带——
+     固定 → 浮动、浮动 → 固定两个方向都一样。尺寸和位置照补，它们本来就看不见。 */
+  const empty = isEmptyDock(dock, el);
   const frames: Record<string, [string, string]> = {};
   for (const property of PIN_PROPERTIES) {
+    if (empty && (property === 'boxShadow' || property === 'borderRadius')) continue;
     if (before[property] !== after[property]) frames[property] = [before[property], after[property]];
   }
 
@@ -525,6 +531,41 @@ function syncHiddenState(el: HTMLElement, position: string): void {
   syncRail(position);
 }
 
+/**
+ * 浮动态 + 没有打开的面板 = 宿主眼里的「已收起」。
+ *
+ * 宿主把收起只写在内联 translateX 上（移出屏幕），而插件用 `transform: none` 压掉了
+ * 它；applyFloatingState 又会先清空内联 opacity，再调 hideDock(force)——后者不清 opacity。
+ * 两者叠加，关着侧窗切「固定 → 浮动」会留下一个 opacity: 1 的空浮层：没有内容，
+ * 只有一块浮在图标条旁边的底和阴影。
+ *
+ * 两个判据都要求「确实没有面板」才写，宁可漏隐藏也不要盖掉正在显示的浮层。
+ */
+function isEmptyDock(dock: DockLike, el: HTMLElement): boolean {
+  const active =
+    (typeof dock.hasActive === 'function' && dock.hasActive()) ||
+    el.querySelector(':scope > .fn__flex-1:not(.fn__none)') !== null;
+  return !active;
+}
+
+function hideIfEmpty(dock: DockLike, el: HTMLElement): void {
+  if (!el.classList.contains('layout--float')) return;
+  if (!isEmptyDock(dock, el)) return;
+  if (el.style.opacity === '0' && el.style.pointerEvents === 'none') return;
+
+  /* 宿主给 .layout--float 写了 opacity .3s 过渡：直接写 0 会先淡出 0.3s，空浮层连同
+     阴影就是在这段时间里露出来的。这一笔必须即时落地。animatePin 那把锁靠不住——
+     applyFloatingState 里的 hideDock 没有可补间的变化，animateVisibility 会顺手
+     把锁释放掉。这里自己关过渡，再读一次计算值强制重算：不 flush 的话，恢复
+     transition 时这个 0 会重新进过渡队列，等于没写。 */
+  const saved = el.style.transition;
+  el.style.transition = 'none';
+  el.style.opacity = '0';
+  el.style.pointerEvents = 'none';
+  void getComputedStyle(el).opacity;
+  el.style.transition = saved;
+}
+
 function patchDock(dock: DockLike | null | undefined, disposables: DisposableStore): void {
   if (!dock || !dock.layout?.element) return;
   const el = dock.layout.element;
@@ -539,6 +580,22 @@ function patchDock(dock: DockLike | null | undefined, disposables: DisposableSto
     disposables.add(
       toDisposable(() => {
         if (dock.togglePin === patched) dock.togglePin = original;
+      })
+    );
+  }
+
+  /* 固定/浮动切换的收尾：宿主在这一步重写可见性，浮动态收起后不会自己补 opacity。 */
+  if (typeof dock.applyFloatingState === 'function' && !dock.applyFloatingState.__themeDockPatched) {
+    const original = dock.applyFloatingState;
+    const patched = function (this: DockLike, ...args: unknown[]): void {
+      original.apply(this, args);
+      hideIfEmpty(this, el);
+    };
+    patched.__themeDockPatched = true;
+    dock.applyFloatingState = patched;
+    disposables.add(
+      toDisposable(() => {
+        if (dock.applyFloatingState === patched) dock.applyFloatingState = original;
       })
     );
   }
