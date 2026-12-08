@@ -8,6 +8,10 @@ const HIDDEN_CLASS = 'theme-scroll--hidden';
 /** 宿主的移动端阅读栏状态类，收起时由 mobile/main.js 切换。 */
 const HOST_HIDDEN_CLASS = 'mobile-chrome--hidden';
 const CONTAINER_SELECTOR = '.protyle-scroll';
+/** 桌面胶囊热区宽度：胶囊 52 + 右侧留白 20。 */
+const HOTZONE_WIDTH = 72;
+/** 指针落在编辑区右缘这条竖带里时给胶囊挂的类，由主题负责显隐。 */
+const HOTZONE_CLASS = 'theme-scroll--hover';
 
 /**
  * 滚动胶囊的收起裁决。
@@ -52,6 +56,64 @@ export const scrollCapsuleFeature: ThemeFeature = {
       pinnedContainers.clear();
       applyHidden();
     };
+
+    /* 桌面端：胶囊只有 296 高，隐藏时指针很难正好落上去。把热区扩成编辑区右缘
+     * 整条竖带（宽度同胶囊，上下到编辑区顶底）。不插 DOM、不挡点击——只跟踪指针
+     * 位置挂类，显隐和过渡仍由主题的 CSS 决定。触屏没有 hover，不挂。 */
+    let frame = 0;
+    let target: Element | null = null;
+    let pointerX = 0;
+    let pointerY = 0;
+
+    const paintHotzone = (): void => {
+      frame = 0;
+      const owner = target?.closest<HTMLElement>('.protyle') ?? null;
+      for (const container of document.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
+        const protyle = container.closest<HTMLElement>('.protyle');
+        let inside = false;
+        if (protyle && protyle === owner) {
+          const rect = protyle.getBoundingClientRect();
+          inside =
+            pointerX >= rect.right - HOTZONE_WIDTH &&
+            pointerX <= rect.right &&
+            pointerY >= rect.top &&
+            pointerY <= rect.bottom;
+        }
+        container.classList.toggle(HOTZONE_CLASS, inside);
+      }
+    };
+
+    const onPointerMove = (event: Event): void => {
+      if (!(event instanceof PointerEvent)) return;
+      target = event.target instanceof Element ? event.target : null;
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      if (frame) return;
+      frame = requestAnimationFrame(paintHotzone);
+    };
+
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      disposables.add(addDisposableListener(root, 'pointermove', onPointerMove, { passive: true }));
+      disposables.add(
+        addDisposableListener(
+          root,
+          'pointerleave',
+          () => {
+            target = null;
+            if (!frame) frame = requestAnimationFrame(paintHotzone);
+          },
+          { passive: true }
+        )
+      );
+      disposables.add(
+        toDisposable(() => {
+          if (frame) cancelAnimationFrame(frame);
+          for (const container of document.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
+            container.classList.remove(HOTZONE_CLASS);
+          }
+        })
+      );
+    }
 
     disposables.add(addDisposableListener(root, 'pointerdown', onPointerDown, { capture: true }));
     disposables.add(addDisposableListener(root, 'touchmove', onScrollGesture, { capture: true, passive: true }));
