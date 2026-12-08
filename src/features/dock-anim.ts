@@ -84,16 +84,17 @@ function targetTabPad(
   dockEl: HTMLElement,
   position: string,
   finalSize: number
-): { host: HTMLElement; property: 'paddingLeft' | 'paddingRight'; value: number } | null {
+): { slot: TabPadSlot; value: number } | null {
   const layoutEl = dockEl.closest('.layout');
-  const center = layoutEl?.querySelector<HTMLElement>('.layout__center');
-  const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
+  const host = tabPadHost(dockEl);
   const drag = document.getElementById('drag');
   if (!layoutEl || !host || !drag) return null;
   /* 宿主算这个 padding 还有一条前置条件：页签条必须贴着窗口顶边（ee.top <= 0），
      也就是「顶栏融合」开着、工具栏收进标题栏的情况。工具栏可见时页签条在它下面
      （top 约等于工具栏高度），#drag 盖不到，padding 必须是 0。 */
   if (host.getBoundingClientRect().top > 0) return null;
+  const slot = tabPadSlot(host, position);
+  if (!slot) return null;
   const layoutRect = layoutEl.getBoundingClientRect();
   const dragRect = drag.getBoundingClientRect();
   const resizer = position === 'Right' ? dockEl.previousElementSibling : dockEl.nextElementSibling;
@@ -101,10 +102,10 @@ function targetTabPad(
   const inset = finalSize > 0 ? finalSize + seam : 0;
   if (position === 'Right') {
     const hostRight = layoutRect.right - inset;
-    return { host, property: 'paddingRight', value: Math.max(0, Math.round(hostRight - dragRect.right)) };
+    return { slot, value: Math.max(0, Math.round(hostRight - dragRect.right)) };
   }
   const hostLeft = layoutRect.left + inset;
-  return { host, property: 'paddingLeft', value: Math.max(0, Math.round(dragRect.left - hostLeft)) };
+  return { slot, value: Math.max(0, Math.round(dragRect.left - hostLeft)) };
 }
 
 interface Snapshot {
@@ -234,15 +235,36 @@ function animatePin(dock: DockLike, original: () => void): void {
    margin 动画：中间区宽度随 flex 重新分配，是真实的布局过渡，不是位移假象。 */
 const centerRunning = new WeakMap<HTMLElement, Animation>();
 
-/** 页签容器与它对应的 padding 属性；取起点用，不触发补间。 */
-function tabPadHost(
-  dockEl: HTMLElement,
-  position: string
-): { host: HTMLElement; property: 'paddingLeft' | 'paddingRight' } | null {
+type TabPadProperty = 'paddingLeft' | 'paddingRight' | 'marginRight';
+
+interface TabPadSlot {
+  el: HTMLElement;
+  property: TabPadProperty;
+}
+
+/** 页签容器：中心区里第一条非只读页签条的父级。 */
+function tabPadHost(dockEl: HTMLElement): HTMLElement | null {
   const center = dockEl.closest('.layout')?.querySelector<HTMLElement>('.layout__center');
-  const host = center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement;
-  if (!host) return null;
-  return { host, property: position === 'Right' ? 'paddingRight' : 'paddingLeft' };
+  return center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement ?? null;
+}
+
+/**
+ * 右侧页签容器给停靠栏让位的落点。
+ *
+ * 宿主在 mac 上写 padding-right；Windows / Linux 走的是**最后一个子项的负
+ * margin-right**（be.lastElementChild.style.marginRight = -ce），padding-right
+ * 全程是 0。补错属性等于没补——动画播完，宿主 ~300ms 后再写 margin，页签条就跳一下。
+ */
+function tabPadSlot(host: HTMLElement, position: string): TabPadSlot | null {
+  if (position !== 'Right') return { el: host, property: 'paddingLeft' };
+  if (document.body.classList.contains('body--mac')) return { el: host, property: 'paddingRight' };
+  const last = host.lastElementChild;
+  return last instanceof HTMLElement ? { el: last, property: 'marginRight' } : null;
+}
+
+/** 内联样式用的 kebab 名（marginRight -> margin-right）。 */
+function cssProperty(property: TabPadProperty): string {
+  return property.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
 }
 
 /**
@@ -258,8 +280,9 @@ function cancelIfRunning(...anims: Array<Animation | null | undefined>): void {
 
 /** 切换前读一次当前 padding，供 animateTabPad 当起点。 */
 function currentTabPad(dockEl: HTMLElement, position: string): number {
-  const slot = tabPadHost(dockEl, position);
-  return slot ? Number.parseFloat(getComputedStyle(slot.host)[slot.property]) || 0 : 0;
+  const host = tabPadHost(dockEl);
+  const slot = host ? tabPadSlot(host, position) : null;
+  return slot ? Number.parseFloat(getComputedStyle(slot.el)[slot.property]) || 0 : 0;
 }
 
 /**
@@ -284,10 +307,11 @@ function animateTabPad(
     : Number.parseFloat(dockEl.style[sizeProperty(position)]) || 0;
   const target = targetTabPad(dockEl, position, finalSize);
   if (!target) {
-    /* 顶栏融合关闭（或找不到 #drag）时这里不该有 padding。
+    /* 顶栏融合关闭（或找不到 #drag）时这里不该有让位。
        把可能残留的内联值清掉，免得从上次「融合开启」的状态带过来。 */
-    const slot = tabPadHost(dockEl, position);
-    if (slot) slot.host.style.removeProperty(slot.property === 'paddingLeft' ? 'padding-left' : 'padding-right');
+    const host = tabPadHost(dockEl);
+    const slot = host ? tabPadSlot(host, position) : null;
+    if (slot) slot.el.style.removeProperty(cssProperty(slot.property));
     return null;
   }
 
@@ -297,15 +321,15 @@ function animateTabPad(
   const current = fromValue;
   if (Math.abs(value - current) < 1) return null;
 
-  const anim = target.host.animate(
-    [{ [target.property]: current + 'px' }, { [target.property]: value + 'px' }],
+  const anim = target.slot.el.animate(
+    [{ [target.slot.property]: current + 'px' }, { [target.slot.property]: value + 'px' }],
     timing
   );
   anim.onfinish = () => {
     /* 把终值钉住：宿主开合侧窗时要晚 ~300ms 才写，不写回内联的话
        动画播完回落到旧值，等于白补一次。0 按宿主的约定写成空串。 */
-    if (value > 0) target.host.style[target.property] = value + 'px';
-    else target.host.style.removeProperty(target.property === 'paddingLeft' ? 'padding-left' : 'padding-right');
+    if (value > 0) target.slot.el.style[target.slot.property] = value + 'px';
+    else target.slot.el.style.removeProperty(cssProperty(target.slot.property));
   };
   return anim;
 }
