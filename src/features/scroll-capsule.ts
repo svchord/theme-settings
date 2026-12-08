@@ -8,9 +8,7 @@ const HIDDEN_CLASS = 'theme-scroll--hidden';
 /** 宿主的移动端阅读栏状态类，收起时由 mobile/main.js 切换。 */
 const HOST_HIDDEN_CLASS = 'mobile-chrome--hidden';
 const CONTAINER_SELECTOR = '.protyle-scroll';
-/** 桌面胶囊热区宽度：胶囊 52 + 右侧留白 20。 */
-const HOTZONE_WIDTH = 72;
-/** 指针落在编辑区右缘这条竖带里时给胶囊挂的类，由主题负责显隐。 */
+/** 指针落在「胶囊左缘 → 编辑区右缘」这条竖带里时给胶囊挂的类，由主题负责显隐。 */
 const HOTZONE_CLASS = 'theme-scroll--hover';
 
 /**
@@ -73,11 +71,11 @@ export const scrollCapsuleFeature: ThemeFeature = {
         let inside = false;
         if (protyle && protyle === owner) {
           const rect = protyle.getBoundingClientRect();
+          /* 左边界取胶囊自己的左缘，不写死宽度：胶囊宽度或 right 留白变了也不用改这里。
+             右边界到编辑区右缘，原生滚动条那一列也算在带内。 */
+          const capsule = container.getBoundingClientRect();
           inside =
-            pointerX >= rect.right - HOTZONE_WIDTH &&
-            pointerX <= rect.right &&
-            pointerY >= rect.top &&
-            pointerY <= rect.bottom;
+            pointerX >= capsule.left && pointerX <= rect.right && pointerY >= rect.top && pointerY <= rect.bottom;
         }
         container.classList.toggle(HOTZONE_CLASS, inside);
       }
