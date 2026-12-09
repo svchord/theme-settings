@@ -137,26 +137,7 @@ const STYLE_TEXT = `
   font-variant-numeric: tabular-nums;
   color: var(--b3-theme-on-surface-variant);
 }
-.${PANEL_CLASS}__hue-strip {
-  position: relative;
-  height: 12px;
-  margin: 0 12px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  touch-action: none;
-  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-}
-.${PANEL_CLASS}__hue-thumb {
-  position: absolute;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  border-radius: 50%;
-  border: 2px solid var(--b3-theme-surface);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--b3-theme-on-background) 30%, transparent);
-  pointer-events: none;
-}
+
 @keyframes theme-settings-panel-exit-scale {
   from {
     scale: 1;
@@ -348,14 +329,6 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const toneRow = buildSlider(options.t('settings.color.tone'), 100);
   sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
-  /* HCT 三条滑杆下面再给一条色板条：点/拖直接改色相，和原生取色器里那条一致。 */
-  const hueStrip = document.createElement('div');
-  hueStrip.className = `${PANEL_CLASS}__hue-strip`;
-  const hueThumb = document.createElement('span');
-  hueThumb.className = `${PANEL_CLASS}__hue-thumb`;
-  hueStrip.append(hueThumb);
-  sliders.append(hueStrip);
-
   const paint = (notify: boolean, exact?: string) => {
     paintSlider(hueRow, hue);
     paintSlider(chromaRow, chroma);
@@ -365,7 +338,6 @@ export function openColorPicker(options: ColorPickerOptions): void {
     value = exact ?? hexFromHct(hue, chroma, tone);
     if (hexValue.value !== value) hexValue.value = value;
     colorInput.value = value;
-    hueThumb.style.left = `${(hue / 360) * 100}%`;
 
     if (notify) options.onChange(value);
   };
@@ -385,20 +357,6 @@ export function openColorPicker(options: ColorPickerOptions): void {
     tone = Number(toneRow.input.value);
     paint(true);
   };
-
-  const pickHue = (event: PointerEvent) => {
-    const rect = hueStrip.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    hue = Math.round(ratio * 360);
-    paint(true);
-  };
-  hueStrip.addEventListener('pointerdown', (event) => {
-    hueStrip.setPointerCapture(event.pointerId);
-    pickHue(event);
-  });
-  hueStrip.addEventListener('pointermove', (event) => {
-    if (hueStrip.hasPointerCapture(event.pointerId)) pickHue(event);
-  });
 
   hueRow.input.addEventListener('input', onSlider);
   chromaRow.input.addEventListener('input', onSlider);
