@@ -20,25 +20,12 @@
 }
 
 /*
- * 原生过渡分支：插件动画关掉时（`tab-anim` feature 不挂载，不写
- * `data-ts-tab-anim`），只用 CSS 把宿主那套 max-width 过渡补全，不跑任何 JS。
- *
- * 宿主的过渡只对「关闭」有效：它写内联 `max-width: 0`，从 200 收到 0 有起点有终点。
- * 「打开」时新页签一插入就已经是最终宽度，没有可过渡的起点，所以是瞬断——
- * `@starting-style` 正好补上这个缺失的首帧。
- *
- * gap 收不掉：条子用 flex `gap: 6px`，不在 max-width 的过渡范围里。页签收成 0 宽后
- * 两侧各留一个 gap，`remove()` 那一刻两个 gap 合成一个，它右边的页签整体左移 6px。
- * 纯 CSS 无解——要补的是 `margin-right: -gap`，而 gap 值只能靠 JS 读，
- * 且这条内联会和宿主写 max-width 的同一批样式打架。接受这 6px。
+ * 关掉插件动画（tab-anim 不挂载）时不写任何过渡：页签开合完全交回宿主——
+ * 宿主自己的 `.item { transition: var(--b3-transition) }` 只对关闭有效
+ * （关闭时它写内联 max-width: 0），打开是瞬断，和默认主题一致。
+ * 以前这里补过一条 max-width 过渡 + @starting-style 让打开也有动画，
+ * 那属于插件自己造的行为，不再是「回到思源」。
  */
-:root:not([data-ts-tab-anim]) #layouts .layout-tab-bar .item:not(.item--readonly) {
-  transition: max-width 200ms cubic-bezier(0, 0, 0.2, 1);
-
-  @starting-style {
-    max-width: 0;
-  }
-}
 
 /* 全部规则共享同一个祖先，嵌套在这里，不必每条重复书写。 */
 #layouts .layout-tab-bar {
