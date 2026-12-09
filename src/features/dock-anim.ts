@@ -86,7 +86,7 @@ function targetTabPad(
   finalSize: number
 ): { slot: TabPadSlot; value: number } | null {
   const layoutEl = dockEl.closest('.layout');
-  const host = tabPadHost(dockEl);
+  const host = tabPadHost(dockEl, position);
   const drag = document.getElementById('drag');
   if (!layoutEl || !host || !drag) return null;
   /* 宿主算这个 padding 还有一条前置条件：页签条必须贴着窗口顶边（ee.top <= 0），
@@ -242,10 +242,24 @@ interface TabPadSlot {
   property: TabPadProperty;
 }
 
-/** 页签容器：中心区里第一条非只读页签条的父级。 */
-function tabPadHost(dockEl: HTMLElement): HTMLElement | null {
+/**
+ * 页签容器：横向分屏时每个分屏各有一条页签栏。
+ *
+ * 宿主只给**最左**那条写 padding-left、只给**最右**那条写 margin-right，
+ * 所以按方向取首/末：Left 取第一条，Right 取最后一条。不分屏时是同一条。
+ * 目标值仍按布局边沿算（layoutRect ± inset），不读实时 rect——切换过程中
+ * 布局还在动，读到的会是中间态。
+ */
+function tabPadHost(dockEl: HTMLElement, position: string): HTMLElement | null {
   const center = dockEl.closest('.layout')?.querySelector<HTMLElement>('.layout__center');
-  return center?.querySelector<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')?.parentElement ?? null;
+  if (!center) return null;
+  const hosts: HTMLElement[] = [];
+  for (const bar of center.querySelectorAll<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')) {
+    const host = bar.parentElement;
+    if (host && !hosts.includes(host)) hosts.push(host);
+  }
+  if (!hosts.length) return null;
+  return position === 'Right' ? hosts[hosts.length - 1] : hosts[0];
 }
 
 /**
@@ -280,7 +294,7 @@ function cancelIfRunning(...anims: Array<Animation | null | undefined>): void {
 
 /** 切换前读一次当前 padding，供 animateTabPad 当起点。 */
 function currentTabPad(dockEl: HTMLElement, position: string): number {
-  const host = tabPadHost(dockEl);
+  const host = tabPadHost(dockEl, position);
   const slot = host ? tabPadSlot(host, position) : null;
   return slot ? Number.parseFloat(getComputedStyle(slot.el)[slot.property]) || 0 : 0;
 }
@@ -309,7 +323,7 @@ function animateTabPad(
   if (!target) {
     /* 顶栏融合关闭（或找不到 #drag）时这里不该有让位。
        把可能残留的内联值清掉，免得从上次「融合开启」的状态带过来。 */
-    const host = tabPadHost(dockEl);
+    const host = tabPadHost(dockEl, position);
     const slot = host ? tabPadSlot(host, position) : null;
     if (slot) slot.el.style.removeProperty(cssProperty(slot.property));
     return null;
