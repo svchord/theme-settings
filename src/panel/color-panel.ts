@@ -15,6 +15,16 @@ const PANEL_CLASS = 'theme-settings-color-panel';
 const STYLE_ID = 'theme-settings-color-style';
 
 const STYLE_TEXT = `
+@keyframes theme-settings-panel-enter {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
 .${PANEL_CLASS} {
   position: fixed;
   /* 兜底层级；实际值由 syncLayer() 按宿主当前计数覆盖，写死会被之后打开的弹窗盖住。 */
@@ -34,6 +44,9 @@ const STYLE_TEXT = `
   box-shadow: 0 2px 8px 2px color-mix(in oklab, var(--b3-theme-on-background) 15%, transparent);
   font-size: 13px;
   color: var(--b3-theme-on-background);
+  /* M3 menu enter：缩放 0.8 → 1 + 淡入，150ms / emphasized-decelerate。 */
+  animation: theme-settings-panel-enter 150ms cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top left;
 }
 /* 对齐 material-web theme-changer 的 #hex：标签 + 48px 圆形取色器。 */
 .${PANEL_CLASS}__hex {
@@ -56,27 +69,25 @@ const STYLE_TEXT = `
   color: var(--b3-theme-on-surface);
 }
 .${PANEL_CLASS}__hex-value {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-family: var(--b3-font-family-code);
   font-size: 12px;
   color: var(--b3-theme-on-surface-variant);
 }
+.${PANEL_CLASS}__hex-value:focus-visible {
+  outline: none;
+  color: var(--b3-theme-on-surface);
+}
 .${PANEL_CLASS}__hex-swatch {
-  position: relative;
   width: 48px;
   height: 48px;
   flex: none;
   border-radius: 50%;
-  overflow: hidden;
   border: 1px solid var(--b3-border-color);
-}
-.${PANEL_CLASS}__hex-swatch input {
-  position: absolute;
-  inset: -50%;
-  width: 200%;
-  height: 200%;
-  padding: 0;
-  border: none;
-  cursor: pointer;
 }
 /* 对齐 theme-changer 的 .sliders 卡片。 */
 .${PANEL_CLASS}__sliders {
@@ -218,7 +229,14 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
  * 滑杆本身用宿主的 .b3-slider，数值容器带 aria-label（tooltip 与主题兜底共用）。
  * 不画「示例界面」——palette 是主题级、全局生效的，弹层打开时整个界面就是预览。
  */
+/**
+ * 当前打开的面板。重复点色块会再次调用 openColorPicker——不先关掉旧的，
+ * 两个面板会叠在同一位置，两层 box-shadow 叠出更深的阴影，看着像「点一次深一点」。
+ */
+let activeClose: (() => void) | null = null;
+
 export function openColorPicker(options: ColorPickerOptions): void {
+  activeClose?.();
   ensureStyle();
 
   const panel = document.createElement('div');
@@ -238,15 +256,16 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const hexTitle = document.createElement('span');
   hexTitle.className = `${PANEL_CLASS}__hex-title`;
   hexTitle.textContent = options.title;
-  const hexValue = document.createElement('span');
+  /* 用可编辑的 hex 输入框代替原生 <input type="color">：后者弹的是浏览器/系统取色器，
+     里面带「红色通道 / 绿色通道 / 蓝色通道」这类原生控件文案，和这套面板不是一套语言。 */
+  const hexValue = document.createElement('input');
+  hexValue.type = 'text';
+  hexValue.spellcheck = false;
   hexValue.className = `${PANEL_CLASS}__hex-value`;
   hexMain.append(hexTitle, hexValue);
 
   const hexSwatch = document.createElement('span');
   hexSwatch.className = `${PANEL_CLASS}__hex-swatch`;
-  const colorInput = document.createElement('input');
-  colorInput.type = 'color';
-  hexSwatch.append(colorInput);
   hexRow.append(hexMain, hexSwatch);
 
   const sliders = document.createElement('div');
@@ -263,8 +282,8 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
     // 滑杆会经过 HCT 取整，只有没给精确色值时才反推；否则重置会丢掉原始 hex。
     value = exact ?? hexFromHct(hue, chroma, tone);
-    hexValue.textContent = value;
-    colorInput.value = value;
+    if (hexValue.value !== value) hexValue.value = value;
+    hexSwatch.style.backgroundColor = value;
 
     if (notify) options.onChange(value);
   };
@@ -289,10 +308,13 @@ export function openColorPicker(options: ColorPickerOptions): void {
   chromaRow.input.addEventListener('input', onSlider);
   toneRow.input.addEventListener('input', onSlider);
 
-  colorInput.addEventListener('input', () => {
-    const next = colorInput.value.toLowerCase();
+  const commitHex = () => {
+    const next = hexValue.value.trim().toLowerCase();
     if (isHexColor(next)) apply(next, true);
-  });
+    else hexValue.value = value;
+  };
+  hexValue.addEventListener('change', commitHex);
+  hexValue.addEventListener('blur', commitHex);
 
   const actions = document.createElement('div');
   actions.className = `${PANEL_CLASS}__actions`;
@@ -319,11 +341,13 @@ export function openColorPicker(options: ColorPickerOptions): void {
   positionPanel(panel, options.anchor);
 
   const close = () => {
+    if (activeClose === close) activeClose = null;
     panel.remove();
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
   };
+  activeClose = close;
 
   const onOutside = (event: PointerEvent) => {
     const target = event.target;
