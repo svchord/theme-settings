@@ -64,8 +64,9 @@ export const baseConfig: ThemeConfig = {
               title: { default: 'Smoother tab animation', 'zh-CN': '页签开合动画优化' },
               description: {
                 default:
-                  'Neighbouring tabs ease aside while a tab opens or closes, and the editor renders after the animation. Off uses the built-in transition.',
-                'zh-CN': '开合页签时相邻页签平滑让位，编辑内容等动画结束再渲染；关闭则用思源自带的过渡。',
+                  'Neighbouring tabs ease aside while a tab opens or closes, and the editor renders after the animation. Off falls back to SiYuan: closing squeezes over 200ms, opening is instant.',
+                'zh-CN':
+                  '开合页签时相邻页签平滑让位，编辑内容等动画结束再渲染；关闭则回到思源行为——只有关闭有 200ms 挤压，打开是瞬断。',
               },
               default: true,
               showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [ENV_TOOLBAR_MERGE]: true },
