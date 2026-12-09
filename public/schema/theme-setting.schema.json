@@ -86,7 +86,8 @@
             "dialog-id",
             "tab-bar",
             "tab-anim",
-            "dock-anim"
+            "dock-anim",
+            "menu-origin"
           ]
         },
         "place": {

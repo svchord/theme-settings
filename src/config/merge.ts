@@ -102,6 +102,7 @@ export const baseConfig: ThemeConfig = {
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
     { id: 'dock-anim', when: { dockAnim: true } },
+    { id: 'menu-origin' },
   ],
   texts: {},
 };

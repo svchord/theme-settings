@@ -1,6 +1,7 @@
 import { dialogIdFeature } from './dialog-id';
 import { dockAnimFeature } from './dock-anim';
 import { installProgressFeature } from './install-progress';
+import { menuOriginFeature } from './menu-origin';
 import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
@@ -23,6 +24,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [tabBarFeature.id, tabBarFeature],
   [tabAnimFeature.id, tabAnimFeature],
   [dockAnimFeature.id, dockAnimFeature],
+  [menuOriginFeature.id, menuOriginFeature],
 ]);
 
 /** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */
