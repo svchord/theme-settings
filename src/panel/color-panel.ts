@@ -15,14 +15,20 @@ const PANEL_CLASS = 'theme-settings-color-panel';
 const STYLE_ID = 'theme-settings-color-style';
 
 const STYLE_TEXT = `
-@keyframes theme-settings-panel-enter {
+@keyframes theme-settings-panel-scale {
   from {
-    opacity: 0;
     scale: 0.8;
   }
   to {
-    opacity: 1;
     scale: 1;
+  }
+}
+@keyframes theme-settings-panel-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 .${PANEL_CLASS} {
@@ -44,8 +50,10 @@ const STYLE_TEXT = `
   box-shadow: 0 2px 8px 2px color-mix(in oklab, var(--b3-theme-on-background) 15%, transparent);
   font-size: 13px;
   color: var(--b3-theme-on-background);
-  /* M3 menu enter：缩放 0.8 → 1 + 淡入，150ms / emphasized-decelerate。 */
-  animation: theme-settings-panel-enter 150ms cubic-bezier(0.2, 0, 0, 1);
+  /* M3 Expressive 弹簧进场：spatial 管缩放（可过冲）420ms，effects 管淡入 149ms。 */
+  animation:
+    theme-settings-panel-scale 420ms linear(0, 0.0425, 0.137, 0.2759, 0.4154, 0.5675, 0.695, 0.8163, 0.9065, 0.983, 1.033, 1.0688, 1.0867, 1.0937, 1.0916, 1.0828, 1.0713, 1.0569, 1.0437, 1.0301, 1.0193, 1.0094, 1.0023, 0.9971, 0.9933, 0.9911, 0.9903, 0.9903, 0.991, 0.9921, 0.9933, 0.9947, 0.9959, 0.9971, 0.998, 0.9987, 0.9993, 0.9997, 0.9999, 1, 1),
+    theme-settings-panel-fade 149ms linear(0, 0.0259, 0.0703, 0.1484, 0.2368, 0.3273, 0.3934, 0.4765, 0.5523, 0.62, 0.6654, 0.719, 0.7653, 0.7955, 0.8304, 0.8599, 0.8846, 0.9005, 0.9185, 0.9334, 0.9458, 0.9536, 0.9624, 0.9696, 0.9741, 0.9792, 0.9834, 0.9867, 0.9889, 0.9912, 0.9931, 0.9943, 0.9956, 0.9967, 0.9975, 0.9981, 0.9986, 0.9991, 0.9995, 0.9997, 1);
   transform-origin: top left;
 }
 /* 对齐 material-web theme-changer 的 #hex：标签 + 48px 圆形取色器。 */
@@ -230,12 +238,15 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
  * 不画「示例界面」——palette 是主题级、全局生效的，弹层打开时整个界面就是预览。
  */
 /**
- * 当前打开的面板。重复点色块会再次调用 openColorPicker——不先关掉旧的，
- * 两个面板会叠在同一位置，两层 box-shadow 叠出更深的阴影，看着像「点一次深一点」。
+ * 当前打开的面板。重复点色块会再次调用 openColorPicker：
+ * - 同一个锚点：直接返回，不重开（重开等于把面板连动画一起重放一遍，看着像闪一下）；
+ * - 不同锚点：先关旧的，避免两个面板叠在同一位置、两层 box-shadow 叠出更深的阴影。
  */
 let activeClose: (() => void) | null = null;
+let activeAnchor: HTMLElement | null = null;
 
 export function openColorPicker(options: ColorPickerOptions): void {
+  if (activeClose && activeAnchor === options.anchor) return;
   activeClose?.();
   ensureStyle();
 
@@ -341,13 +352,17 @@ export function openColorPicker(options: ColorPickerOptions): void {
   positionPanel(panel, options.anchor);
 
   const close = () => {
-    if (activeClose === close) activeClose = null;
+    if (activeClose === close) {
+      activeClose = null;
+      activeAnchor = null;
+    }
     panel.remove();
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
   };
   activeClose = close;
+  activeAnchor = options.anchor;
 
   const onOutside = (event: PointerEvent) => {
     const target = event.target;
