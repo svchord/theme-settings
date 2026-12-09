@@ -35,8 +35,8 @@ export const baseConfig: ThemeConfig = {
               type: 'select',
               title: { default: 'Tab bar style', 'zh-CN': '页签栏样式' },
               description: {
-                default: 'Chrome: the plugin owns tab size and spacing. Classic: hands the tab bar back to the theme.',
-                'zh-CN': 'Chrome 由插件接管页签尺寸与间距，经典交回主题处理。',
+                default: 'Chrome: the plugin owns the tab geometry. Classic: back to the theme.',
+                'zh-CN': 'Chrome 由插件接管页签几何，经典交回主题。',
               },
               default: 'chrome',
               options: [
@@ -50,9 +50,8 @@ export const baseConfig: ThemeConfig = {
               disabledWhen: {
                 when: { [ENV_TOOLBAR_MERGE]: false },
                 reason: {
-                  default:
-                    'Requires “merge tabs into the top bar” (Settings → Appearance). With it off the tab bar stays classic.',
-                  'zh-CN': '需要开启「页签融合至顶栏」（设置 → 外观）。关闭时固定按经典样式渲染。',
+                  default: 'Requires “merge tabs into the top bar” (Settings → Appearance).',
+                  'zh-CN': '需要开启「页签融合至顶栏」（设置 → 外观）。',
                 },
               },
               force: { value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } },
@@ -64,9 +63,8 @@ export const baseConfig: ThemeConfig = {
               title: { default: 'Smoother tab animation', 'zh-CN': '页签开合动画优化' },
               description: {
                 default:
-                  'Neighbouring tabs ease aside while a tab opens or closes, and the editor renders after the animation. Off falls back to SiYuan: closing squeezes over 200ms, opening is instant.',
-                'zh-CN':
-                  '开合页签时相邻页签平滑让位，编辑内容等动画结束再渲染；关闭则回到思源行为——只有关闭有 200ms 挤压，打开是瞬断。',
+                  'Tabs ease aside while opening or closing, and the editor renders after the animation. Off hands it back to SiYuan.',
+                'zh-CN': '开合页签时相邻页签平滑让位，内容等动画结束再渲染；关闭则交回思源。',
               },
               default: true,
               showWhen: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [ENV_TOOLBAR_MERGE]: true },
@@ -82,8 +80,8 @@ export const baseConfig: ThemeConfig = {
               type: 'switch',
               title: { default: 'Smoother dock animation', 'zh-CN': '侧窗动画优化' },
               description: {
-                default: 'Animates side panels opening and closing, and switching between pinned and floating.',
-                'zh-CN': '侧窗开合、固定与浮动切换都带过渡，不再硬跳。',
+                default: 'Side panels animate when opening, closing, or switching between pinned and floating.',
+                'zh-CN': '侧窗开合、固定与浮动切换带过渡。',
               },
               default: true,
             },
