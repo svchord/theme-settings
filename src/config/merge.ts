@@ -87,6 +87,22 @@ export const baseConfig: ThemeConfig = {
             },
           ],
         },
+        {
+          id: 'menu',
+          title: { default: 'Menu', 'zh-CN': '菜单' },
+          items: [
+            {
+              id: 'menuAnim',
+              type: 'switch',
+              title: { default: 'Smoother menu animation', 'zh-CN': '菜单动画优化' },
+              description: {
+                default: 'Menus fade and grow in from the pointer, and animate out on close.',
+                'zh-CN': '菜单从指针位置缩放进场、关闭时演退场动画。',
+              },
+              default: true,
+            },
+          ],
+        },
       ],
     },
   ],
@@ -102,7 +118,7 @@ export const baseConfig: ThemeConfig = {
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
     { id: 'dock-anim', when: { dockAnim: true } },
-    { id: 'menu-origin' },
+    { id: 'menu-anim', when: { menuAnim: true } },
   ],
   texts: {},
 };
