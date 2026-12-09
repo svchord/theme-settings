@@ -91,11 +91,22 @@ const STYLE_TEXT = `
   color: var(--b3-theme-on-surface);
 }
 .${PANEL_CLASS}__hex-swatch {
+  position: relative;
   width: 48px;
   height: 48px;
   flex: none;
   border-radius: 50%;
+  overflow: hidden;
   border: 1px solid var(--b3-border-color);
+}
+.${PANEL_CLASS}__hex-swatch input {
+  position: absolute;
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+  padding: 0;
+  border: none;
+  cursor: pointer;
 }
 /* 对齐 theme-changer 的 .sliders 卡片。 */
 .${PANEL_CLASS}__sliders {
@@ -125,6 +136,50 @@ const STYLE_TEXT = `
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--b3-theme-on-surface-variant);
+}
+.${PANEL_CLASS}__hue-strip {
+  position: relative;
+  height: 12px;
+  margin: 0 12px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: none;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.${PANEL_CLASS}__hue-thumb {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 2px solid var(--b3-theme-surface);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--b3-theme-on-background) 30%, transparent);
+  pointer-events: none;
+}
+@keyframes theme-settings-panel-exit-scale {
+  from {
+    scale: 1;
+  }
+  to {
+    scale: 0.8;
+  }
+}
+@keyframes theme-settings-panel-exit-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.${PANEL_CLASS}--closing {
+  pointer-events: none;
+  /* 退场用 accelerate（0.3, 0, 0.8, 0.15）：弹簧曲线是为进场设计的，
+     反向播放会「先快后慢」，看起来像卡住；M3 退场本来就该加速离开。 */
+  animation:
+    theme-settings-panel-exit-scale 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both,
+    theme-settings-panel-exit-fade 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
 }
 .${PANEL_CLASS}__actions {
   display: flex;
@@ -228,6 +283,11 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
 
   panel.style.left = `${Math.round(left)}px`;
   panel.style.top = `${Math.round(top)}px`;
+  /* 缩放起点贴着锚点：弹在下方从顶边展开，弹在上方从底边展开；左右同理。
+     固定 top left 时，向上弹的面板会「从左上角长出来」，看着很怪。 */
+  const below = top >= rect.bottom;
+  const alignLeft = left >= rect.left;
+  panel.style.transformOrigin = `${below ? 'top' : 'bottom'} ${alignLeft ? 'left' : 'right'}`;
 }
 
 /**
@@ -267,8 +327,7 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const hexTitle = document.createElement('span');
   hexTitle.className = `${PANEL_CLASS}__hex-title`;
   hexTitle.textContent = options.title;
-  /* 用可编辑的 hex 输入框代替原生 <input type="color">：后者弹的是浏览器/系统取色器，
-     里面带「红色通道 / 绿色通道 / 蓝色通道」这类原生控件文案，和这套面板不是一套语言。 */
+  /* hex 可直接编辑；圆形色块里放原生 <input type="color">，保留浏览器自己的取色器。 */
   const hexValue = document.createElement('input');
   hexValue.type = 'text';
   hexValue.spellcheck = false;
@@ -277,6 +336,9 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   const hexSwatch = document.createElement('span');
   hexSwatch.className = `${PANEL_CLASS}__hex-swatch`;
+  const colorInput = document.createElement('input');
+  colorInput.type = 'color';
+  hexSwatch.append(colorInput);
   hexRow.append(hexMain, hexSwatch);
 
   const sliders = document.createElement('div');
@@ -286,6 +348,14 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const toneRow = buildSlider(options.t('settings.color.tone'), 100);
   sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
+  /* HCT 三条滑杆下面再给一条色板条：点/拖直接改色相，和原生取色器里那条一致。 */
+  const hueStrip = document.createElement('div');
+  hueStrip.className = `${PANEL_CLASS}__hue-strip`;
+  const hueThumb = document.createElement('span');
+  hueThumb.className = `${PANEL_CLASS}__hue-thumb`;
+  hueStrip.append(hueThumb);
+  sliders.append(hueStrip);
+
   const paint = (notify: boolean, exact?: string) => {
     paintSlider(hueRow, hue);
     paintSlider(chromaRow, chroma);
@@ -294,7 +364,8 @@ export function openColorPicker(options: ColorPickerOptions): void {
     // 滑杆会经过 HCT 取整，只有没给精确色值时才反推；否则重置会丢掉原始 hex。
     value = exact ?? hexFromHct(hue, chroma, tone);
     if (hexValue.value !== value) hexValue.value = value;
-    hexSwatch.style.backgroundColor = value;
+    colorInput.value = value;
+    hueThumb.style.left = `${(hue / 360) * 100}%`;
 
     if (notify) options.onChange(value);
   };
@@ -315,6 +386,20 @@ export function openColorPicker(options: ColorPickerOptions): void {
     paint(true);
   };
 
+  const pickHue = (event: PointerEvent) => {
+    const rect = hueStrip.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    hue = Math.round(ratio * 360);
+    paint(true);
+  };
+  hueStrip.addEventListener('pointerdown', (event) => {
+    hueStrip.setPointerCapture(event.pointerId);
+    pickHue(event);
+  });
+  hueStrip.addEventListener('pointermove', (event) => {
+    if (hueStrip.hasPointerCapture(event.pointerId)) pickHue(event);
+  });
+
   hueRow.input.addEventListener('input', onSlider);
   chromaRow.input.addEventListener('input', onSlider);
   toneRow.input.addEventListener('input', onSlider);
@@ -326,6 +411,11 @@ export function openColorPicker(options: ColorPickerOptions): void {
   };
   hexValue.addEventListener('change', commitHex);
   hexValue.addEventListener('blur', commitHex);
+
+  colorInput.addEventListener('input', () => {
+    const next = colorInput.value.toLowerCase();
+    if (isHexColor(next)) apply(next, true);
+  });
 
   const actions = document.createElement('div');
   actions.className = `${PANEL_CLASS}__actions`;
@@ -351,15 +441,22 @@ export function openColorPicker(options: ColorPickerOptions): void {
   syncLayer(panel);
   positionPanel(panel, options.anchor);
 
+  let closed = false;
   const close = () => {
     if (activeClose === close) {
       activeClose = null;
       activeAnchor = null;
     }
-    panel.remove();
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
+    if (closed) return;
+    closed = true;
+    /* 面板是自己建的，退场动画可以自己演完再摘节点。 */
+    panel.classList.add(`${PANEL_CLASS}--closing`);
+    panel.addEventListener('animationend', () => panel.remove(), { once: true });
+    /* 动画被 prefers-reduced-motion 关掉时不会有 animationend，兜一个定时。 */
+    window.setTimeout(() => panel.remove(), 200);
   };
   activeClose = close;
   activeAnchor = options.anchor;

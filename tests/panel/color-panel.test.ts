@@ -34,7 +34,8 @@ describe('openColorPicker', () => {
     expect(changes.length).toBeGreaterThan(0);
 
     panel?.querySelector<HTMLElement>('.b3-button:not(.b3-button--text)')?.click();
-    expect(document.querySelector('.theme-settings-color-panel')).toBeNull();
+    /* 退场动画期间节点还挂着，由 animationend / 兜底定时器摘掉。 */
+    expect(panel?.classList.contains('theme-settings-color-panel--closing')).toBe(true);
   });
 
   it('层级跟随宿主的递增计数，不能写死被之后打开的弹窗盖住', () => {
@@ -53,7 +54,9 @@ describe('openColorPicker', () => {
       onChange: () => {},
     });
 
-    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel');
+    /* 上一个用例的面板可能还在退场动画里，取最后一个才是本次打开的。 */
+    const panels = document.querySelectorAll<HTMLElement>('.theme-settings-color-panel');
+    const panel = panels[panels.length - 1];
     expect(panel?.style.zIndex).toBe('42');
     // 计数同步推进，之后打开的弹窗才会排在本面板之上。
     expect(siyuan.zIndex).toBe(42);
