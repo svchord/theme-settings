@@ -14,27 +14,40 @@ import type { SettingValues } from './config/types';
 export const ENV_PREFIX = 'env.';
 
 export const ENV_TOOLBAR_MERGE = 'env.toolbarMerge';
+export const ENV_THEME_MODE = 'env.themeMode';
+
+/** 宿主的明暗写在 <html data-theme-mode>，值域 light / dark，切换时不重载页面。 */
+function readThemeMode(): string {
+  if (typeof document === 'undefined') return 'light';
+  return document.documentElement.getAttribute('data-theme-mode') === 'dark' ? 'dark' : 'light';
+}
 
 export function readEnv(): SettingValues {
   /* 宿主的「顶栏融合」只体现在 body class 上，切开关时它只改这个 class
      （见主程序里的 F()：toggle class + 重渲染），不重载页面，所以这是最可靠的信号。 */
   const merged = typeof document !== 'undefined' && document.body.classList.contains('body--toolbar-hide');
-  return { [ENV_TOOLBAR_MERGE]: merged };
+  return { [ENV_TOOLBAR_MERGE]: merged, [ENV_THEME_MODE]: readThemeMode() };
 }
 
 /**
- * 监听环境变化。宿主切「顶栏融合」只改 body 的 class，所以盯 class 属性就够，
- * 不需要轮询。
+ * 监听环境变化。两个来源各改各的：顶栏融合改 body 的 class，明暗改 <html> 的
+ * data-theme-mode。都只改属性、不重载页面，所以盯属性就够，不需要轮询。
  */
 export function watchEnv(onChange: () => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};
   let previous = JSON.stringify(readEnv());
-  const observer = new MutationObserver(() => {
+  const notify = () => {
     const next = JSON.stringify(readEnv());
     if (next === previous) return;
     previous = next;
     onChange();
-  });
-  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  return () => observer.disconnect();
+  };
+  const bodyObserver = new MutationObserver(notify);
+  bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  const rootObserver = new MutationObserver(notify);
+  rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
+  return () => {
+    bodyObserver.disconnect();
+    rootObserver.disconnect();
+  };
 }

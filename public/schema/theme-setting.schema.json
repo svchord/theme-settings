@@ -306,6 +306,20 @@
         "showWhen": {
           "$ref": "#/definitions/when"
         },
+        "disabledWhen": {
+          "type": "object",
+          "description": "条件命中时控件禁用、行保留，并在描述下方显示原因；reason 必填。",
+          "additionalProperties": false,
+          "properties": {
+            "when": {
+              "$ref": "#/definitions/when"
+            },
+            "reason": {
+              "$ref": "#/definitions/i18n"
+            }
+          },
+          "required": ["when", "reason"]
+        },
         "force": {
           "type": "object",
           "description": "条件成立时强制使用该值；不写回存储，条件消失后恢复用户的选择。",
