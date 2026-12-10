@@ -22,6 +22,7 @@ export const TAB_ANIM_ITEM_ID = 'tabAnim';
 /** 菜单动画开关；子菜单动画依赖它。 */
 export const MENU_ANIM_ITEM_ID = 'menuAnim';
 export const SUBMENU_ANIM_ITEM_ID = 'submenuAnim';
+export const POPUP_MOTION_ITEM_ID = 'popupMotion';
 
 export const baseConfig: ThemeConfig = {
   tabs: [
@@ -117,6 +118,19 @@ export const baseConfig: ThemeConfig = {
               default: false,
               showWhen: { [MENU_ANIM_ITEM_ID]: true },
             },
+            {
+              id: POPUP_MOTION_ITEM_ID,
+              type: 'switch',
+              title: { default: 'Popup animation', 'zh-CN': '浮层动画' },
+              description: {
+                default:
+                  'Animate menu-like popups (slash menu, code language list, database dropdowns) with the same motion as menus. Off by default; turn off if you are sensitive to motion.',
+                'zh-CN':
+                  '让长得像菜单的浮层（斜杠菜单、代码语言列表、数据库下拉）跟随菜单同一套动效。默认关闭；对动效敏感者可保持关闭。',
+              },
+              default: false,
+              showWhen: { [MENU_ANIM_ITEM_ID]: true },
+            },
           ],
         },
       ],
@@ -136,6 +150,7 @@ export const baseConfig: ThemeConfig = {
     { id: 'dock-anim', when: { dockAnim: true } },
     { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
     { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },
+    { id: 'popup-motion', when: { [MENU_ANIM_ITEM_ID]: true, [POPUP_MOTION_ITEM_ID]: true } },
   ],
   texts: {},
 };

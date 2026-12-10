@@ -1,0 +1,49 @@
+/*
+ * 类菜单浮层动画（popup-motion feature）。
+ *
+ * 这些浮层长得像菜单，但宿主没用 menus.menu：显隐分别是切 fn__none、改内联 display、
+ * 直接移除节点，拿不到可劫持的方法，只能由 JS 观察后打类。
+ *
+ * 曲线不另起一套，直接复用 menu-motion：同一个产品里菜单和类菜单浮层的运动语言必须一致。
+ */
+@use './menu-motion' as motion;
+
+:is(.protyle-hint, .protyle-util, .av__select-dropdown, .av__calendar-undated-panel, .av__panel > .b3-menu) {
+  transform-origin: var(--ts-popup-origin, top left);
+}
+
+/* 复用 menu-motion 的 mixin，只把时长来源换成浮层自己的变量：
+ * 曲线和关键帧必须与菜单完全一致，能单独调的只有时长。 */
+.theme-popup--entering {
+  --ts-menu-enter-duration: var(--ts-popup-enter-duration, 420ms);
+
+  @include motion.menu-enter-motion;
+}
+
+.theme-popup--closing {
+  --ts-menu-exit-duration: var(--ts-popup-exit-duration, 149ms);
+
+  pointer-events: none;
+  @include motion.menu-exit-motion;
+}
+
+/*
+ * 宿主用 display:none / visibility 瞬间隐藏，退场期间必须自己把盒子撑开，否则第一帧就没了。
+ * 选择器带上原类名，特异性才压得住 .fn__none 的 !important。
+ */
+.protyle-hint.theme-popup--closing,
+.av__calendar-undated-panel.theme-popup--closing {
+  display: flex !important;
+}
+
+.protyle-util.theme-popup--closing,
+.av__select-dropdown.theme-popup--closing {
+  display: block !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-popup--entering,
+  .theme-popup--closing {
+    animation: none;
+  }
+}

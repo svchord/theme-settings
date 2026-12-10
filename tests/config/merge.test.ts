@@ -4,6 +4,7 @@ import {
   baseItemIds,
   mergeConfigs,
   MENU_ANIM_ITEM_ID,
+  POPUP_MOTION_ITEM_ID,
   SUBMENU_ANIM_ITEM_ID,
   TAB_ANIM_ITEM_ID,
   TAB_STYLE_CHROME,
@@ -121,6 +122,18 @@ describe('mergeConfigs', () => {
 
     const entry = baseConfig.features?.find((feature) => feature.id === 'submenu-anim');
     expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true });
+  });
+
+  it('popup-motion 依赖 menuAnim，默认关闭', () => {
+    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
+      (candidate) => candidate.id === POPUP_MOTION_ITEM_ID
+    );
+    expect(item?.type).toBe('switch');
+    expect(item?.default).toBe(false);
+    expect(item?.showWhen).toEqual({ [MENU_ANIM_ITEM_ID]: true });
+
+    const entry = baseConfig.features?.find((feature) => feature.id === 'popup-motion');
+    expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [POPUP_MOTION_ITEM_ID]: true });
   });
 
   it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {
