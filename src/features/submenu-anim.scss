@@ -2,7 +2,7 @@
  * 子菜单动画（独立 feature，依赖根菜单动画）。
  *
  * 宿主用父项的 --show 类切 display，所以进场由 CSS 跟随 --show；收起没有
- * hideSubMenu 方法，由 JS 观察类变化后克隆一份演退场。
+ * hideSubMenu 方法，由 JS 观察类变化后在原元素上挂 closing 类演退场。
  */
 @use './menu-motion' as motion;
 
@@ -15,8 +15,11 @@
   scale: 1 !important;
 }
 
+/* 原位退场：--show 已移除，宿主默认 display:none，必须自己撑开。
+ * transform-origin 也要跟进场一致，否则收起会从中心缩，和展开的锚点对不上。 */
 .b3-menu__submenu.theme-submenu--closing {
   display: block;
+  transform-origin: var(--ts-submenu-origin, top left);
   pointer-events: none;
   @include motion.menu-exit-motion;
 }

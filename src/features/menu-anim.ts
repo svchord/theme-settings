@@ -82,6 +82,11 @@ function playExit(menu: HTMLElement, exitMs: number): void {
   clone.removeAttribute('style');
   clone.classList.remove(ENTERING_CLASS, 'fn__none');
   clone.classList.add(CLOSING_CLASS);
+  /* 子菜单可能正处在自己的退场里；克隆里再演一次会在根菜单退场上叠一层动效。 */
+  for (const submenu of clone.querySelectorAll<HTMLElement>('.theme-submenu--closing')) {
+    submenu.classList.remove('theme-submenu--closing');
+    submenu.style.removeProperty('--ts-menu-exit-duration');
+  }
   clone.setAttribute(CLONE_ATTR, '');
   clone.setAttribute('aria-hidden', 'true');
   clone.style.cssText = [
