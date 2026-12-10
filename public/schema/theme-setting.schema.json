@@ -87,7 +87,8 @@
             "tab-bar",
             "tab-anim",
             "dock-anim",
-            "menu-anim"
+            "menu-anim",
+            "submenu-anim"
           ]
         },
         "place": {
@@ -196,7 +197,7 @@
           "if": {
             "properties": {
               "id": {
-                "enum": ["slider", "scroll-capsule", "dialog-id", "dock-anim"]
+                "enum": ["slider", "scroll-capsule", "dialog-id", "dock-anim", "submenu-anim"]
               }
             },
             "required": ["id"]

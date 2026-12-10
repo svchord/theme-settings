@@ -6,6 +6,7 @@ import { m3PaletteExtension } from './m3-palette';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
+import { submenuAnimFeature } from './submenu-anim';
 import { tabAnimFeature } from './tab-bar/tab-anim';
 import { tabBarFeature } from './tab-bar/tab-bar';
 import type { PaletteExtension } from '../apply/types';
@@ -25,6 +26,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [tabAnimFeature.id, tabAnimFeature],
   [dockAnimFeature.id, dockAnimFeature],
   [menuAnimFeature.id, menuAnimFeature],
+  [submenuAnimFeature.id, submenuAnimFeature],
 ]);
 
 /** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */

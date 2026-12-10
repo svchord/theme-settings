@@ -19,6 +19,10 @@ export const TAB_STYLE_CHROME = 'chrome';
 /** 页签开合动画开关；只在 chrome 样式下有意义，见下面的 showWhen。 */
 export const TAB_ANIM_ITEM_ID = 'tabAnim';
 
+/** 菜单动画开关；子菜单动画依赖它。 */
+export const MENU_ANIM_ITEM_ID = 'menuAnim';
+export const SUBMENU_ANIM_ITEM_ID = 'submenuAnim';
+
 export const baseConfig: ThemeConfig = {
   tabs: [
     {
@@ -92,7 +96,7 @@ export const baseConfig: ThemeConfig = {
           title: { default: 'Menu', 'zh-CN': '菜单' },
           items: [
             {
-              id: 'menuAnim',
+              id: MENU_ANIM_ITEM_ID,
               type: 'switch',
               title: { default: 'Smoother menu animation', 'zh-CN': '菜单动画优化' },
               description: {
@@ -100,6 +104,18 @@ export const baseConfig: ThemeConfig = {
                 'zh-CN': '菜单从指针位置缩放进场、关闭时演退场动画。',
               },
               default: true,
+            },
+            {
+              id: SUBMENU_ANIM_ITEM_ID,
+              type: 'switch',
+              title: { default: 'Submenu animation', 'zh-CN': '子菜单动画' },
+              description: {
+                default:
+                  'Animate submenus when they open or close. Rapid hovering can stack motion and may cause dizziness; leave off if you are sensitive to motion.',
+                'zh-CN': '子菜单展开、收起时播放动画。快速切换会叠加多层动效，可能引起眩晕；对动效敏感者建议关闭。',
+              },
+              default: false,
+              showWhen: { [MENU_ANIM_ITEM_ID]: true },
             },
           ],
         },
@@ -118,7 +134,8 @@ export const baseConfig: ThemeConfig = {
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
     { id: 'dock-anim', when: { dockAnim: true } },
-    { id: 'menu-anim', when: { menuAnim: true } },
+    { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
+    { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },
   ],
   texts: {},
 };

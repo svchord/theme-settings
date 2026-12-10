@@ -3,6 +3,8 @@ import {
   baseConfig,
   baseItemIds,
   mergeConfigs,
+  MENU_ANIM_ITEM_ID,
+  SUBMENU_ANIM_ITEM_ID,
   TAB_ANIM_ITEM_ID,
   TAB_STYLE_CHROME,
   TAB_STYLE_ITEM_ID,
@@ -106,6 +108,19 @@ describe('mergeConfigs', () => {
     /* 开关只管挂载，不写属性：关掉时 feature 整个卸载，
      * 宿主自己的 transition 就恢复了，不需要额外的 CSS 分支。 */
     expect(item?.apply).toBeUndefined();
+  });
+
+  it('submenu-anim 依赖 menuAnim，默认关闭并带眩晕提示', () => {
+    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
+      (candidate) => candidate.id === SUBMENU_ANIM_ITEM_ID
+    );
+    expect(item?.type).toBe('switch');
+    expect(item?.default).toBe(false);
+    expect(item?.showWhen).toEqual({ [MENU_ANIM_ITEM_ID]: true });
+    expect((item?.description as Record<string, string> | undefined)?.['zh-CN']).toContain('眩晕');
+
+    const entry = baseConfig.features?.find((feature) => feature.id === 'submenu-anim');
+    expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true });
   });
 
   it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {
