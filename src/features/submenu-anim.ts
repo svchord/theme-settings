@@ -11,6 +11,7 @@ import submenuAnimCss from './submenu-anim.scss?inline';
  */
 const EXIT_DURATION = 149;
 const SUBMENU_CLOSING_CLASS = 'theme-submenu--closing';
+const ROOT_ENTERING_CLASS = 'theme-menu--entering';
 const MEASURING_ATTR = 'data-theme-menu-measuring';
 const STYLE_ID = 'theme-settings-submenu-anim';
 const MIN_SIZE = 8;
@@ -26,6 +27,40 @@ function parseDuration(raw: string, fallback: number): number {
 
 function exitDurationOf(submenu: HTMLElement): number {
   return parseDuration(getComputedStyle(submenu).getPropertyValue('--ts-menu-exit-duration'), EXIT_DURATION);
+}
+
+/**
+ * 根菜单进场时带着 scale，会把 position:fixed 的包含块从视口换成菜单本身：
+ * showSubMenu 写进去的视口坐标被当成菜单内坐标，子菜单直接飞出屏幕（实测偏出菜单的 left 值）。
+ *
+ * 用 data-theme-menu-measuring 把 scale 钉成 1 没用——只要 scale/transform 不是 none
+ * （哪怕值是 1）就仍然是包含块。唯一可靠的做法是让根菜单的缩放动画当场结束。
+ *
+ * 语义上也说得通：鼠标已经移到子菜单项上，说明用户已经找到了目标，进场动画没有意义了。
+ */
+function finishRootEntry(root: Element | null): void {
+  if (!root) return;
+  if (root.classList.contains(ROOT_ENTERING_CLASS)) root.classList.remove(ROOT_ENTERING_CLASS);
+}
+
+/**
+ * 宿主 showSubMenu 里把子菜单上移 9px 对齐首项，这个 9 是写死的
+ * （默认 padding-top 8px + 首项 margin-top 1px）。主题按 M3 把子菜单 padding 收到 4px、
+ * 首项 margin 归零，实际偏移只剩 4px，首项就会比父项高 5px。
+ * 这里按真实内容偏移把差值补回去，而不是改主题 padding——4px 是对称的，改 padding 会歪。
+ */
+function alignSubmenu(item: HTMLElement, submenu: HTMLElement): void {
+  const itemsElement = submenu.querySelector(':scope > .b3-menu__items');
+  const firstItem = itemsElement?.firstElementChild;
+  if (!(firstItem instanceof HTMLElement)) return;
+  const currentTop = Number.parseFloat(submenu.style.top);
+  if (!Number.isFinite(currentTop)) return;
+  const itemTop = item.getBoundingClientRect().top;
+  const offset = firstItem.getBoundingClientRect().top - submenu.getBoundingClientRect().top;
+  const target = itemTop - offset;
+  /* 宿主在贴近顶栏/底部时会夹紧 top，那种情况下再平移会把子菜单顶出可视区。 */
+  if (Math.abs(currentTop - (itemTop - 9)) > 1) return;
+  submenu.style.top = `${target}px`;
 }
 
 /**
@@ -83,10 +118,12 @@ export const submenuAnimFeature: ThemeFeature = {
         if (isShown) {
           submenu.classList.remove(SUBMENU_CLOSING_CLASS);
           submenu.style.removeProperty('--ts-menu-exit-duration');
+          finishRootEntry(root);
           placeSubmenuOrigin(item, submenu);
           /* showSubMenu 在类变更之后才写 left/top，下一帧再校正一次才能拿到稳定几何。 */
           window.requestAnimationFrame(() => {
             if (!item.isConnected || !item.classList.contains('b3-menu__item--show')) return;
+            alignSubmenu(item, submenu);
             placeSubmenuOrigin(item, submenu);
           });
         } else {
@@ -113,13 +150,18 @@ export const submenuAnimFeature: ThemeFeature = {
           if (root?.classList.contains('b3-menu--fullscreen') || root?.classList.contains('b3-menu--sheet')) {
             return originalShowSubMenu.apply(this, args);
           }
+          /* 根菜单的 scale 必须在宿主量 subMenuRect 之前就钉住，否则宽高也是缩放后的。 */
+          finishRootEntry(root);
           submenu.setAttribute(MEASURING_ATTR, '');
           try {
             return originalShowSubMenu.apply(this, args);
           } finally {
             submenu.removeAttribute(MEASURING_ATTR);
             const item = submenu.parentElement;
-            if (item instanceof HTMLElement) placeSubmenuOrigin(item, submenu);
+            if (item instanceof HTMLElement) {
+              alignSubmenu(item, submenu);
+              placeSubmenuOrigin(item, submenu);
+            }
           }
         };
         menu.showSubMenu = wrapped;
