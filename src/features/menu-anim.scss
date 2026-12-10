@@ -1,5 +1,5 @@
 /*
- * 菜单进出场动画。
+ * 菜单 / 子菜单进出场动画。
  *
  * 全部在插件侧：关键帧、曲线、类名都是插件的，主题只通过 --ts-menu-* 改时长/曲线，
  * 不声明也能用（下面有兜底）。主题换掉也不会丢动画。
@@ -7,8 +7,112 @@
  * 为什么只能用 scale/opacity 之外的补偿手段：宿主按 getBoundingClientRect 量菜单
  * 宽高来摆位置和算 items 的 max-height，缩放会把它的测量一起改掉。所以动画期间由
  * JS 打 data-theme-menu-measuring 把 scale 钉成 1（同一帧内撤掉，不闪）。
+ *
+ * select 的 base-select 下拉共用同一套进场参数；关闭时 UA 直接把 ::picker(select)
+ * 设成 display:none，拿不到可动画的退场帧，所以只同步进场。
  */
-@keyframes rc-menu-scale {
+
+$enter-easing: linear(
+  0,
+  0.0425,
+  0.137,
+  0.2759,
+  0.4154,
+  0.5675,
+  0.695,
+  0.8163,
+  0.9065,
+  0.983,
+  1.033,
+  1.0688,
+  1.0867,
+  1.0937,
+  1.0916,
+  1.0828,
+  1.0713,
+  1.0569,
+  1.0437,
+  1.0301,
+  1.0193,
+  1.0094,
+  1.0023,
+  0.9971,
+  0.9933,
+  0.9911,
+  0.9903,
+  0.9903,
+  0.991,
+  0.9921,
+  0.9933,
+  0.9947,
+  0.9959,
+  0.9971,
+  0.998,
+  0.9987,
+  0.9993,
+  0.9997,
+  0.9999,
+  1,
+  1
+);
+$fade-easing: linear(
+  0,
+  0.0259,
+  0.0703,
+  0.1484,
+  0.2368,
+  0.3273,
+  0.3934,
+  0.4765,
+  0.5523,
+  0.62,
+  0.6654,
+  0.719,
+  0.7653,
+  0.7955,
+  0.8304,
+  0.8599,
+  0.8846,
+  0.9005,
+  0.9185,
+  0.9334,
+  0.9458,
+  0.9536,
+  0.9624,
+  0.9696,
+  0.9741,
+  0.9792,
+  0.9834,
+  0.9867,
+  0.9889,
+  0.9912,
+  0.9931,
+  0.9943,
+  0.9956,
+  0.9967,
+  0.9975,
+  0.9981,
+  0.9986,
+  0.9991,
+  0.9995,
+  0.9997,
+  1
+);
+
+@mixin menu-enter-motion {
+  animation:
+    ts-menu-scale var(--ts-menu-enter-duration, 420ms) var(--ts-menu-enter-easing, #{$enter-easing}),
+    ts-menu-fade var(--ts-menu-fade-duration, 149ms) var(--ts-menu-fade-easing, #{$fade-easing});
+}
+
+@mixin menu-exit-motion {
+  animation:
+    ts-menu-exit-scale var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15))
+      both,
+    ts-menu-exit-fade var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15))
+      both;
+}
+@keyframes ts-menu-scale {
   from {
     scale: 0.8;
   }
@@ -17,7 +121,7 @@
   }
 }
 
-@keyframes rc-menu-fade {
+@keyframes ts-menu-fade {
   from {
     opacity: 0;
   }
@@ -26,7 +130,7 @@
   }
 }
 
-@keyframes rc-menu-exit-scale {
+@keyframes ts-menu-exit-scale {
   from {
     scale: 1;
   }
@@ -35,7 +139,7 @@
   }
 }
 
-@keyframes rc-menu-exit-fade {
+@keyframes ts-menu-exit-fade {
   from {
     opacity: 1;
   }
@@ -48,16 +152,12 @@
   transform-origin: top left;
 
   &.theme-menu--entering {
-    animation:
-      rc-menu-scale var(--ts-menu-enter-duration, 420ms) var(--ts-menu-enter-easing, linear(0, 0.0425, 0.137, 0.2759, 0.4154, 0.5675, 0.695, 0.8163, 0.9065, 0.983, 1.033, 1.0688, 1.0867, 1.0937, 1.0916, 1.0828, 1.0713, 1.0569, 1.0437, 1.0301, 1.0193, 1.0094, 1.0023, 0.9971, 0.9933, 0.9911, 0.9903, 0.9903, 0.991, 0.9921, 0.9933, 0.9947, 0.9959, 0.9971, 0.998, 0.9987, 0.9993, 0.9997, 0.9999, 1, 1)),
-      rc-menu-fade var(--ts-menu-fade-duration, 149ms) var(--ts-menu-fade-easing, linear(0, 0.0259, 0.0703, 0.1484, 0.2368, 0.3273, 0.3934, 0.4765, 0.5523, 0.62, 0.6654, 0.719, 0.7653, 0.7955, 0.8304, 0.8599, 0.8846, 0.9005, 0.9185, 0.9334, 0.9458, 0.9536, 0.9624, 0.9696, 0.9741, 0.9792, 0.9834, 0.9867, 0.9889, 0.9912, 0.9931, 0.9943, 0.9956, 0.9967, 0.9975, 0.9981, 0.9986, 0.9991, 0.9995, 0.9997, 1));
+    @include menu-enter-motion;
   }
 
   &.theme-menu--closing {
     pointer-events: none;
-    animation:
-      rc-menu-exit-scale var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15)) both,
-      rc-menu-exit-fade var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15)) both;
+    @include menu-exit-motion;
   }
 
   &[data-theme-menu-measuring] {
@@ -69,5 +169,38 @@
     &.theme-menu--closing {
       animation: none;
     }
+  }
+}
+
+.b3-menu__submenu[data-theme-menu-measuring] {
+  scale: 1 !important;
+}
+
+/* 子菜单：父项 --show 控制 display，进场沿用菜单曲线；收起时由 JS 克隆演退场。 */
+.b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet) .b3-menu__item--show > .b3-menu__submenu {
+  transform-origin: var(--ts-submenu-origin, top left);
+  @include menu-enter-motion;
+}
+
+.b3-menu__submenu.theme-submenu--closing {
+  display: block;
+  pointer-events: none;
+  @include menu-exit-motion;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet) .b3-menu__item--show > .b3-menu__submenu,
+  .b3-menu__submenu.theme-submenu--closing {
+    animation: none;
+  }
+}
+
+/* select 的 base-select 下拉面板。与菜单同一个进场曲线；退场是 UA 直接 display:none。 */
+.b3-select:open::picker(select) {
+  transform-origin: top left;
+  @include menu-enter-motion;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }
