@@ -43,11 +43,20 @@ const STYLE_TEXT = `
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border-radius: 12px;
-  /* 与宿主设置弹窗的 .config__panel 同色（surface-container，主题挂在 menu-background 上）。 */
-  background: var(--b3-menu-background, var(--b3-theme-surface));
-  border: 1px solid var(--b3-border-color);
-  box-shadow: 0 2px 8px 2px color-mix(in oklab, var(--b3-theme-on-background) 15%, transparent);
+  /* 外角 32 = 组首/组尾的 20dp（list item 规定）+ 12px 内距，两条弧同心。
+     32（extra-large-increased）和 20（large-increased）都在 M3 形状刻度上，
+     改内距时这里要跟着加，否则同心关系就断了。 */
+  border-radius: 32px;
+  /* 与设置弹窗的 .config__panel 同色：读主题声明的 --ts-color-panel-background
+     （surface-container）。宿主没有暴露这一档，--b3-menu-background 是
+     container-low，比面板浅一档，明暗都对不上，所以只作兜底。 */
+  background: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
+  /* 对齐 M3 menu：无描边 + elevation level2。
+     阴影优先读主题声明的 --ts-color-panel-shadow（主题在 token 层别名到契约层的
+     shadow-level2，和 .b3-menu 同源）；主题没声明时回落到同一套 level2 配方。
+     不要从 --b3-theme-on-background 混色——那个值暗色是近白色，阴影会变成发光。 */
+  border: 0;
+  box-shadow: var(--ts-color-panel-shadow, 0 1px 2px 0 color-mix(in oklab, black 30%, transparent), 0 2px 6px 2px color-mix(in oklab, black 15%, transparent));
   font-size: 13px;
   color: var(--b3-theme-on-background);
   /* M3 Expressive 弹簧进场：spatial 管缩放（可过冲）420ms，effects 管淡入 149ms。 */
@@ -57,12 +66,19 @@ const STYLE_TEXT = `
   transform-origin: top left;
 }
 /* 对齐 material-web theme-changer 的 #hex：标签 + 48px 圆形取色器。 */
+/* 两块内容按 config item（M3 segmented list）组织：2px 间隙、组首组尾 20dp 外角、
+ * 中间 4dp 内角、16/12 内距；卡片底色与列表项同源（--b3-theme-background）。 */
+.${PANEL_CLASS}__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .${PANEL_CLASS}__hex {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px;
-  border-radius: 16px;
+  padding: 12px 16px;
+  border-radius: 20px 20px 4px 4px;
   background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__hex-main {
@@ -112,8 +128,8 @@ const STYLE_TEXT = `
 .${PANEL_CLASS}__sliders {
   display: flex;
   flex-direction: column;
-  padding: 4px 12px;
-  border-radius: 16px;
+  padding: 12px 16px;
+  border-radius: 4px;
   background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__slider {
@@ -162,11 +178,14 @@ const STYLE_TEXT = `
     theme-settings-panel-exit-scale 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both,
     theme-settings-panel-exit-fade 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
 }
+/* 按钮行也作为列表的第三项：和上面两块同样的卡片、同样的内距，组尾 20dp 外角。 */
 .${PANEL_CLASS}__actions {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-top: 4px;
+  padding: 12px 16px;
+  border-radius: 4px 4px 20px 20px;
+  background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__actions .fn__flex-1 {
   flex: 1;
@@ -393,7 +412,11 @@ export function openColorPicker(options: ColorPickerOptions): void {
   done.textContent = options.t('settings.color.confirm');
 
   actions.append(reset, spacer, done);
-  panel.append(hexRow, sliders, actions);
+  const list = document.createElement('div');
+  list.className = `${PANEL_CLASS}__list`;
+  list.append(hexRow, sliders, actions);
+
+  panel.append(list);
 
   document.body.append(panel);
   syncLayer(panel);
