@@ -3,7 +3,7 @@ import { dockAnimFeature } from './dock-anim';
 import { installProgressFeature } from './install-progress';
 import { menuAnimFeature } from './menu-anim';
 import { m3PaletteExtension } from './m3-palette';
-import { popupMotionFeature } from './popup-motion';
+import { popupAnimFeature } from './popup-anim';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
@@ -28,7 +28,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [dockAnimFeature.id, dockAnimFeature],
   [menuAnimFeature.id, menuAnimFeature],
   [submenuAnimFeature.id, submenuAnimFeature],
-  [popupMotionFeature.id, popupMotionFeature],
+  [popupAnimFeature.id, popupAnimFeature],
 ]);
 
 /** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */

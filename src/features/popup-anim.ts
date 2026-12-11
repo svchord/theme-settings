@@ -1,6 +1,6 @@
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
-import popupMotionCss from './popup-motion.scss?inline';
+import popupAnimCss from './popup-anim.scss?inline';
 
 /**
  * 类菜单浮层动画（独立 feature，依赖菜单动画开关）。
@@ -8,7 +8,7 @@ import popupMotionCss from './popup-motion.scss?inline';
  * 这些浮层长得像菜单，但宿主没有走 menus.menu：显隐分别是切 fn__none、改内联
  * display、或者整块移除节点。没有可劫持的方法，只能在 DOM 层面观察后自己打类。
  *
- * 曲线不另起一套，直接复用 menu-motion 的 mixin：同一个产品里菜单和类菜单浮层的
+ * 曲线不另起一套，直接复用 motion 的 mixin：同一个产品里菜单和类菜单浮层的
  * 运动语言必须一致，各写一套只会看起来像两个应用拼起来的。
  *
  * 分两条路：
@@ -227,10 +227,10 @@ function panelsOf(mutation: MutationRecord): HTMLElement[] {
   return found;
 }
 
-export const popupMotionFeature: ThemeFeature = {
-  id: 'popup-motion',
+export const popupAnimFeature: ThemeFeature = {
+  id: 'popup-anim',
   mount(context) {
-    context.disposables.add(insertStyle('theme-settings-popup-motion', popupMotionCss));
+    context.disposables.add(insertStyle('theme-settings-popup-anim', popupAnimCss));
 
     const observer = new MutationObserver((mutations) => {
       const pending = new Set<HTMLElement>();

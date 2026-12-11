@@ -16,7 +16,7 @@ import menuAnimCss from './menu-anim.scss?inline';
  *   transform。测量那一下把 scale 钉成 1（data-theme-menu-measuring），否则菜单会被摆偏、
  *   items 的 max-height 会被写成 0.8×内容高。
  *
- * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 menu-motion.scss 的兜底，
+ * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 motion.scss 的兜底，
  * 换主题照样有动画。
  */
 const ENTER_DURATION = 420;

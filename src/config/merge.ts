@@ -22,7 +22,7 @@ export const TAB_ANIM_ITEM_ID = 'tabAnim';
 /** 菜单动画开关；子菜单动画依赖它。 */
 export const MENU_ANIM_ITEM_ID = 'menuAnim';
 export const SUBMENU_ANIM_ITEM_ID = 'submenuAnim';
-export const POPUP_MOTION_ITEM_ID = 'popupMotion';
+export const POPUP_ANIM_ITEM_ID = 'popupAnim';
 
 export const baseConfig: ThemeConfig = {
   tabs: [
@@ -119,7 +119,7 @@ export const baseConfig: ThemeConfig = {
               showWhen: { [MENU_ANIM_ITEM_ID]: true },
             },
             {
-              id: POPUP_MOTION_ITEM_ID,
+              id: POPUP_ANIM_ITEM_ID,
               type: 'switch',
               title: { default: 'Popup animation', 'zh-CN': '浮层动画' },
               description: {
@@ -150,7 +150,7 @@ export const baseConfig: ThemeConfig = {
     { id: 'dock-anim', when: { dockAnim: true } },
     { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
     { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },
-    { id: 'popup-motion', when: { [MENU_ANIM_ITEM_ID]: true, [POPUP_MOTION_ITEM_ID]: true } },
+    { id: 'popup-anim', when: { [MENU_ANIM_ITEM_ID]: true, [POPUP_ANIM_ITEM_ID]: true } },
   ],
   texts: {},
 };

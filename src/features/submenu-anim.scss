@@ -4,7 +4,7 @@
  * 宿主用父项的 --show 类切 display，所以进场由 CSS 跟随 --show；收起没有
  * hideSubMenu 方法，由 JS 观察类变化后在原元素上挂 closing 类演退场。
  */
-@use './menu-motion' as motion;
+@use './motion' as motion;
 
 .b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet) .b3-menu__item--show > .b3-menu__submenu {
   transform-origin: var(--ts-submenu-origin, top left);

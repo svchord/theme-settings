@@ -2,7 +2,7 @@
  * 根菜单 / select 下拉动画。子菜单动画见 submenu-anim.scss（独立 feature）。
  *
  * 全部在插件侧：关键帧、曲线、类名都是插件的，主题只通过 --ts-menu-* 改时长/曲线，
- * 不声明也能用（共用 menu-motion.scss 的兜底）。主题换掉也不会丢动画。
+ * 不声明也能用（共用 motion.scss 的兜底）。主题换掉也不会丢动画。
  *
  * 为什么只能用 scale/opacity 之外的补偿手段：宿主按 getBoundingClientRect 量菜单
  * 宽高来摆位置和算 items 的 max-height，缩放会把它的测量一起改掉。所以动画期间由
@@ -11,7 +11,7 @@
  * select 的 base-select 下拉共用同一套进场参数；关闭时 UA 直接把 ::picker(select)
  * 设成 display:none，拿不到可动画的退场帧，所以只同步进场。
  */
-@use './menu-motion' as motion;
+@use './motion' as motion;
 
 .b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet) {
   transform-origin: top left;
