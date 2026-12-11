@@ -31,7 +31,127 @@ const TARGETS = '.protyle-hint, .protyle-util, .av__select-dropdown, .av__calend
 const PANEL = '.av__panel';
 const PANEL_MENU = ':scope > .b3-menu';
 
+/**
+ * 走宿主 Dialog 的两块浮层：日期选择器和文档图标（emoji）选择器。
+ * 可动的表面是 .b3-dialog__container，外壳是宿主自己建的包装层：
+ * emoji 带 data-key="dialog-emojis"，日期选择器带 .date-picker-dialog。
+ *
+ * 判定只用宿主自己的结构标记，不用主题侧的 data-theme-dialog-id：那是 dialog-id
+ * 写的，而 dialog-id 由主题声明（style=m3 才挂载），popup-anim 是插件内置功能，
+ * 换个主题不该跟着失效。
+ */
+const DIALOG_MARKS = '[data-key="dialog-emojis"], .date-picker-dialog';
+const DIALOG_SURFACE = ':scope > .b3-dialog > .b3-dialog__container';
+
+/** 宿主 Dialog 实例里这里用得到的部分。 */
+interface DialogLike {
+  element?: HTMLElement;
+  destroying?: boolean;
+}
+
+/** 先看包装层标记再往下找，别的对话框（设置、历史…）一次 matches 就结束。 */
+function dialogSurface(root: HTMLElement | undefined): HTMLElement | null {
+  if (!root || !root.isConnected || !root.matches(DIALOG_MARKS)) return null;
+  return root.querySelector<HTMLElement>(DIALOG_SURFACE);
+}
+
+/**
+ * 进场：宿主没有构造钩子（打开全在构造函数里，不经过任何原型方法），但构造函数里
+ * `window.siyuan.dialogs.push(this)` 早于 this.element 的创建。把实例数组换成代理，
+ * push 那一刻就能拿到实例；构造是同步的，微任务里元素已经插入、宿主自己的定位也跑完，
+ * 而微任务仍在首帧绘制之前——比观察 DOM 更准，也不用猜是哪个属性把浮层标出来的。
+ */
+function hookDialogs(onCreated: (dialog: DialogLike) => void): (() => void) | null {
+  const host = (window as unknown as { siyuan?: { dialogs?: unknown[] } }).siyuan;
+  const original = host?.dialogs;
+  if (!host || !Array.isArray(original)) return null;
+  const proxy = new Proxy(original, {
+    get(target, key, receiver) {
+      if (key !== 'push') return Reflect.get(target, key, receiver);
+      return (...items: unknown[]) => {
+        for (const item of items) onCreated(item as DialogLike);
+        return target.push(...(items as never[]));
+      };
+    },
+  });
+  host.dialogs = proxy;
+  return () => {
+    host.dialogs = original;
+  };
+}
+
+/**
+ * 退场：和 tab-anim 一样从实例反查原型再打补丁。destroy() 里 --open 还没撤、
+ * 容器还在静止态，正是要接管的时刻；宿主 190ms 后才 remove()，149ms 的退场赶得上。
+ *
+ * 演的是克隆而不是真节点：日期选择器的 closeGuard 在 destroy() 开头就把日历和输入框
+ * 从 DOM 里摘了（field.destroy() 末尾 remove()），真节点上的动画第一帧就是空壳。
+ * 快照必须在调用原方法之前取，而且得连包装层一起克隆，见 playDialogExit。
+ *
+ * 插件 API 的对话框是 Dialog 的子类（destroy 继承自基类），所以往上找到自己拥有
+ * destroy 的那层再打，两种实例都能命中。
+ */
+type DestroyFn = ((...args: unknown[]) => unknown) & { __themePatched?: boolean };
+
+let restoreDestroy: (() => void) | null = null;
+
+function patchDialogDestroy(instance: DialogLike): void {
+  if (restoreDestroy) return;
+  let proto = Object.getPrototypeOf(instance) as { destroy?: DestroyFn } | null;
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'destroy')) proto = Object.getPrototypeOf(proto);
+  const original = proto?.destroy;
+  if (!proto || typeof original !== 'function' || original.__themePatched) return;
+  const owner = proto;
+
+  const patched: DestroyFn = function (this: DialogLike, ...args: unknown[]) {
+    const root = this.destroying ? undefined : this.element;
+    const surface = dialogSurface(root);
+    const clone = root && surface ? playDialogExit(root, surface) : null;
+    if (clone && surface) hideSurface(surface);
+    const result = Reflect.apply(original, this, args);
+    /* closeGuard 拦下来时 destroying 仍是 false：撤掉克隆，把真节点放回去。 */
+    if (clone && surface && !this.destroying) {
+      clone.remove();
+      showSurface(surface);
+    }
+    return result;
+  };
+  patched.__themePatched = true;
+  owner.destroy = patched;
+  restoreDestroy = () => {
+    owner.destroy = original;
+  };
+}
+
 type State = 'hidden' | 'shown' | 'closing';
+
+/** 指针落点，进场时用它算缩放中心（和 menu-anim 同一套规则）。 */
+let pointerX = 0;
+let pointerY = 0;
+let pointerKnown = false;
+
+/**
+ * 进场时的静止几何。动画没演完时再量，rect 已经含了 scale，和布局尺寸对不上。
+ * 所以按 offsetWidth/offsetHeight 判断有没有被缩放：没缩放就信实时值（浮层可能挪过位置），
+ * 缩放就回落到进场时记下的那份。
+ */
+const restingRects = new WeakMap<HTMLElement, DOMRect>();
+
+function rectOf(el: HTMLElement): DOMRect {
+  const live = el.getBoundingClientRect();
+  const scaled = Math.abs(live.width - el.offsetWidth) > 1 || Math.abs(live.height - el.offsetHeight) > 1;
+  return scaled ? (restingRects.get(el) ?? live) : live;
+}
+
+/** 缩放中心是指针落点（相对元素左上角的像素），不是四选一的角。 */
+function placeOrigin(el: HTMLElement): void {
+  if (!pointerKnown) return;
+  const rect = rectOf(el);
+  if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return;
+  const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
+  const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
+  el.style.transformOrigin = `${x}px ${y}px`;
+}
 
 const states = new WeakMap<HTMLElement, State>();
 const timers = new WeakMap<HTMLElement, number>();
@@ -83,6 +203,8 @@ function clearTimer(el: HTMLElement): void {
 function enter(el: HTMLElement): void {
   clearTimer(el);
   el.classList.remove(CLOSING_CLASS);
+  placeOrigin(el);
+  restingRects.set(el, el.getBoundingClientRect());
   /* 强制回流，连续快速开合时同一套 keyframes 才能重新触发。 */
   void el.offsetWidth;
   const { enter: enterMs } = durationsOf(el);
@@ -94,6 +216,7 @@ function enter(el: HTMLElement): void {
       el.classList.remove(ENTERING_CLASS);
       el.style.removeProperty('--ts-popup-enter-duration');
       timers.delete(el);
+      restingRects.set(el, el.getBoundingClientRect());
     }, enterMs + 32)
   );
 }
@@ -121,9 +244,24 @@ function exit(el: HTMLElement): void {
   );
 }
 
+/** 克隆在演，真节点 190ms 后才被移除：先按掉，免得半透明时透出重影。 */
+function hideSurface(el: HTMLElement): void {
+  el.style.transition = 'none';
+  el.style.opacity = '0';
+  el.style.pointerEvents = 'none';
+}
+
+/** closeGuard 把关闭拦下来时还原上面那三条。 */
+function showSurface(el: HTMLElement): void {
+  el.style.removeProperty('transition');
+  el.style.removeProperty('opacity');
+  el.style.removeProperty('pointer-events');
+}
+
 function reset(el: HTMLElement): void {
   clearTimer(el);
   el.classList.remove(ENTERING_CLASS, CLOSING_CLASS);
+  el.style.removeProperty('transform-origin');
   el.style.removeProperty('--ts-popup-enter-duration');
   el.style.removeProperty('--ts-popup-exit-duration');
   states.set(el, 'hidden');
@@ -166,20 +304,22 @@ function sync(el: HTMLElement): void {
  * 宿主的 querySelector(".av__panel") 会命中克隆，退场这 149ms 内的重开点击照样被吞。
  * 丢掉外壳不影响观感——.av__panel 的后代规则全是尺寸约束，而尺寸这里已经冻结成内联值。
  */
-function playPanelExit(menu: HTMLElement): void {
+function playCloneExit(menu: HTMLElement): void {
   if (menu.getClientRects().length === 0) return;
-  const rect = menu.getBoundingClientRect();
+  const rect = rectOf(menu);
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
   if (width < MIN_SIZE || height < MIN_SIZE) return;
 
+  const cs = getComputedStyle(menu);
   const { exit: exitMs } = durationsOf(menu);
   const clone = menu.cloneNode(true) as HTMLElement;
   clone.removeAttribute('id');
   clone.setAttribute(CLONE_ATTR, '');
   clone.setAttribute('aria-hidden', 'true');
-  /* 冻结几何：rect 含 transform，进场动画没演完时量到的是缩放后的尺寸，
-   * 宽高必须取 offsetWidth/offsetHeight；位置可以用 rect——transform-origin 在左上角。 */
+  /* 冻结几何，并显式写回「已打开」的 transform/opacity：
+   * 宿主把它们写在祖先选择器上，克隆脱离了那层祖先就会退回 scale(0.8)/opacity:0，
+   * 动画虽然能盖住，但动画起来之前那一帧会先闪出一个小一号的副本。 */
   clone.style.cssText = [
     'position: fixed',
     `left: ${rect.left}px`,
@@ -187,7 +327,10 @@ function playPanelExit(menu: HTMLElement): void {
     `width: ${width}px`,
     `height: ${height}px`,
     'margin: 0',
-    `z-index: ${getComputedStyle(menu).zIndex}`,
+    'transform: none',
+    'opacity: 1',
+    `transform-origin: ${cs.transformOrigin}`,
+    `z-index: ${cs.zIndex === 'auto' ? getComputedStyle(menu.parentElement ?? menu).zIndex : cs.zIndex}`,
     `--ts-popup-exit-duration: ${exitMs}ms`,
   ].join('; ');
   clone.classList.remove(ENTERING_CLASS);
@@ -203,12 +346,47 @@ function playPanelExit(menu: HTMLElement): void {
   window.setTimeout(done, exitMs + 120);
 }
 
-function candidatesOf(mutation: MutationRecord): HTMLElement[] {
+/**
+ * 对话框退场用整壳克隆。
+ *
+ * 只克隆 .b3-dialog__container 会把它从包装层的上下文里摘出来：按包装层写的规则全部
+ * 失效——.date-picker-dialog .b3-dialog__body { overflow: hidden } 一丢，日历区在退场时
+ * 当场冒出滚动条；主题按包装层类名写的圆角也一起退回普通弹窗的档位。
+ * 连包装层一起克隆，布局和样式原样复现，只有动效类打在里面的容器上。
+ */
+function playDialogExit(root: HTMLElement, surface: HTMLElement): HTMLElement | null {
+  const { exit: exitMs } = durationsOf(surface);
+  const clone = root.cloneNode(true) as HTMLElement;
+  clone.removeAttribute('id');
+  clone.setAttribute(CLONE_ATTR, '');
+  clone.setAttribute('aria-hidden', 'true');
+  clone.style.pointerEvents = 'none';
+  /* 遮罩是全屏的，克隆里用不上，留着只会在退场时多盖一层。 */
+  clone.querySelector('.b3-dialog__scrim')?.remove();
+  const cloneSurface = clone.querySelector<HTMLElement>('.b3-dialog__container');
+  if (!cloneSurface) return null;
+  cloneSurface.classList.remove(ENTERING_CLASS);
+  cloneSurface.classList.add(CLOSING_CLASS);
+  cloneSurface.style.setProperty('--ts-popup-exit-duration', `${exitMs}ms`);
+
+  document.body.append(clone);
+  const done = (event?: AnimationEvent) => {
+    if (event && event.target !== cloneSurface) return;
+    cloneSurface.removeEventListener('animationend', done);
+    clone.remove();
+  };
+  cloneSurface.addEventListener('animationend', done);
+  window.setTimeout(done, exitMs + 120);
+  return clone;
+}
+
+/** 本次变更里命中 selector 的元素，含变更节点自身（属性变化时只看该节点）。 */
+function matchedIn(mutation: MutationRecord, selector: string): HTMLElement[] {
   const found: HTMLElement[] = [];
   const push = (node: Node | null) => {
     if (!(node instanceof HTMLElement)) return;
-    if (node.matches(TARGETS)) found.push(node);
-    for (const child of node.querySelectorAll<HTMLElement>(TARGETS)) found.push(child);
+    if (node.matches(selector)) found.push(node);
+    for (const child of node.querySelectorAll<HTMLElement>(selector)) found.push(child);
   };
   if (mutation.type === 'attributes') push(mutation.target as Node);
   else for (const node of mutation.addedNodes) push(node);
@@ -232,11 +410,36 @@ export const popupAnimFeature: ThemeFeature = {
   mount(context) {
     context.disposables.add(insertStyle('theme-settings-popup-anim', popupAnimCss));
 
+    /* 捕获阶段记指针：宿主的菜单/弹窗处理器会 stopPropagation，
+     * 冒泡阶段收不到。和 menu-anim 用同一份落点规则，两套动画起点才一致。 */
+    const trackPointer = (event: Event): void => {
+      const pointer = event as PointerEvent;
+      if (typeof pointer.clientX !== 'number') return;
+      pointerX = pointer.clientX;
+      pointerY = pointer.clientY;
+      pointerKnown = true;
+    };
+    document.addEventListener('pointermove', trackPointer, true);
+    document.addEventListener('pointerdown', trackPointer, true);
+
+    /* 对话框的进出场不走观察器：进场在构造那一刻拿实例，退场在 destroy 里接管。
+     * 观察器只负责宿主自己隐藏/显示的那批浮层和 .av__panel。 */
+    let disposed = false;
+    const restoreDialogs = hookDialogs((dialog) => {
+      patchDialogDestroy(dialog);
+      /* 构造是同步的，微任务里元素已经插入、宿主自己的定位也跑完了。 */
+      queueMicrotask(() => {
+        if (disposed) return;
+        const surface = dialogSurface(dialog.element);
+        if (surface) enter(surface);
+      });
+    });
+
     const observer = new MutationObserver((mutations) => {
       const pending = new Set<HTMLElement>();
       const panels = new Set<HTMLElement>();
       for (const mutation of mutations) {
-        for (const el of candidatesOf(mutation)) pending.add(el);
+        for (const el of matchedIn(mutation, TARGETS)) pending.add(el);
         for (const el of panelsOf(mutation)) panels.add(el);
       }
       for (const panel of panels) {
@@ -256,20 +459,29 @@ export const popupAnimFeature: ThemeFeature = {
       attributeFilter: ['class', 'style'],
     });
 
+    /* 只剩 .av__panel：宿主是 insertAdjacentHTML 手拼的，没有 Menu 实例也没有
+     * 可劫持的方法；对话框有 destroy 可挂，不再需要动全局原型。 */
     const originalRemove = Element.prototype.remove;
     Element.prototype.remove = function (this: Element) {
       if (this instanceof HTMLElement && this.classList.contains('av__panel')) {
         const menu = this.querySelector<HTMLElement>(PANEL_MENU);
-        if (menu) playPanelExit(menu);
+        if (menu) playCloneExit(menu);
       }
       return originalRemove.call(this);
     };
 
     context.disposables.add(
       toDisposable(() => {
+        disposed = true;
         observer.disconnect();
+        document.removeEventListener('pointermove', trackPointer, true);
+        document.removeEventListener('pointerdown', trackPointer, true);
         Element.prototype.remove = originalRemove;
-        document.querySelectorAll<HTMLElement>(TARGETS).forEach(reset);
+        restoreDialogs?.();
+        restoreDestroy?.();
+        restoreDestroy = null;
+        document.querySelectorAll<HTMLElement>(TARGETS).forEach((el) => reset(el));
+        document.querySelectorAll<HTMLElement>(`.${ENTERING_CLASS}, .${CLOSING_CLASS}`).forEach((el) => reset(el));
         document.querySelectorAll<HTMLElement>(`[${CLONE_ATTR}]`).forEach((clone) => clone.remove());
       })
     );
