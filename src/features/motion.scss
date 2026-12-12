@@ -95,12 +95,16 @@ $fade-easing: linear(
     ts-menu-fade var(--ts-menu-fade-duration, 149ms) var(--ts-menu-fade-easing, #{$fade-easing});
 }
 
+/*
+ * 退场也用 Expressive 弹簧，和 Compose Menu 的 scaleOut/fadeOut 一致：
+ * FastSpatial（ζ0.6 / k800）管缩放、FastEffects（ζ1 / k3800）管透明度。
+ * 缩放的自然收敛是 1% 阈值下 271ms（比淡出长），所以单独给一个时长——
+ * 两者共用一个时长的话，弹簧会被截在过冲之前，看起来又变回 tween。
+ */
 @mixin menu-exit-motion {
   animation:
-    ts-menu-exit-scale var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15))
-      both,
-    ts-menu-exit-fade var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-easing, cubic-bezier(0.3, 0, 0.8, 0.15))
-      both;
+    ts-menu-exit-scale var(--ts-menu-exit-scale-duration, 271ms) var(--ts-menu-exit-easing, #{$enter-easing}) both,
+    ts-menu-exit-fade var(--ts-menu-exit-duration, 149ms) var(--ts-menu-exit-fade-easing, #{$fade-easing}) both;
 }
 
 @keyframes ts-menu-scale {
