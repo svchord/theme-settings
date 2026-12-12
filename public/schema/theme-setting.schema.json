@@ -86,6 +86,7 @@
             "dialog-id",
             "tab-bar",
             "tab-anim",
+            "av-tab-indicator",
             "dock-anim",
             "menu-anim",
             "submenu-anim",

@@ -147,6 +147,8 @@ export const baseConfig: ThemeConfig = {
   features: [
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
+    /* 数据库视图切换条（av__views）的指示条滑动，和顶栏页签样式无关。 */
+    { id: 'av-tab-indicator' },
     { id: 'dock-anim', when: { dockAnim: true } },
     { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
     { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },

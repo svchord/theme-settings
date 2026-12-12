@@ -8,6 +8,7 @@ import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
 import { submenuAnimFeature } from './submenu-anim';
+import { avTabIndicatorFeature } from './tab-bar/av-tab-indicator';
 import { tabAnimFeature } from './tab-bar/tab-anim';
 import { tabBarFeature } from './tab-bar/tab-bar';
 import type { PaletteExtension } from '../apply/types';
@@ -25,6 +26,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [installProgressFeature.id, installProgressFeature],
   [tabBarFeature.id, tabBarFeature],
   [tabAnimFeature.id, tabAnimFeature],
+  [avTabIndicatorFeature.id, avTabIndicatorFeature],
   [dockAnimFeature.id, dockAnimFeature],
   [menuAnimFeature.id, menuAnimFeature],
   [submenuAnimFeature.id, submenuAnimFeature],
