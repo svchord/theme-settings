@@ -10,7 +10,7 @@
 
 - 注释只解释「为什么」，不复述代码；最简实现，能靠宿主结构就不自己造组件。
 - 主题专属开关放主题的 `theme-setting.json`；跨主题才进 `baseConfig`（id `__base__`），主题同 id 按 key 覆盖。
-- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress）由主题声明。核心不按主题名分支。
+- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator` / `layout-corners`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress）由主题声明。核心不按主题名分支。
 
 ## 设置面板
 

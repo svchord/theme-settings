@@ -1,6 +1,7 @@
 import { dialogIdFeature } from './dialog-id';
 import { dockAnimFeature } from './dock-anim';
 import { installProgressFeature } from './install-progress';
+import { layoutCornersFeature } from './layout-corners';
 import { menuAnimFeature } from './menu-anim';
 import { m3PaletteExtension } from './m3-palette';
 import { popupAnimFeature } from './popup-anim';
@@ -24,6 +25,7 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [scrollCapsuleFeature.id, scrollCapsuleFeature],
   [dialogIdFeature.id, dialogIdFeature],
   [installProgressFeature.id, installProgressFeature],
+  [layoutCornersFeature.id, layoutCornersFeature],
   [tabBarFeature.id, tabBarFeature],
   [tabAnimFeature.id, tabAnimFeature],
   [avTabIndicatorFeature.id, avTabIndicatorFeature],
