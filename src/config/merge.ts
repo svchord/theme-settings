@@ -149,8 +149,6 @@ export const baseConfig: ThemeConfig = {
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
     /* 数据库视图切换条（av__views）的指示条滑动，和顶栏页签样式无关。 */
     { id: 'av-tab-indicator' },
-    /* 内容页四角归属按几何打标，主题的 side-merge 圆角读这个属性。 */
-    { id: 'layout-corners' },
     { id: 'dock-anim', when: { dockAnim: true } },
     { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
     { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },
