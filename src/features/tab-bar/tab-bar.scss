@@ -15,7 +15,7 @@
    .item--readonly 的 overflow:hidden 就把下拉按钮裁掉 8px。
    内联样式只能用 !important 盖。chrome 需要 56+8=64。
    classic 下的同名规则在主题里（本文件在 classic 下不加载）。 */
-#layouts .layout-tab-bar--readonly {
+#layouts .layout__center .layout-tab-bar--readonly {
   min-width: 72px !important;
 }
 
@@ -27,8 +27,14 @@
  * 那属于插件自己造的行为，不再是「回到思源」。
  */
 
-/* 全部规则共享同一个祖先，嵌套在这里，不必每条重复书写。 */
-#layouts .layout-tab-bar {
+/*
+ * 全部规则共享同一个祖先，嵌套在这里，不必每条重复书写。
+ *
+ * 只认中心内容区里的文档页签栏：编辑区内部的 .layout-tab-bar 是数据库的视图切换条，
+ * 不是文档页签，不能套这套 Chrome 几何（200px 宽、35 高、上圆角）。按 .protyle 排除，
+ * 因为它在 .layout__center 里面；dock 里那几条同理不归这里管。
+ */
+#layouts .layout__center .layout-tab-bar:not(.protyle *) {
   @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
 
   &:not(.layout-tab-bar--readonly) {
@@ -197,8 +203,12 @@
     }
   }
 
-  /* 右侧「+ / ˅」按钮条，和页签条是兄弟节点，所以另起一个根。 */
-  &--readonly {
+  /* 右侧「+ / ˅」按钮条，和页签条是兄弟节点，所以另起一个根。
+     不能用 &--readonly：外层选择器以 :not(.protyle *) 结尾，Sass 拼不出后缀。
+     多带一个 .layout-tab-bar：基础 .item 规则现在带 .layout__center + :not(.protyle *)，
+     特异性比单个 #layouts .layout-tab-bar--readonly 高，不抬一档会被 200×35 的文档页签
+     几何盖掉（按钮条就整体往上跑）。 */
+  @at-root #layouts .layout__center .layout-tab-bar.layout-tab-bar--readonly:not(.protyle *) {
     /* 右侧留出间距：页签切换按钮本来贴着条子右边缘。classic 下由主题的同名
        规则负责，两边各自管自己的模式。 */
     @apply ml-[-14px] pl-0 pr-[8px];

@@ -254,7 +254,9 @@ function tabPadHost(dockEl: HTMLElement, position: string): HTMLElement | null {
   const center = dockEl.closest('.layout')?.querySelector<HTMLElement>('.layout__center');
   if (!center) return null;
   const hosts: HTMLElement[] = [];
-  for (const bar of center.querySelectorAll<HTMLElement>('.layout-tab-bar:not(.layout-tab-bar--readonly)')) {
+  for (const bar of center.querySelectorAll<HTMLElement>(
+    '.layout-tab-bar:not(.layout-tab-bar--readonly):not(.protyle *)'
+  )) {
     const host = bar.parentElement;
     if (host && !hosts.includes(host)) hosts.push(host);
   }

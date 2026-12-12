@@ -26,9 +26,10 @@ const STYLE_ID = 'theme-tab-anim';
  * 时写的就是它），而等宽几何下 max-width 恒为 200，收窄的前半程没有位移，
  * 正是要绕开的那段空转。
  */
-const STYLE_CSS = '#layouts .layout-tab-bar .item{transition-property:none}';
+const STYLE_CSS = '#layouts .layout__center .layout-tab-bar:not(.protyle *) .item{transition-property:none}';
 
-const DEFAULT_BAR_SELECTOR = '#layouts .layout-tab-bar';
+/** 只接管中心内容区的文档页签栏；编辑区内部的数据库视图切换条不归这套动画管。 */
+const DEFAULT_BAR_SELECTOR = '#layouts .layout__center .layout-tab-bar:not(.protyle *)';
 const READONLY_BAR = 'layout-tab-bar--readonly';
 const ITEM = 'item';
 const READONLY_ITEM = 'item--readonly';
