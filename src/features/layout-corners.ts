@@ -1,7 +1,7 @@
 import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
-const ATTR = 'data-ts-corners';
+const ATTR = 'data-theme-corners';
 const CENTER = '#layouts .layout__center';
 const CONTAINER = '.layout-tab-container';
 
