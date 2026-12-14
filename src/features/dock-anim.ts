@@ -28,8 +28,7 @@ const STYLE_ID = 'theme-settings-dock-anim';
  * - resize：固定态开合是屏幕内的宽度补间，起止都在视口内 → Standard 300ms；
  * - enter：浮动态从屏幕边缘飞回 → Emphasized decelerate 400ms；
  * - exit：浮动态飞出屏幕 → Emphasized accelerate 200ms。
- * 实际值优先读 --ts-dock-{resize,enter,exit}-*，读不到退回 --ts-layout-*；
- * 两者都没有时用这里的常量，换任何主题都还有动画。
+ * 固定态跟随布局时序，只有浮动态优先使用单独的进出场时序。
  */
 const DOCK_FALLBACK = {
   resize: { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
@@ -43,7 +42,7 @@ function parseDuration(raw: string, fallback: number): number {
   const value = raw.trim();
   if (!value) return fallback;
   const num = Number.parseFloat(value);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
+  if (!Number.isFinite(num) || num < 0) return fallback;
   return value.endsWith('ms') ? num : num * 1000;
 }
 
@@ -56,17 +55,16 @@ function timingOf(el: HTMLElement): { duration: number; easing: string } {
   };
 }
 
-/** 侧窗开合的时序：先读按档位命名的变量，再退回 --ts-layout-*，最后用内置常量。 */
+/** 固定态和内容页的圆角共用 --ts-layout-*，旧主题只声明 --ts-dock-resize-* 时仍可用。 */
 function dockTiming(el: HTMLElement, mode: DockMode): { duration: number; easing: string } {
   const cs = getComputedStyle(el);
   const fallback = DOCK_FALLBACK[mode];
-  const own = parseDuration(cs.getPropertyValue('--ts-dock-' + mode + '-duration'), 0);
+  const dock = '--ts-dock-' + mode;
+  const [first, second] = mode === 'resize' ? ['--ts-layout', dock] : [dock, '--ts-layout'];
+  const read = (prop: string) => cs.getPropertyValue(first + prop).trim() || cs.getPropertyValue(second + prop).trim();
   return {
-    duration: own || parseDuration(cs.getPropertyValue('--ts-layout-duration'), fallback.duration),
-    easing:
-      cs.getPropertyValue('--ts-dock-' + mode + '-easing').trim() ||
-      cs.getPropertyValue('--ts-layout-easing').trim() ||
-      fallback.easing,
+    duration: parseDuration(read('-duration'), fallback.duration),
+    easing: read('-easing') || fallback.easing,
   };
 }
 
@@ -550,7 +548,16 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   }
   if (el.classList.contains('layout--float')) syncRail(position);
 
-  running.get(el)?.cancel();
+  /* 反向时内联尺寸是上次的目标值，取消动画前才能读到当前画面上的尺寸。 */
+  const previous = running.get(el);
+  const interruptedSize =
+    sizingProperty &&
+    sizeChanged &&
+    previous?.playState === 'running' &&
+    el.classList.contains('layout__dock--resizing')
+      ? Number.parseFloat(getComputedStyle(el)[sizingProperty])
+      : null;
+  previous?.cancel();
   dockCleanups.get(el)?.();
   unlockTransition(el);
   /* 固定态开合时面板内容都比侧窗宽，列表会在底部闪横向滚动条；整段尺寸动画期间裁掉。 */
@@ -574,11 +581,17 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
      浮动态没有这条宽度过渡（宿主靠 transform 移出屏幕），不需要补。 */
   /* 尺寸单独一组关键帧：它的方向由「切换前 → 切换后」决定，和 shown 无关。
      塞进上面的 from/to 会被 [to, from] 反转——关闭时宽度会从 0 长回满宽。 */
+  const timing = dockTiming(el, fade ? (shown ? 'enter' : 'exit') : 'resize');
   const sizeFrames: Keyframe[] | null = (() => {
     if (!sizingProperty) return null;
-    const current = Number.parseFloat(beforeInlineSize) || 0;
+    const before = Number.parseFloat(beforeInlineSize) || 0;
+    const current = interruptedSize ?? before;
     const target = Number.parseFloat(el.style[sizingProperty]) || 0;
-    if (Math.abs(target - current) < 1) return null;
+    if (Math.abs(target - before) < 1) return null;
+    /* CSS 反向过渡按剩余距离缩短时长，宽度与页签让位也要一起缩短。 */
+    if (interruptedSize !== null) {
+      timing.duration *= Math.min(1, Math.abs(target - current) / Math.abs(target - before));
+    }
     return [{ [sizingProperty]: current + 'px' }, { [sizingProperty]: target + 'px' }];
   })();
 
@@ -590,7 +603,6 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* 固定态开合是屏幕内的宽度补间，浮动态才是进出屏幕：按 M3 分档，方向也分开
    * （进入 400 / 退出 200）。三条动画必须共用同一份时序，否则尺寸、位移、
    * 页签让位会在不同帧收尾。 */
-  const timing = dockTiming(el, el.classList.contains('layout--float') ? (shown ? 'enter' : 'exit') : 'resize');
   const anim = fade ? el.animate(shown ? [from, to] : [to, from], timing) : null;
   const sizeAnim = sizeFrames ? el.animate(sizeFrames, timing) : null;
 
@@ -632,13 +644,15 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   if (!fade) el.style.opacity = '';
 
   const running_ = anim ?? sizeAnim ?? tabAnim;
-  const restoreFrozen = (): void => {
+  const cleanup = (): void => {
+    /* 被反向操作中断的页签动画不能在稍后写回旧目标。 */
+    cancelIfRunning(tabAnim);
     for (const panel of frozenPanels) panel.classList.remove('layout__dock-panel--kept');
     delete el.dataset.tsDockFreeze;
     el.style.removeProperty('--ts-dock-panel-size');
   };
   if (!running_) {
-    restoreFrozen();
+    cleanup();
     if (sizingProperty !== null) {
       const first = (getComputedStyle(el).transitionDuration.split(',')[0] ?? '').trim();
       const duration = parseDuration(first, DURATION);
@@ -650,18 +664,15 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
     return;
   }
   running.set(el, running_);
-  dockCleanups.set(el, restoreFrozen);
-  const finish = (): void => {
-    if (running.get(el) === running_) running.delete(el);
-    if (dockCleanups.get(el) === restoreFrozen) dockCleanups.delete(el);
-    cancelIfRunning(anim, sizeAnim, tabAnim);
+  dockCleanups.set(el, cleanup);
+  running_.onfinish = () => {
+    if (running.get(el) !== running_) return;
+    running.delete(el);
+    dockCleanups.delete(el);
     el.classList.remove('layout__dock--resizing');
     unlockTransition(el);
-    restoreFrozen();
+    cleanup();
   };
-  if (anim) anim.onfinish = finish;
-  else if (sizeAnim) sizeAnim.onfinish = finish;
-  else if (tabAnim) tabAnim.onfinish = finish;
 }
 
 /**
@@ -721,7 +732,7 @@ function patchDock(dock: DockLike | null | undefined, disposables: DisposableSto
   const el = dock.layout.element;
   if (!(el as HTMLElement & { __themeDockPanelSnapshot?: boolean }).__themeDockPanelSnapshot) {
     (el as HTMLElement & { __themeDockPanelSnapshot?: boolean }).__themeDockPanelSnapshot = true;
-    const property = sizeProperty(((dock as DockLike & { position?: string }).position ?? 'Left'));
+    const property = sizeProperty((dock as DockLike & { position?: string }).position ?? 'Left');
     const remember = (): void => {
       if (property) rememberDock(el, property);
     };
@@ -838,7 +849,10 @@ export const dockAnimFeature: ThemeFeature = {
       syncAllHidden();
     };
     retry();
-    document.addEventListener('pointerdown', retry, { capture: true, passive: true });
-    disposables.add(toDisposable(() => document.removeEventListener('pointerdown', retry, { capture: true })));
+    /* 布局可能在挂载后才恢复，首次操作也可能是停靠栏快捷键。 */
+    for (const event of ['pointerdown', 'keydown']) {
+      document.addEventListener(event, retry, { capture: true, passive: true });
+      disposables.add(toDisposable(() => document.removeEventListener(event, retry, { capture: true })));
+    }
   },
 };
