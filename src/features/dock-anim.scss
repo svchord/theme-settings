@@ -34,3 +34,74 @@
   right: var(--ts-dock-rail-right, 42px) !important;
   left: auto !important;
 }
+
+/* 收起时面板被保留在动画里，内容比不断收窄的侧窗宽，列表会在底部冒出横向滚动条
+   （Windows 的经典滚动条尤其明显）。整段动画期间把横向滚动裁掉，内容本来就该被
+   侧窗的 overflow:hidden 裁切。 */
+.layout__dock--resizing {
+  overflow-x: hidden !important;
+}
+
+/* 动画期间宿主已经把面板打成 fn__none；这里用 class 压住 display，结束移除
+   class 就自然隐藏。比 MutationObserver 来回改 fn__none 稳定，也不碰 DOM。 */
+#layouts .layout__dock--resizing > .fn__flex-1.layout__dock-panel--kept {
+  display: flex !important;
+}
+
+/* 面板尺寸钉在切换前的值上（打开时用目标值），由侧窗裁切。
+   用样式表 !important 而不是内联：宿主开合时会整条重写面板的 style，内联会被抹掉。 */
+#layouts .layout__dock--resizing[data-ts-dock-freeze='width'] > .fn__flex-1 {
+  width: var(--ts-dock-panel-size) !important;
+}
+
+#layouts .layout__dock--resizing[data-ts-dock-freeze='height'] > .fn__flex-1 {
+  height: var(--ts-dock-panel-size) !important;
+}
+
+/* 面板钉住以后，内容是在侧窗边缘被硬切的：一行字断在边线上，比接缝本身更扎眼。
+   在裁切边压一条与侧窗同色的渐隐（inherit 自动跟随主题的 side-background），
+   让内容淡出而不是被切断。
+   宽度取「面板比侧窗宽出来的那部分」，封顶 24px：侧窗长到和面板一样宽时归零，
+   所以打开收尾、收起起步都不会凭空多出一条渐变——两端连续。 */
+#layouts .layout__dock--resizing[data-ts-dock-freeze] {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    background-color: inherit;
+  }
+}
+
+#layouts .layout__dock--resizing[data-ts-dock-freeze='width']::after {
+  inset-block: 0;
+  width: clamp(0px, calc(var(--ts-dock-panel-size) - 100%), 24px);
+}
+
+#layouts .layout__dock--resizing[data-ts-dock-freeze='height']::after {
+  inset-inline: 0;
+  height: clamp(0px, calc(var(--ts-dock-panel-size) - 100%), 24px);
+}
+
+#layouts .layout__dockl.layout__dock--resizing[data-ts-dock-freeze='width']::after {
+  inset-inline-end: 0;
+  mask-image: linear-gradient(to right, transparent, #000);
+}
+
+#layouts .layout__dockr.layout__dock--resizing[data-ts-dock-freeze='width']::after {
+  inset-inline-start: 0;
+  mask-image: linear-gradient(to left, transparent, #000);
+}
+
+#layouts .layout__dockb.layout__dock--resizing[data-ts-dock-freeze='height']::after {
+  inset-block-end: 0;
+  mask-image: linear-gradient(to bottom, transparent, #000);
+}
+
+/* #layouts 的直接子元素 .fn__flex-1 才是左右 dock + 中央编辑区的滚动容器
+   （overflow: auto）。dock 宽度一动，它会因亚像素差溢出 1px，底部闪出整条
+   横向滚动条；这个容器不该横向滚动，开着 dock 动画时直接裁掉。 */
+html[data-ts-dock-anim='on'] #layouts > .fn__flex.fn__flex-1 {
+  overflow-x: hidden !important;
+}

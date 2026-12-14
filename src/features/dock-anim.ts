@@ -23,6 +23,21 @@ const DURATION = 200;
 const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 const STYLE_ID = 'theme-settings-dock-anim';
 
+/**
+ * 侧窗开合的三档时序（M3 的 suggested easing/duration pairs）：
+ * - resize：固定态开合是屏幕内的宽度补间，起止都在视口内 → Standard 300ms；
+ * - enter：浮动态从屏幕边缘飞回 → Emphasized decelerate 400ms；
+ * - exit：浮动态飞出屏幕 → Emphasized accelerate 200ms。
+ * 实际值优先读 --ts-dock-{resize,enter,exit}-*，读不到退回 --ts-layout-*；
+ * 两者都没有时用这里的常量，换任何主题都还有动画。
+ */
+const DOCK_FALLBACK = {
+  resize: { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+  enter: { duration: 400, easing: 'cubic-bezier(0.05, 0.7, 0.1, 1)' },
+  exit: { duration: 200, easing: 'cubic-bezier(0.3, 0, 0.8, 0.15)' },
+} as const;
+type DockMode = keyof typeof DOCK_FALLBACK;
+
 /** 把 CSS 时间值（"200ms" / "0.2s"）转成毫秒。 */
 function parseDuration(raw: string, fallback: number): number {
   const value = raw.trim();
@@ -41,6 +56,20 @@ function timingOf(el: HTMLElement): { duration: number; easing: string } {
   };
 }
 
+/** 侧窗开合的时序：先读按档位命名的变量，再退回 --ts-layout-*，最后用内置常量。 */
+function dockTiming(el: HTMLElement, mode: DockMode): { duration: number; easing: string } {
+  const cs = getComputedStyle(el);
+  const fallback = DOCK_FALLBACK[mode];
+  const own = parseDuration(cs.getPropertyValue('--ts-dock-' + mode + '-duration'), 0);
+  return {
+    duration: own || parseDuration(cs.getPropertyValue('--ts-layout-duration'), fallback.duration),
+    easing:
+      cs.getPropertyValue('--ts-dock-' + mode + '-easing').trim() ||
+      cs.getPropertyValue('--ts-layout-easing').trim() ||
+      fallback.easing,
+  };
+}
+
 /** 固定/浮动切换时补间的属性。top 单独处理，因为定位模型会变。 */
 const PIN_PROPERTIES = ['width', 'height', 'boxShadow', 'borderRadius'] as const;
 
@@ -56,17 +85,31 @@ interface DockLike {
 }
 
 /*
- * 点击侧窗图标走的是 togglePanel：它在内部先把内联 width/height 改成目标值，
- * 再调 showDock/hideDock。那两个补丁读到的「切换前尺寸」因此已经是新值，
- * 尺寸补间永远判定为没变化。这里在 togglePanel 之前抢一份快照。
+ * 一次 dock 交互（pointerdown → toggleModel → showDock/hideDock）只取一份快照：
+ * 切换前的内联尺寸和还开着的面板。宿主在 toggleModel 里会先把内联 width 改掉、
+ * 把面板打成 fn__none，晚一步读就拿不到原状态。
  */
-let pendingSize: { el: HTMLElement; property: 'width' | 'height'; value: string } | null = null;
+interface DockSnapshot {
+  size: string;
+  panels: HTMLElement[];
+}
 
-function takePendingSize(el: HTMLElement): string | null {
-  if (!pendingSize || pendingSize.el !== el) return null;
-  const value = pendingSize.value;
-  pendingSize = null;
-  return value;
+const dockSnapshots = new WeakMap<HTMLElement, DockSnapshot>();
+
+function rememberDock(el: HTMLElement, property: 'width' | 'height'): void {
+  dockSnapshots.set(el, { size: el.style[property], panels: visiblePanels(el) });
+}
+
+function takeDockSnapshot(el: HTMLElement): DockSnapshot | undefined {
+  const snapshot = dockSnapshots.get(el);
+  dockSnapshots.delete(el);
+  return snapshot;
+}
+
+function visiblePanels(el: HTMLElement): HTMLElement[] {
+  return (Array.from(el.children) as HTMLElement[]).filter(
+    (child) => child.classList.contains('fn__flex-1') && !child.classList.contains('fn__none')
+  );
 }
 
 /**
@@ -458,6 +501,10 @@ function slideOffset(position: string): string | null {
    cancel 会瞬间回吐一帧，所以启动前先停掉旧的。 */
 const running = new WeakMap<HTMLElement, Animation>();
 
+/* 取消不会触发 onfinish，冻结时写的属性/class 就留在元素上了（快速连点、
+   开合中途切固定/浮动都会走到这条路径）。单独存一份清理函数，新动画启动前先跑。 */
+const dockCleanups = new WeakMap<HTMLElement, () => void>();
+
 /**
  * 浮动态显隐只做透明度，不做位移。
  *
@@ -475,10 +522,19 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* 尺寸也读内联：打开前是 "0px"（宿主上次收起时写的），关闭前是 "423px"。
      读它不触发强制布局，正好满足这条路径"不碰 getComputedStyle"的约束。 */
   const sizingProperty = el.classList.contains('layout--float') ? null : sizeProperty(position);
-  /* togglePanel 已经把内联值改掉了，优先用它在之前抢的快照。 */
-  const pending = sizingProperty ? takePendingSize(el) : null;
-  const beforeInlineSize = pending ?? (sizingProperty ? el.style[sizingProperty] : '');
+  /* 一次交互只读一份快照，尺寸和面板必须来自同一时刻。 */
+  const snapshot = sizingProperty ? takeDockSnapshot(el) : undefined;
+  const beforeInlineSize = snapshot ? snapshot.size : sizingProperty ? el.style[sizingProperty] : '';
   const beforeTabPad = sizingProperty ? currentTabPad(el, position) : 0;
+  const panelsBefore = shown ? [] : (snapshot?.panels ?? visiblePanels(el));
+  /* 收起要在 original() 改内联宽度之前量：改完侧窗就塌成 0，量到的是 0。
+     打开反过来，此时面板还藏在 fn__none 里量不到，用宿主刚写的目标宽度。 */
+  const panelSizes = new Map<HTMLElement, number>();
+  if (sizingProperty && !shown) {
+    for (const panel of panelsBefore) {
+      if (panel.isConnected) panelSizes.set(panel, panel.getBoundingClientRect()[sizingProperty]);
+    }
+  }
   original();
   /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态）。
      固定态开合改的是内联 width/height，opacity 全程不变，所以尺寸变了也算它做了事。 */
@@ -495,7 +551,10 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   if (el.classList.contains('layout--float')) syncRail(position);
 
   running.get(el)?.cancel();
+  dockCleanups.get(el)?.();
   unlockTransition(el);
+  /* 固定态开合时面板内容都比侧窗宽，列表会在底部闪横向滚动条；整段尺寸动画期间裁掉。 */
+  el.classList.toggle('layout__dock--resizing', sizingProperty !== null);
   el.style.pointerEvents = shown ? '' : 'none';
   /* 宿主 .layout--float 自带 opacity 过渡，会和这里的动画抢：动画结束时 cancel
      回落到内联值，CSS 过渡还在半路，观感上是一帧回吐。只在动画期间关掉它，
@@ -528,26 +587,77 @@ function animateVisibility(el: HTMLElement, position: string, shown: boolean, or
   /* 固定态没有显隐动画，只留尺寸那条；浮动态两条都跑。 */
   const from: Keyframe = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
   const to: Keyframe = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
-  const anim = fade ? el.animate(shown ? [from, to] : [to, from], timingOf(el)) : null;
-  const sizeAnim = sizeFrames ? el.animate(sizeFrames, timingOf(el)) : null;
+  /* 固定态开合是屏幕内的宽度补间，浮动态才是进出屏幕：按 M3 分档，方向也分开
+   * （进入 400 / 退出 200）。三条动画必须共用同一份时序，否则尺寸、位移、
+   * 页签让位会在不同帧收尾。 */
+  const timing = dockTiming(el, el.classList.contains('layout--float') ? (shown ? 'enter' : 'exit') : 'resize');
+  const anim = fade ? el.animate(shown ? [from, to] : [to, from], timing) : null;
+  const sizeAnim = sizeFrames ? el.animate(sizeFrames, timing) : null;
+
+  /* 收起时宿主在 original() 里就把面板打成 fn__none，补间期间侧窗只剩一条底色。
+     把刚才还开着的面板留到动画结束再隐藏（class 由 --resizing 规则压住 display），
+     让它在 overflow:hidden 的侧窗里随宽高被裁掉；否则收起就是一条空白带。 */
+  /* 面板比不断变窄/变宽的侧窗更容易重排：不冻住的话，收起时列表每帧被挤窄、
+     打开时每帧被撑宽，文字一直在换行。两个方向都把它钉在最终尺寸上，由侧窗的
+     overflow:hidden 负责裁切，观感才是"内容不动、边在走"。 */
+  const frozenPanels: HTMLElement[] = [];
+  if (sizingProperty) {
+    const targetSize = Number.parseFloat(el.style[sizingProperty]) || 0;
+    /* 打开时面板还带着 fn__none（宿主稍后才摘），visiblePanels 会一个都取不到；
+       直接按 class 取，尺寸写在 display:none 的元素上不产生副作用。 */
+    const panels = shown
+      ? (Array.from(el.children) as HTMLElement[]).filter((c) => c.classList.contains('fn__flex-1'))
+      : panelsBefore;
+    const size = shown ? targetSize : Math.max(0, ...panels.map((panel) => panelSizes.get(panel) ?? 0));
+    if (size >= 1) {
+      /* 写内联会被宿主随后的整条 style 覆盖（它开合时会重写面板的 style 属性），
+         所以尺寸走侧窗上的自定义属性 + 样式表 !important，宿主碰不到。 */
+      el.style.setProperty('--ts-dock-panel-size', size + 'px');
+      el.dataset.tsDockFreeze = sizingProperty;
+      for (const panel of panels) {
+        if (!panel.isConnected) continue;
+        frozenPanels.push(panel);
+        /* 收起时宿主已经把面板打成 fn__none，需要点名放回来；打开时它是自己变可见的，
+           不能加这个 class——同级的另一个面板也会被一起撑开。 */
+        if (!shown) panel.classList.add('layout__dock-panel--kept');
+      }
+    }
+  }
 
   /* 和固定/浮动切换共用同一个补间入口，两个场景的观感才一致。 */
-  const tabAnim = sizingProperty ? animateTabPad(el, position, timingOf(el), beforeTabPad) : null;
+  const tabAnim = sizingProperty ? animateTabPad(el, position, timing, beforeTabPad) : null;
 
   /* 固定态宿主写的是 opacity: 0，但面板宽度收完就看不见了，不需要它。
      直接清掉内联值，让面板保持不透明直到宽度归零。 */
   if (!fade) el.style.opacity = '';
 
   const running_ = anim ?? sizeAnim ?? tabAnim;
+  const restoreFrozen = (): void => {
+    for (const panel of frozenPanels) panel.classList.remove('layout__dock-panel--kept');
+    delete el.dataset.tsDockFreeze;
+    el.style.removeProperty('--ts-dock-panel-size');
+  };
   if (!running_) {
+    restoreFrozen();
+    if (sizingProperty !== null) {
+      const first = (getComputedStyle(el).transitionDuration.split(',')[0] ?? '').trim();
+      const duration = parseDuration(first, DURATION);
+      window.setTimeout(() => el.classList.remove('layout__dock--resizing'), duration + 32);
+    } else {
+      el.classList.remove('layout__dock--resizing');
+    }
     unlockTransition(el);
     return;
   }
   running.set(el, running_);
+  dockCleanups.set(el, restoreFrozen);
   const finish = (): void => {
     if (running.get(el) === running_) running.delete(el);
+    if (dockCleanups.get(el) === restoreFrozen) dockCleanups.delete(el);
     cancelIfRunning(anim, sizeAnim, tabAnim);
+    el.classList.remove('layout__dock--resizing');
     unlockTransition(el);
+    restoreFrozen();
   };
   if (anim) anim.onfinish = finish;
   else if (sizeAnim) sizeAnim.onfinish = finish;
@@ -609,6 +719,15 @@ function hideIfEmpty(dock: DockLike, el: HTMLElement): void {
 function patchDock(dock: DockLike | null | undefined, disposables: DisposableStore): void {
   if (!dock || !dock.layout?.element) return;
   const el = dock.layout.element;
+  if (!(el as HTMLElement & { __themeDockPanelSnapshot?: boolean }).__themeDockPanelSnapshot) {
+    (el as HTMLElement & { __themeDockPanelSnapshot?: boolean }).__themeDockPanelSnapshot = true;
+    const property = sizeProperty(((dock as DockLike & { position?: string }).position ?? 'Left'));
+    const remember = (): void => {
+      if (property) rememberDock(el, property);
+    };
+    document.addEventListener('pointerdown', remember, { capture: true, passive: true });
+    disposables.add(toDisposable(() => document.removeEventListener('pointerdown', remember, { capture: true })));
+  }
 
   if (typeof dock.togglePin === 'function' && !dock.togglePin.__themeDockPatched) {
     const original = dock.togglePin;
@@ -646,10 +765,7 @@ function patchDock(dock: DockLike | null | undefined, disposables: DisposableSto
     const original = dock.toggleModel;
     const patched = function (this: DockLike, ...args: [string?, ...unknown[]]): void {
       const position = (this as DockLike & { position?: string }).position ?? 'Left';
-      if (!el.classList.contains('layout--float')) {
-        const property = sizeProperty(position);
-        pendingSize = { el, property, value: el.style[property] };
-      }
+      rememberDock(el, sizeProperty(position));
       original.apply(this, args);
     };
     patched.__themeDockPatched = true;
