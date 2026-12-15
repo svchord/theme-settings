@@ -249,7 +249,7 @@ it('快速切固定和浮动时卸载恢复所有临时定位样式', () => {
   dockAnimFeature.mount({ root: document.documentElement, options: {}, disposables });
   dock.togglePin();
   expect(el.style.position).toBe('relative');
-  expect(el.style.zIndex).toBe('1');
+  expect(el.style.zIndex).toBe('10');
   expect(el.classList.contains('layout__dock--pinning')).toBe(true);
   disposables.clear();
   expect(cancel).toHaveBeenCalledOnce();

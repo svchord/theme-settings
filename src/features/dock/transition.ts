@@ -264,8 +264,9 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
     /* 浮动态的 z-index 在 original() 里被清成 auto，dock 回到文档流后
        变成中间区的前一个兄弟节点——同层级、后出现的 center 画在上面，
        于是滑回去的整段路上都被内容页盖住（实测 56 帧里 18 帧）。
-       补一个临时层级，动画结束由 restore() 撤掉。 */
-    el.style.zIndex = '1';
+       临时层级与浮动态的 z-10 对齐，否则编辑区内的面包屑（5）、
+       分隔条（6）和编辑工具条（7）仍会盖住滑回中的 dock。 */
+    el.style.zIndex = '10';
   }
 
   const keys = Object.keys(frames);
