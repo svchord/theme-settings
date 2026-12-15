@@ -15,13 +15,13 @@
 /* 复用 motion 的 mixin，只把时长来源换成浮层自己的变量：
  * 曲线和关键帧必须与菜单完全一致，能单独调的只有时长。 */
 .theme-popup--entering {
-  --ts-menu-enter-duration: var(--ts-popup-enter-duration, 420ms);
+  --ts-menu-enter-duration: var(--ts-popup-enter-time, 420ms);
 
   @include motion.menu-enter-motion;
 }
 
 .theme-popup--closing {
-  --ts-menu-exit-duration: var(--ts-popup-exit-duration, 149ms);
+  --ts-menu-exit-duration: var(--ts-popup-exit-time, 149ms);
 
   pointer-events: none;
   @include motion.menu-exit-motion;

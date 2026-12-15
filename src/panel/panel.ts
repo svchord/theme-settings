@@ -1,4 +1,5 @@
 import { Dialog } from 'siyuan';
+import { disposeColorPicker } from './color-panel';
 import { withoutEmptyGroups } from './tabs';
 
 /**
@@ -68,6 +69,7 @@ export class SettingPanel {
    */
   refresh(): void {
     if (!this.isOpen()) return;
+    disposeColorPicker();
     if (this.dialog) this.renderDesktop(this.dialog.element);
     else if (this.drawer) this.renderMobile(this.drawer);
   }
@@ -80,6 +82,7 @@ export class SettingPanel {
   }
 
   destroy(): void {
+    disposeColorPicker();
     this.dialog?.destroy();
     this.dialog = null;
     this.drawer?.remove();
@@ -98,7 +101,10 @@ export class SettingPanel {
       height: '90vh',
       /* 用户关掉面板时清掉引用，配合 isOpen 的验活一起兜底。 */
       destroyCallback: () => {
-        if (this.dialog === dialog) this.dialog = null;
+        if (this.dialog === dialog) {
+          disposeColorPicker();
+          this.dialog = null;
+        }
       },
     });
     this.dialog = dialog;
@@ -115,7 +121,7 @@ export class SettingPanel {
     if (!body) return;
 
     /* 刷新要保住当前页签和搜索词，否则换个明暗面板就跳回第一个页签。 */
-    const active = this.active ?? this.tabs[0]?.id ?? null;
+    const active = this.tabs.some((tab) => tab.id === this.active) ? this.active : this.tabs[0]?.id;
     const term = this.searchTerm;
     this.panes.clear();
     this.sideList = null;
@@ -169,6 +175,7 @@ export class SettingPanel {
     });
 
     const close = () => {
+      disposeColorPicker();
       drawer.style.transform = 'translateX(100%)';
       window.setTimeout(() => {
         drawer.remove();
@@ -211,6 +218,15 @@ export class SettingPanel {
   private renderMobile(host: HTMLElement): void {
     const config = host.querySelector<HTMLElement>('.config--mobile');
     if (config) this.fillMobile(config);
+    this.refreshFilter();
+  }
+
+  refreshFilter(): void {
+    if (this.drawer) {
+      const config = this.drawer.querySelector<HTMLElement>('.config--mobile');
+      const search = this.drawer.querySelector<HTMLInputElement>('.mobile-main-menu__search input');
+      if (config) this.filterMobile(config, search?.value ?? '');
+    } else if (this.searchTerm) this.filter(this.searchTerm);
   }
 
   private fillMobile(config: HTMLElement): void {

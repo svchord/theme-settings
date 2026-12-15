@@ -12,7 +12,7 @@
     },
     "features": {
       "type": "array",
-      "description": "插件功能。每个 feature 单独校验；不写 place 表示只挂载不显示设置项。",
+      "description": "功能的挂载条件和参数。面板设置项统一声明在 tabs 下。",
       "items": {
         "$ref": "#/definitions/feature"
       }
@@ -40,23 +40,9 @@
         }
       ]
     },
-    "place": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tab": {
-          "type": "string",
-          "minLength": 1
-        },
-        "group": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": ["tab"]
-    },
     "when": {
       "type": "object",
+      "minProperties": 1,
       "additionalProperties": {
         "oneOf": [
           {
@@ -93,9 +79,6 @@
             "submenu-anim",
             "popup-anim"
           ]
-        },
-        "place": {
-          "$ref": "#/definitions/place"
         },
         "when": {
           "$ref": "#/definitions/when"
@@ -136,9 +119,6 @@
                   }
                 }
               }
-            },
-            "not": {
-              "required": ["place"]
             }
           }
         },
@@ -146,7 +126,7 @@
           "if": {
             "properties": {
               "id": {
-                "const": "install-progress"
+                "enum": ["install-progress", "slider", "tab-anim"]
               }
             },
             "required": ["id"]
@@ -163,9 +143,6 @@
                   }
                 }
               }
-            },
-            "not": {
-              "required": ["place"]
             }
           }
         },
@@ -173,10 +150,9 @@
           "if": {
             "properties": {
               "id": {
-                "enum": ["tab-bar", "tab-anim"]
+                "const": "scroll-capsule"
               }
-            },
-            "required": ["id"]
+            }
           },
           "then": {
             "properties": {
@@ -184,15 +160,12 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "selector": {
+                  "hoverAttribute": {
                     "type": "string",
-                    "minLength": 1
+                    "pattern": "^data-[a-z][a-z0-9-]*$"
                   }
                 }
               }
-            },
-            "not": {
-              "required": ["place"]
             }
           }
         },
@@ -200,21 +173,15 @@
           "if": {
             "properties": {
               "id": {
-                "enum": ["slider", "scroll-capsule", "dialog-id", "dock-anim", "submenu-anim", "popup-anim"]
+                "not": {
+                  "enum": ["install-progress", "slider", "tab-anim", "ripple", "scroll-capsule"]
+                }
               }
-            },
-            "required": ["id"]
+            }
           },
           "then": {
             "not": {
-              "anyOf": [
-                {
-                  "required": ["options"]
-                },
-                {
-                  "required": ["place"]
-                }
-              ]
+              "required": ["options"]
             }
           }
         }
@@ -337,7 +304,7 @@
           "required": ["value", "when"]
         }
       },
-      "required": ["id", "type", "title", "default"]
+      "required": ["id", "type", "title", "default", "apply"]
     },
     "group": {
       "type": "object",

@@ -136,14 +136,6 @@ export const baseConfig: ThemeConfig = {
       ],
     },
   ],
-  /* 只有 tab-bar / tab-anim 是跨主题的内置功能：页签栏几何和开合动画都属于插件，
-   * 换到任何主题都该在。
-   * 其余 feature（ripple / slider / scroll-capsule / dialog-id / install-progress）
-   * 是这套主题的设计语言的一部分，由主题的 theme-setting.json 声明——
-   * 切到别的主题时就该跟着消失，不该由插件强加。
-   *
-   * when 让 feature 跟着自己的开关挂载：切到 classic 时两个都卸载；只关掉动画
-   * 开关时只卸载 tab-anim（观察器、addTab 补丁一起回收），几何样式保留。 */
   features: [
     { id: 'tab-bar', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME } },
     { id: 'tab-anim', when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true } },
@@ -165,7 +157,7 @@ export function baseItemIds(base: ThemeConfig = baseConfig): Set<string> {
 /**
  * 内置 tab 固定排在最前，主题自己的 tab 跟在后面。
  *
- * 内置 tab 放的是跨主题都成立的开关（目前是页签栏样式），它是面板的固定入口，
+ * 内置 tab 放的是跨主题都成立的开关，它是面板的固定入口，
  * 不该随主题不同而漂到末尾；同名 tab 仍用主题的，不重复追加。
  */
 function mergeTabs(base: ConfigTab[], theme: ConfigTab[]): ConfigTab[] {

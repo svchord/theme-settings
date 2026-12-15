@@ -63,6 +63,16 @@ describe('SettingPanel 开关状态', () => {
     expect(document.querySelector('.b3-dialog')).toBe(first);
   });
 
+  it('切到没有原页签的主题时回退到可见的首项', () => {
+    const panel = makePanel(['__base__', 'appearance']);
+    panel.open();
+    document.querySelector<HTMLElement>('.config__side [data-name="appearance"]')?.click();
+    panel.setTabs([{ id: '__base__', title: '内置', groups: [{ items: [document.createElement('div')] }] }]);
+    panel.refresh();
+    expect(document.querySelector('.config__tab-container:not(.fn__none)')?.getAttribute('data-name')).toBe('__base__');
+    expect(document.querySelector('.b3-list-item--focus')?.getAttribute('data-name')).toBe('__base__');
+  });
+
   it('refresh 保住当前页签，不跳回第一个', () => {
     const panel = makePanel(['a', 'b']);
     panel.open();

@@ -67,13 +67,12 @@ describe('parseThemeConfig', () => {
     expect(warnings.some((w) => w.includes('不在 options'))).toBe(true);
   });
 
-  it('解析 features 数组，拆出 place / when / options', () => {
+  it('解析 features 数组，拆出 when / options', () => {
     const { config } = parseThemeConfig({
       ...wrap([ITEMS[0]]),
       features: [
         {
           id: 'ripple',
-          place: { tab: 'general', group: 'function' },
           when: { style: 'm3' },
           options: { selector: '.b3-button', duration: 225 },
         },
@@ -83,7 +82,6 @@ describe('parseThemeConfig', () => {
     expect(config?.features).toEqual([
       {
         id: 'ripple',
-        place: { tab: 'general', group: 'function' },
         when: { style: 'm3' },
         options: { selector: '.b3-button', duration: 225 },
       },
@@ -97,18 +95,12 @@ describe('parseThemeConfig', () => {
     expect(warnings.some((w) => w.includes('必须是数组'))).toBe(true);
   });
 
-  it('place 拼错键时警告，不静默当成没写', () => {
-    const { config, warnings } = parseThemeConfig({
+  it('兼容旧配置时忽略已退役的 place，不影响挂载', () => {
+    const { config } = parseThemeConfig({
       ...wrap([ITEMS[0]]),
-      features: [{ id: 'ripple', place: { tabn: 'general' } }],
+      features: [{ id: 'ripple', place: { tab: 'general' } }],
     });
     expect(config?.features).toEqual([{ id: 'ripple' }]);
-    expect(warnings.some((w) => w.includes('place.tab'))).toBe(true);
-  });
-
-  it('place 不是对象时警告', () => {
-    const { warnings } = parseThemeConfig({ ...wrap([ITEMS[0]]), features: [{ id: 'ripple', place: 'x' }] });
-    expect(warnings.some((w) => w.includes('place 不是对象'))).toBe(true);
   });
 
   it('options 不是对象时警告', () => {

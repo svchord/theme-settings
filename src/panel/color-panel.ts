@@ -1,4 +1,5 @@
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
+import { reducedMotion } from '../features/motion';
 import { isHexColor } from '../config/util';
 
 export interface ColorPickerOptions {
@@ -302,17 +303,22 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
  * - 同一个锚点：直接返回，不重开（重开等于把面板连动画一起重放一遍，看着像闪一下）；
  * - 不同锚点：先关旧的，避免两个面板叠在同一位置、两层 box-shadow 叠出更深的阴影。
  */
-let activeClose: (() => void) | null = null;
-let activeAnchor: HTMLElement | null = null;
+let active: { anchor: HTMLElement | null; dispose(): void } | undefined;
+
+export function disposeColorPicker(): void {
+  active?.dispose();
+}
 
 export function openColorPicker(options: ColorPickerOptions): void {
-  if (activeClose && activeAnchor === options.anchor) return;
-  activeClose?.();
+  if (active?.anchor === options.anchor) return;
+  disposeColorPicker();
   ensureStyle();
 
   const panel = document.createElement('div');
   panel.className = PANEL_CLASS;
   panel.setAttribute('role', 'dialog');
+  panel.tabIndex = -1;
+  if (reducedMotion()) panel.style.animation = 'none';
   panel.setAttribute('aria-label', options.title);
 
   let hue = 0;
@@ -383,7 +389,7 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   const commitHex = () => {
     const next = hexValue.value.trim().toLowerCase();
-    if (isHexColor(next)) apply(next, true);
+    if (next !== value && isHexColor(next)) apply(next, true);
     else hexValue.value = value;
   };
   hexValue.addEventListener('change', commitHex);
@@ -422,45 +428,61 @@ export function openColorPicker(options: ColorPickerOptions): void {
   syncLayer(panel);
   positionPanel(panel, options.anchor);
 
-  let closed = false;
-  const close = () => {
-    if (activeClose === close) {
-      activeClose = null;
-      activeAnchor = null;
+  const events = new AbortController();
+  let timer: number | undefined;
+  const dispose = () => {
+    events.abort();
+    window.clearTimeout(timer);
+    panel.remove();
+    if (active?.dispose === dispose) {
+      active = undefined;
+      document.getElementById(STYLE_ID)?.remove();
     }
-    document.removeEventListener('pointerdown', onOutside, true);
-    document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('resize', onResize);
-    if (closed) return;
-    closed = true;
-    /* 面板是自己建的，退场动画可以自己演完再摘节点。 */
-    panel.classList.add(`${PANEL_CLASS}--closing`);
-    panel.addEventListener('animationend', () => panel.remove(), { once: true });
-    /* 动画被 prefers-reduced-motion 关掉时不会有 animationend，兜一个定时。 */
-    window.setTimeout(() => panel.remove(), 200);
   };
-  activeClose = close;
-  activeAnchor = options.anchor;
+  active = { anchor: options.anchor, dispose };
 
-  const onOutside = (event: PointerEvent) => {
-    const target = event.target;
-    if (target instanceof Node && (panel.contains(target) || options.anchor.contains(target))) return;
-    close();
+  const close = (returnFocus: boolean) => {
+    if (events.signal.aborted) return;
+    events.abort();
+    if (active) active.anchor = null;
+    if (returnFocus) options.anchor.focus({ preventScroll: true });
+    if (reducedMotion()) return dispose();
+    panel.inert = true;
+    panel.classList.add(PANEL_CLASS + '--closing');
+    panel.addEventListener('animationend', (event) => {
+      if (event.target === panel && event.animationName === 'theme-settings-panel-exit-fade') dispose();
+    });
+    timer = window.setTimeout(dispose, 200);
   };
 
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
+  const capture = { capture: true, signal: events.signal };
+  done.addEventListener('click', () => close(true), { signal: events.signal });
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      const target = event.target;
+      if (target instanceof Node && (panel.contains(target) || options.anchor.contains(target))) return;
+      close(false);
+    },
+    capture
+  );
+  // 浮层挂在 body 下。宿主弹窗会把 Tab 焦点拉回后面的设置列表。
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
+      event.preventDefault();
       event.stopPropagation();
-      close();
-    }
-  };
-
-  const onResize = () => positionPanel(panel, options.anchor);
-
-  done.addEventListener('click', close);
-  document.addEventListener('pointerdown', onOutside, true);
-  document.addEventListener('keydown', onKey, true);
-  window.addEventListener('resize', onResize);
+      if (event.key === 'Escape') return close(true);
+      const controls = Array.from(panel.querySelectorAll<HTMLElement>('input:enabled, button:enabled'));
+      const index = controls.findIndex((item) => item === document.activeElement);
+      const next = event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length;
+      controls[next]?.focus();
+    },
+    capture
+  );
+  window.addEventListener('resize', () => positionPanel(panel, options.anchor), { signal: events.signal });
 
   apply(options.value, false);
+  panel.focus({ preventScroll: true });
 }

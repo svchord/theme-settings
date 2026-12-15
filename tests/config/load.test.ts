@@ -58,10 +58,20 @@ describe('loadThemeConfig', () => {
     expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([textUrl('My Theme'), configUrl('My Theme')]);
   });
 
+  it('服务器异常与主题未提供配置分开处理', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 }))
+    );
+    const result = await loadThemeConfig('Unavailable');
+    expect(result.config).toBeNull();
+    expect(result.warnings[0]).toContain('500');
+  });
+
   it('配置缺失时返回空结果', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve({ ok: false, json: async () => ({}) } as Response))
+      vi.fn(() => Promise.resolve({ ok: false, status: 404, json: async () => ({}) } as Response))
     );
     await expect(loadThemeConfig('Missing')).resolves.toEqual({ config: null, warnings: [] });
   });

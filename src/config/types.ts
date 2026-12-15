@@ -22,7 +22,7 @@ export interface ConfigItem {
   description?: I18nText;
   default: SettingValue;
   options?: Array<{ value: string; label: I18nText }>;
-  /** feature 自带的设置项可以没有 apply，只用于取值。 */
+  /** 内置开关可以只驱动 feature 的 when 条件。 */
   apply?: ApplyRule;
   showWhen?: Record<string, SettingValue | SettingValue[]>;
   /**
@@ -59,21 +59,8 @@ export interface ConfigTab {
   groups: ConfigGroup[];
 }
 
-/** 设置项要放到的位置；不写表示这个 feature 只挂载、不显示设置项。 */
-export interface FeaturePlacement {
-  tab: string;
-  group?: string;
-}
-
-/**
- * 主题声明一个 feature。
- *
- * place 和 options 分开：place 是插件认的放置指令，options 原样传给 feature，
- * 插件不需要知道任何 feature 的参数名。
- */
 export interface FeatureEntry {
   id: string;
-  place?: FeaturePlacement;
   when?: Record<string, SettingValue | SettingValue[]>;
   options?: Record<string, unknown>;
 }

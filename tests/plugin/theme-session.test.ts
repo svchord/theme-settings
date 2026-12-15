@@ -1,52 +1,193 @@
-import { describe, expect, it } from 'vitest';
-import { ThemeSession } from '@/plugin/theme-session';
-import type { ThemeConfig } from '@/config/types';
+import { describe, expect, it, vi } from 'vitest';
+import { ThemeSession, type ThemeSessionHost } from '@/plugin/theme-session';
+import type { LoadResult, ThemeConfig } from '@/config/types';
 import type { Store } from '@/store';
 import { loadConfig } from '../fixtures';
 
-function makeHost(theme: string, config: ThemeConfig, store: Store) {
-  const applied: unknown[] = [];
-  return {
-    applied,
-    getThemeName: () => theme,
+function setup(store: Store = {}, config: ThemeConfig = loadConfig()) {
+  const host = {
+    getThemeName: () => 'A',
     getEnvValues: () => ({}),
-    loadStore: async () => store,
-    saveStore: async (next: Store) => {
+    loadStore: vi.fn(async () => store),
+    saveStore: vi.fn(async (next: Store) => {
       store = next;
-    },
-    loadConfig: async () => ({ config, warnings: [] }),
-    apply: (_config: ThemeConfig | null, values: Record<string, unknown>) => {
-      applied.push(values);
-      return [];
-    },
+    }),
+    loadConfig: vi.fn(async (_name: string): Promise<LoadResult> => ({ config, warnings: [] })),
+    apply: vi.fn<ThemeSessionHost['apply']>(() => []),
+    changed: vi.fn(),
   };
+  return { host, session: new ThemeSession(host) };
 }
 
 describe('ThemeSession', () => {
-  it('切主题前先把旧主题的 pending 值落盘', async () => {
-    const config = loadConfig();
-    const store: Store = {};
-    const host = makeHost('A', config, store);
-    const session = new ThemeSession(host);
+  it('切换主题时按分区合并已改过的键，保留其余设置', async () => {
+    const { host, session } = setup({ A: { legacy: true }, B: { motion: false } });
     await session.init();
     expect(session.currentValues.density).toBe('comfortable');
-
-    session.setValue('density', 'compact');
+    expect(session.setValue('density', 'compact')).toBe(true);
+    expect(session.setValue('menuAnim', false)).toBe(true);
+    expect(host.apply.mock.lastCall?.[1]).toMatchObject({ density: 'compact', menuAnim: false });
     host.getThemeName = () => 'B';
     await session.refresh();
-
-    expect(store.A.density).toBe('compact');
-    expect(store.B).toBeUndefined();
+    expect(host.saveStore).toHaveBeenCalledExactlyOnceWith({
+      __base__: { menuAnim: false },
+      A: { density: 'compact', legacy: true },
+      B: { motion: false },
+    });
+    expect(session.currentValues).toMatchObject({ density: 'comfortable', menuAnim: false, motion: false });
   });
 
-  it('setValue 会更新内存中的值并触发 apply', async () => {
-    const config = loadConfig();
-    const host = makeHost('A', config, {});
-    const session = new ThemeSession(host);
+  it('配置不可用时只展示内置项，刷新、重载和退出都不裁剪数据', async () => {
+    const { host, session } = setup({ A: { seed: '#aabbcc', sideMerge: false } });
+    host.loadConfig.mockResolvedValue({ config: null, warnings: ['HTTP 500'] });
     await session.init();
-    expect(session.setValue('density', 'compact')).toBe(true);
+    await session.reload();
+    await session.dispose();
+    expect(host.saveStore).not.toHaveBeenCalled();
+    expect(session.currentValues.menuAnim).toBe(true);
+    expect(session.currentWarnings).toEqual(['HTTP 500']);
+  });
+
+  it('配置读取出错可沿用同主题最后一份配置，切到其他主题后不能沿用', async () => {
+    const { host, session } = setup({ A: { density: 'compact' }, B: { legacy: true } });
+    await session.init();
+    host.loadConfig.mockResolvedValue({ config: null, warnings: ['bad JSON'] });
+    await session.refresh(true);
     expect(session.currentValues.density).toBe('compact');
-    expect(host.applied.at(-1)).toMatchObject({ density: 'compact' });
+    host.getThemeName = () => 'B';
+    await session.refresh();
+    expect(session.currentValues.density).toBeUndefined();
+    session.setValue('dockAnim', false);
     await session.flush();
+    expect(host.saveStore).toHaveBeenCalledExactlyOnceWith({
+      __base__: { dockAnim: false },
+      A: { density: 'compact' },
+      B: { legacy: true },
+    });
+  });
+
+  it('切换中第二次刷新不能把 A 的配置配给 B，也不能重放过时结果', async () => {
+    const { host, session } = setup({ B: { onlyB: false } });
+    await session.init();
+    host.getThemeName = () => 'B';
+    const config = loadConfig();
+    config.tabs[0].groups[0].items = [{ id: 'onlyB', type: 'switch', title: 'B', default: true }];
+    let resolve!: (result: LoadResult) => void;
+    host.loadConfig.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        })
+    );
+    host.loadConfig.mockResolvedValueOnce({ config, warnings: [] });
+    const first = session.refresh();
+    await session.refresh();
+    resolve({ config: loadConfig(), warnings: ['stale'] });
+    await first;
+    expect(session.currentValues.onlyB).toBe(false);
+    expect(session.currentValues.density).toBeUndefined();
+    expect(session.currentWarnings).toEqual([]);
+    expect(host.saveStore).not.toHaveBeenCalled();
+    expect(host.changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('会话卸载后不应用尚未返回的配置', async () => {
+    const { host, session } = setup();
+    await session.init();
+    const late = session.refresh(true);
+    await session.dispose();
+    await late;
+    expect(host.apply).toHaveBeenCalledTimes(1);
+    expect(host.changed).toHaveBeenCalledTimes(1);
+    expect(session.setValue('menuAnim', false)).toBe(false);
+  });
+
+  it('环境变化只重算一次，不发请求不写入强制值', async () => {
+    const { host, session } = setup();
+    await session.init();
+    session.updateEnv({ 'env.toolbarMerge': false });
+    expect(host.loadConfig).toHaveBeenCalledTimes(1);
+    expect(host.loadStore).toHaveBeenCalledTimes(1);
+    expect(host.apply).toHaveBeenCalledTimes(2);
+    expect(session.currentEnv).toEqual({ 'env.toolbarMerge': false });
+    expect(session.currentValues.tabStyle).toBe('chrome');
+    await session.dispose();
+    expect(host.saveStore).not.toHaveBeenCalled();
+  });
+
+  it('读取存储失败时先保留修改，恢复后合并，不用空对象覆盖其他主题', async () => {
+    const { host, session } = setup({ B: { enabled: true }, A: { motion: false } });
+    host.loadStore.mockRejectedValueOnce(new Error('read')).mockRejectedValueOnce(new Error('read'));
+    await session.init();
+    session.setValue('density', 'compact');
+    await session.flush();
+    expect(host.saveStore).not.toHaveBeenCalled();
+    expect(session.currentWarnings[0]).toContain('读取设置失败');
+    await session.flush();
+    expect(host.saveStore).toHaveBeenCalledExactlyOnceWith({
+      B: { enabled: true },
+      A: { motion: false, density: 'compact' },
+    });
+    expect(session.currentValues.motion).toBe(false);
+    expect(session.currentWarnings).toEqual([]);
+  });
+
+  it('保存失败后保留修改，与跨窗口新值合并后重试', async () => {
+    const { host, session } = setup();
+    await session.init();
+    session.setValue('density', 'compact');
+    host.saveStore.mockRejectedValueOnce(new Error('save'));
+    await session.flush();
+    expect(session.currentWarnings[0]).toContain('保存设置失败');
+    host.loadStore.mockResolvedValueOnce({ A: { motion: false } });
+    await session.reload();
+    expect(session.currentValues).toMatchObject({ density: 'compact', motion: false });
+    await session.flush();
+    expect(host.saveStore).toHaveBeenLastCalledWith({ A: { density: 'compact', motion: false } });
+    expect(session.currentWarnings).toEqual([]);
+  });
+
+  it('一次写入完成后不再用已确认的键覆盖另一窗口的同分区修改', async () => {
+    const { host, session } = setup();
+    await session.init();
+    let done!: () => void;
+    host.saveStore.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          done = resolve;
+        })
+    );
+    session.setValue('motion', false);
+    const slow = session.flush();
+    await Promise.resolve();
+    session.setValue('density', 'compact');
+    host.loadStore.mockResolvedValueOnce({ A: { motion: true } });
+    const reload = session.reload();
+    done();
+    await Promise.all([slow, reload]);
+    expect(host.saveStore).toHaveBeenLastCalledWith({ A: { motion: true, density: 'compact' } });
+    expect(session.currentValues).toMatchObject({ motion: true, density: 'compact' });
+  });
+
+  it('慢速写入不能确认后来产生的新值，写请求依次完成', async () => {
+    const { host, session } = setup();
+    await session.init();
+    let done!: () => void;
+    host.saveStore.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          done = resolve;
+        })
+    );
+    session.setValue('motion', false);
+    const slow = session.flush();
+    await Promise.resolve();
+    session.setValue('motion', true);
+    const next = session.flush();
+    expect(host.saveStore).toHaveBeenCalledTimes(1);
+    done();
+    await Promise.all([slow, next]);
+    expect(host.saveStore).toHaveBeenNthCalledWith(1, { A: { motion: false } });
+    expect(host.saveStore).toHaveBeenNthCalledWith(2, { A: { motion: true } });
   });
 });

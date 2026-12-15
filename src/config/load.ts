@@ -39,7 +39,8 @@ export async function loadThemeConfig(themeName: string): Promise<LoadResult> {
   } catch (error) {
     return { config: null, warnings: [`读取主题配置失败：${String(error)}`] };
   }
-  if (!response.ok) return { config: null, warnings: [] };
+  if (response.status === 404) return { config: null, warnings: [] };
+  if (!response.ok) return { config: null, warnings: ['读取主题配置失败，HTTP ' + response.status] };
 
   let raw: unknown;
   try {

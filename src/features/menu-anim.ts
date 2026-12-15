@@ -1,3 +1,4 @@
+import { menuDuration, onFadeOut } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import menuAnimCss from './menu-anim.scss?inline';
@@ -19,9 +20,6 @@ import menuAnimCss from './menu-anim.scss?inline';
  * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 motion.scss 的兜底，
  * 换主题照样有动画。
  */
-const ENTER_DURATION = 420;
-const EXIT_DURATION = 149;
-
 const ENTERING_CLASS = 'theme-menu--entering';
 const CLOSING_CLASS = 'theme-menu--closing';
 const MEASURING_ATTR = 'data-theme-menu-measuring';
@@ -31,23 +29,6 @@ const MIN_SIZE = 8;
 
 let pointerX = 0;
 let pointerY = 0;
-
-/** 把 CSS 时间值（"420ms" / "0.42s"）转成毫秒。 */
-function parseDuration(raw: string, fallback: number): number {
-  const value = raw.trim();
-  if (!value) return fallback;
-  const num = Number.parseFloat(value);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
-  return value.endsWith('ms') ? num : num * 1000;
-}
-
-function timingOf(el: HTMLElement): { enter: number; exit: number } {
-  const cs = getComputedStyle(el);
-  return {
-    enter: parseDuration(cs.getPropertyValue('--ts-menu-enter-duration'), ENTER_DURATION),
-    exit: parseDuration(cs.getPropertyValue('--ts-menu-exit-duration'), EXIT_DURATION),
-  };
-}
 
 function setEntering(menu: HTMLElement, on: boolean): void {
   menu.classList.toggle(ENTERING_CLASS, on);
@@ -66,14 +47,10 @@ function placeOrigin(menu: HTMLElement): boolean {
   return true;
 }
 
-function clearClones(): void {
-  for (const clone of document.querySelectorAll(`[${CLONE_ATTR}]`)) clone.remove();
-}
-
-/** 复制一份菜单原地演退场；真的那份交给宿主照常处理。 */
-function playExit(menu: HTMLElement, exitMs: number): void {
-  setEntering(menu, false);
-  clearClones();
+/** 宿主 remove 会同步清空内容，退场只能保留当时的快照。 */
+function playExit(menu: HTMLElement): (() => void) | undefined {
+  const exitMs = menuDuration(menu, 'exit');
+  if (!exitMs || menu.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) return;
   const rect = menu.getBoundingClientRect();
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return;
 
@@ -91,6 +68,7 @@ function playExit(menu: HTMLElement, exitMs: number): void {
   clone.setAttribute('aria-hidden', 'true');
   clone.style.cssText = [
     'position: fixed',
+    `--ts-menu-exit-duration: ${exitMs}ms`,
     `left: ${rect.left}px`,
     `top: ${rect.top}px`,
     `width: ${rect.width}px`,
@@ -101,10 +79,8 @@ function playExit(menu: HTMLElement, exitMs: number): void {
     'pointer-events: none',
   ].join('; ');
 
-  const drop = () => clone.remove();
-  clone.addEventListener('animationend', drop, { once: true });
   document.body.append(clone);
-  window.setTimeout(drop, exitMs + 120);
+  return onFadeOut(clone, exitMs, () => clone.remove());
 }
 
 export const menuAnimFeature: ThemeFeature = {
@@ -123,6 +99,8 @@ export const menuAnimFeature: ThemeFeature = {
 
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
     const disposables: (() => void)[] = [];
+    let endEntry: (() => void) | undefined;
+    let endExit: (() => void) | undefined;
     if (menu) {
       const patch = (
         name: string,
@@ -133,7 +111,7 @@ export const menuAnimFeature: ThemeFeature = {
         const wrapped = build(original as (...args: unknown[]) => unknown);
         menu[name] = wrapped;
         disposables.push(() => {
-          menu[name] = original;
+          if (menu[name] === wrapped) menu[name] = original;
         });
       };
       const elementOf = (self: { element?: Element }) => (self.element instanceof HTMLElement ? self.element : null);
@@ -143,14 +121,22 @@ export const menuAnimFeature: ThemeFeature = {
         'popup',
         (original) =>
           function popup(this: { element?: Element }, ...args: unknown[]) {
+            endEntry?.();
             const result = original.apply(this, args);
+            endExit?.();
+            endExit = undefined;
             const el = elementOf(this);
-            if (el) {
-              const { enter } = timingOf(el);
-              if (placeOrigin(el)) {
-                window.setTimeout(() => {
-                  if (el.isConnected && !el.classList.contains('fn__none')) setEntering(el, false);
-                }, enter + 32);
+            if (el && !el.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) {
+              const duration = menuDuration(el, 'enter');
+              const origin = el.style.transformOrigin;
+              if (duration && placeOrigin(el)) {
+                const timer = window.setTimeout(() => setEntering(el, false), duration + 32);
+                endEntry = () => {
+                  window.clearTimeout(timer);
+                  setEntering(el, false);
+                  el.style.transformOrigin = origin;
+                  endEntry = undefined;
+                };
               }
             }
             return result;
@@ -163,7 +149,12 @@ export const menuAnimFeature: ThemeFeature = {
         (original) =>
           function remove(this: { element?: Element }, ...args: unknown[]) {
             const el = elementOf(this);
-            if (el) playExit(el, timingOf(el).exit);
+            endExit?.();
+            if (el) {
+              setEntering(el, false);
+              endExit = playExit(el);
+            }
+            endEntry?.();
             return original.apply(this, args);
           }
       );
@@ -192,7 +183,8 @@ export const menuAnimFeature: ThemeFeature = {
         document.removeEventListener('pointermove', listener, true);
         document.removeEventListener('pointerdown', listener, true);
         for (const undo of disposables) undo();
-        clearClones();
+        endEntry?.();
+        endExit?.();
       })
     );
   },

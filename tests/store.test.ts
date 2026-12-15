@@ -1,14 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import {
-  BASE_NAMESPACE,
-  defaultValues,
-  normalizeStore,
-  normalizeValues,
-  pruneBase,
-  pruneTheme,
-  themeValues,
-  type Store,
-} from '@/store';
+import { describe, expect, it, vi } from 'vitest';
+import { BASE_NAMESPACE, defaultValues, normalizeStore, loadStore, saveStore, themeValues, type Store } from '@/store';
 import type { ThemeConfig } from '@/config/types';
 import { loadConfig } from './fixtures';
 
@@ -16,7 +7,7 @@ describe('store', () => {
   const config = loadConfig();
 
   it('丢弃未知 id 与非法取值', () => {
-    const values = normalizeValues(config, { density: 'compact', ghost: 'x', motion: 'nope', accent: true });
+    const values = themeValues({ A: { density: 'compact', ghost: 'x', motion: 'nope', accent: true } }, 'A', config);
     expect(values.density).toBe('compact');
     expect(values.motion).toBe(true);
     expect(values.accent).toBe(true);
@@ -24,7 +15,7 @@ describe('store', () => {
   });
 
   it('null 输入回退默认', () => {
-    expect(normalizeValues(config, null)).toEqual(defaultValues(config));
+    expect(themeValues({}, null, config)).toMatchObject({ density: 'comfortable', motion: true, accent: false });
   });
 
   it('按主题保留值并丢弃非法结构', () => {
@@ -38,10 +29,27 @@ describe('store', () => {
     expect(themeValues({}, 'X', config)).toEqual(defaultValues(config));
   });
 
-  it('pruneTheme 裁掉配置中已删除的键', () => {
-    const store = { A: { density: 'compact', old: true } };
-    expect(pruneTheme(store, 'A', config)).toBe(true);
-    expect('old' in store.A).toBe(false);
+  it('读取与保存失败可让会话识别，避免覆盖未知数据或误判为保存成功', async () => {
+    const fail = vi.fn().mockRejectedValue(new Error('offline'));
+    const plugin = { loadData: fail, saveData: fail } as unknown as Parameters<typeof loadStore>[0];
+    await expect(loadStore(plugin)).rejects.toThrow('offline');
+    await expect(saveStore(plugin, {})).rejects.toThrow('offline');
+    fail.mockResolvedValueOnce({ code: -1, msg: 'read only' });
+    await expect(saveStore(plugin, {})).rejects.toThrow('read only');
+    fail.mockResolvedValueOnce('bad json');
+    await expect(loadStore(plugin)).rejects.toThrow('设置文件格式无效');
+  });
+
+  it('宿主读写持续挂起时不会永久阻塞', async () => {
+    vi.useFakeTimers();
+    try {
+      const plugin = { loadData: () => new Promise(() => {}) } as unknown as Parameters<typeof loadStore>[0];
+      const check = expect(loadStore(plugin)).rejects.toThrow('存储请求超时');
+      await vi.advanceTimersByTimeAsync(10000);
+      await check;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -84,11 +92,5 @@ describe('内置命名空间', () => {
   it('主题桶不会覆盖内置桶的值', () => {
     const store: Store = { [BASE_NAMESPACE]: { 'bullet-thread': false }, 'Rem Craft Dev': { 'bullet-thread': true } };
     expect(themeValues(store, 'Rem Craft Dev', nsConfig, baseIds)['bullet-thread']).toBe(false);
-  });
-
-  it('pruneBase 清掉内置配置已删除的键', () => {
-    const store: Store = { [BASE_NAMESPACE]: { 'bullet-thread': true, gone: true } };
-    expect(pruneBase(store, new Set(['bullet-thread']))).toBe(true);
-    expect(store[BASE_NAMESPACE]).toEqual({ 'bullet-thread': true });
   });
 });

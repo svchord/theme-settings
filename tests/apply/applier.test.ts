@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ThemeApplier, VARS_CHANGED_EVENT } from '@/apply/applier';
 import { parseThemeConfig } from '@/config/parse';
 import { loadConfig, wrap } from '../fixtures';
 
 describe('ThemeApplier', () => {
   const config = loadConfig();
+  afterEach(() => document.getElementById('theme-settings-vars')?.remove());
 
   it('默认值不写属性，非默认值写属性', () => {
     const root = document.createElement('div');
@@ -114,9 +115,19 @@ describe('ThemeApplier', () => {
     };
     document.addEventListener(VARS_CHANGED_EVENT, listener);
     applier.apply(config, { density: 'compact', motion: false, 'compact-radius': 'large', accent: true });
-    document.removeEventListener(VARS_CHANGED_EVENT, listener);
+    expect(count).toBe(1);
+    const style = document.getElementById('theme-settings-vars');
+    const mutations = new MutationObserver(() => {});
+    mutations.observe(root, { attributes: true });
+    applier.apply(config, { density: 'compact', motion: true, 'compact-radius': 'large', accent: true });
+    expect(mutations.takeRecords().map((record) => record.attributeName)).toEqual(['data-theme-motion']);
+    mutations.disconnect();
+    expect(document.getElementById('theme-settings-vars')).toBe(style);
+    expect(count).toBe(1);
     applier.reset();
-    expect(count).toBeGreaterThan(0);
+    applier.reset();
+    document.removeEventListener(VARS_CHANGED_EVENT, listener);
+    expect(count).toBe(2);
   });
 
   it('reset 清掉自己写过的一切', () => {

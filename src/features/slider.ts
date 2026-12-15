@@ -41,7 +41,6 @@ function ratioOf(input: HTMLInputElement): number {
  */
 export const sliderFeature: ThemeFeature = {
   id: 'slider',
-  title: { default: 'Slider', 'zh-CN': '滑块' },
   mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
@@ -55,27 +54,42 @@ export const sliderFeature: ThemeFeature = {
       }
     >();
 
+    const parents = new Map<HTMLElement, { count: number; original: Map<string, string> }>();
     const resizeObserver =
       typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleSyncAll()) : undefined;
 
     const removeVisual = (input: HTMLInputElement): void => {
       const visual = visuals.get(input);
       if (!visual) return;
+      input.classList.remove(ENHANCED_CLASS);
+      input.removeAttribute(OWNER_ATTRIBUTE);
+      resizeObserver?.unobserve(input);
       visual.span.remove();
       visual.active.remove();
       visual.inactive.remove();
       visuals.delete(input);
-      for (const name of [...GEOMETRY_PROPERTIES, ...THEME_PROPERTIES, COLOR_PROPERTY]) {
-        visual.parent.style.removeProperty(name);
+      const parent = visual.parent;
+      const saved = parents.get(parent);
+      if (!saved || --saved.count > 0) return;
+      resizeObserver?.unobserve(parent);
+      for (const [name, value] of saved.original) {
+        if (name === 'position' && parent.style.position !== 'relative') continue;
+        parent.style.setProperty(name, value);
       }
-      input.classList.remove(ENHANCED_CLASS);
+      parents.delete(parent);
     };
 
-    const syncVisual = (input: HTMLInputElement): void => {
+    const sync = (input: HTMLInputElement): void => {
       const parent = input.parentElement;
-      if (!parent) return;
-      let visual = visuals.get(input);
-      if (!visual) {
+      if (!parent || !root.contains(input)) return removeVisual(input);
+      const visual = visuals.get(input);
+      if (
+        visual &&
+        (visual.parent !== parent ||
+          [visual.span, visual.active, visual.inactive].some((el) => el.parentElement !== parent))
+      )
+        removeVisual(input);
+      if (!visuals.has(input)) {
         /* 热重载或页面重绘会留下没人认领的装饰层（visuals 已随旧模块销毁），
          * 不清掉会和新元素叠成两份、把轨道宽度盖成 0。装饰层按 input 的
          * 归属标记区分，同一父级下其它滑块的装饰层不受影响。 */
@@ -85,7 +99,20 @@ export const sliderFeature: ThemeFeature = {
             continue;
           if (orphan.getAttribute(OWNER_ATTRIBUTE) === currentOwner) orphan.remove();
         }
-        if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+        const saved = parents.get(parent);
+        if (saved) saved.count += 1;
+        else {
+          const properties = [...GEOMETRY_PROPERTIES, ...THEME_PROPERTIES, COLOR_PROPERTY];
+          const original = new Map<string, string>(
+            properties.map((name) => [name, parent.style.getPropertyValue(name)])
+          );
+          if (getComputedStyle(parent).position === 'static') {
+            original.set('position', parent.style.position);
+            parent.style.position = 'relative';
+          }
+          parents.set(parent, { count: 1, original });
+          resizeObserver?.observe(parent);
+        }
         const span = document.createElement('span');
         span.className = 'theme-slider-thumb-visual';
         span.setAttribute('aria-hidden', 'true');
@@ -110,8 +137,8 @@ export const sliderFeature: ThemeFeature = {
         for (const element of [active, inactive, span]) element.setAttribute(OWNER_ATTRIBUTE, owner);
 
         parent.append(active, inactive, span);
-        visual = { span, parent, active, inactive };
-        visuals.set(input, visual);
+        visuals.set(input, { span, parent, active, inactive });
+        resizeObserver?.observe(input);
       }
 
       /* 只写测量值，不写视觉公式：轨道和手柄的位置由主题用 CSS calc 从
@@ -126,47 +153,26 @@ export const sliderFeature: ThemeFeature = {
       parent.style.setProperty('--slider-along', along + 'px');
       parent.style.setProperty('--slider-across', across + 'px');
       parent.style.setProperty(RATIO_PROPERTY, ratioOf(input).toFixed(4));
+      const style = getComputedStyle(input);
       for (const name of THEME_PROPERTIES) {
-        const value = getComputedStyle(input).getPropertyValue(name).trim();
+        const value = style.getPropertyValue(name).trim();
         if (value) parent.style.setProperty(name, value);
       }
       /* 镜像 input 的 color：手柄是 input 的兄弟元素，继承不到它自己的
        * color，主题只能从父级取。 */
-      parent.style.setProperty('--slider-color', getComputedStyle(input).color);
-      resizeObserver?.observe(input);
-      resizeObserver?.observe(parent);
+      parent.style.setProperty(COLOR_PROPERTY, style.color);
+      // 主题凭这个标记隐藏原生轨道；替代节点与几何未就绪时要保留原生视觉。
+      if (!input.classList.contains(ENHANCED_CLASS)) input.classList.add(ENHANCED_CLASS);
     };
 
-    const sync = (input: HTMLInputElement): void => {
-      input.classList.add(ENHANCED_CLASS);
-      syncVisual(input);
-    };
-
-    const matches = (target: Element): boolean => {
-      try {
-        return target.matches(selector);
-      } catch {
-        return false;
-      }
-    };
-
-    const hasMatchingDescendant = (node: Element): boolean => {
-      try {
-        return node.querySelector(selector) !== null;
-      } catch {
-        return false;
-      }
-    };
+    const matches = (target: Element) => target.matches(selector);
+    const hasMatchingDescendant = (node: Element) => node.querySelector(selector) !== null;
 
     const syncAll = (): void => {
-      let found: NodeListOf<HTMLInputElement>;
-      try {
-        found = root.querySelectorAll<HTMLInputElement>(selector);
-      } catch {
-        return;
-      }
+      const found = root.querySelectorAll<HTMLInputElement>(selector);
       const current = new Set<HTMLInputElement>();
       for (const input of found) {
+        if (!(input instanceof HTMLInputElement)) continue;
         current.add(input);
         sync(input);
       }
@@ -176,8 +182,8 @@ export const sliderFeature: ThemeFeature = {
     };
 
     const onInput = (event: Event): void => {
-      if (!(event.target instanceof Element) || !matches(event.target)) return;
-      sync(event.target as HTMLInputElement);
+      if (!(event.target instanceof HTMLInputElement) || !matches(event.target)) return;
+      sync(event.target);
       /* 捕获阶段先于面板写调色板变量，这里读到的还是旧色；下一拍再整体重读一次，
          其余滑块的 thumb 颜色也才能跟上。 */
       scheduleSyncAll();
@@ -259,8 +265,14 @@ export const sliderFeature: ThemeFeature = {
         if (record.type === 'attributes') {
           const target = record.target;
           if (!(target instanceof Element)) continue;
-          if (matches(target) || isBarLabel(target)) return scheduleSyncAll();
+          // 明暗改变只替换主题令牌，插件变量 CSS 相同时不会再广播。
+          if (target === root || matches(target) || isBarLabel(target)) return scheduleSyncAll();
           continue;
+        }
+        for (const node of record.removedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.hasAttribute(OWNER_ATTRIBUTE) || matches(node) || hasMatchingDescendant(node))
+            return scheduleSyncAll();
         }
         for (const node of record.addedNodes) {
           if (!(node instanceof Element)) continue;
@@ -272,7 +284,7 @@ export const sliderFeature: ThemeFeature = {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['min', 'max', 'value', LABEL_ATTRIBUTE],
+      attributeFilter: ['min', 'max', 'value', LABEL_ATTRIBUTE, 'data-theme-mode'],
     });
     disposables.add(
       toDisposable(() => {

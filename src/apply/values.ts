@@ -11,8 +11,15 @@ export function resolveValue(item: ConfigItem, values: SettingValues): SettingVa
   return item.options?.some((option) => option.value === value) ? value : item.default;
 }
 
+const itemsByConfig = new WeakMap<ThemeConfig, Map<string, ConfigItem>>();
+
 export function findItem(config: ThemeConfig, id: string): ConfigItem | undefined {
-  return allItems(config).find((item) => item.id === id);
+  let index = itemsByConfig.get(config);
+  if (!index) {
+    index = new Map(allItems(config).map((item) => [item.id, item]));
+    itemsByConfig.set(config, index);
+  }
+  return index.get(id);
 }
 
 /**
@@ -22,12 +29,12 @@ export function findItem(config: ThemeConfig, id: string): ConfigItem | undefine
  * tabStyle 钉成 classic），下游的 showWhen / feature 挂载条件要跟着钉住后的值走，
  * 否则属性写的是 classic、feature 却还按 chrome 挂着，两边对不上。
  */
-function matchesWhen(
+export function matchesWhen(
   when: Record<string, SettingValue | SettingValue[]>,
   config: ThemeConfig,
   values: SettingValues,
   env: SettingValues,
-  stack: ReadonlySet<string>
+  stack: ReadonlySet<string> = new Set()
 ): boolean {
   for (const [depId, expected] of Object.entries(when)) {
     const allowed = Array.isArray(expected) ? expected : [expected];

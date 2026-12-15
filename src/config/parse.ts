@@ -4,7 +4,6 @@ import type {
   ConfigGroup,
   ConfigTab,
   FeatureEntry,
-  FeaturePlacement,
   I18nText,
   LoadResult,
   SettingValue,
@@ -55,11 +54,10 @@ function parseShowWhen(raw: unknown): Record<string, SettingValue | SettingValue
     if (typeof value === 'boolean' || typeof value === 'string') {
       result[key] = value;
     } else if (Array.isArray(value)) {
-      const list = value.filter(
-        (entry): entry is SettingValue => typeof entry === 'string' || typeof entry === 'boolean'
-      );
-      if (list.length) result[key] = list;
-    }
+      if (!value.length || !value.every((entry) => typeof entry === 'string' || typeof entry === 'boolean'))
+        return undefined;
+      result[key] = value;
+    } else return undefined;
   }
   return Object.keys(result).length ? result : undefined;
 }
@@ -209,22 +207,6 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   };
 }
 
-function parsePlacement(raw: unknown, id: string, warnings: string[]): FeaturePlacement | undefined {
-  if (raw === undefined) return undefined;
-  if (!isRecord(raw)) {
-    warnings.push(`功能 "${id}" 的 place 不是对象，已忽略`);
-    return undefined;
-  }
-  const tab = raw['tab'];
-  if (typeof tab !== 'string' || !tab) {
-    /* 不能静默返回 undefined：上层会当成「没写 place」，警告文案就指错了。 */
-    warnings.push(`功能 "${id}" 的 place.tab 缺失或非法，已忽略`);
-    return undefined;
-  }
-  const group = raw['group'];
-  return typeof group === 'string' && group ? { tab, group } : { tab };
-}
-
 function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) {
@@ -248,16 +230,16 @@ function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undef
       warnings.push(`feature "${id}" 重复，后一个已跳过`);
       continue;
     }
+    const when = parseShowWhen(value['when']);
+    if (value['when'] !== undefined && !when) {
+      warnings.push(`功能 "${id}" 的 when 不是对象或没有有效条件，已跳过此功能`);
+      continue;
+    }
     seen.add(id);
-
-    const place = parsePlacement(value['place'], id, warnings);
-    const when = isRecord(value['when']) ? (value['when'] as Record<string, SettingValue | SettingValue[]>) : undefined;
-    if (value['when'] !== undefined && !when) warnings.push(`功能 "${id}" 的 when 不是对象，已忽略`);
     const options = isRecord(value['options']) ? value['options'] : undefined;
     if (value['options'] !== undefined && !options) warnings.push(`功能 "${id}" 的 options 不是对象，已忽略`);
     entries.push({
       id,
-      ...(place ? { place } : {}),
       ...(when ? { when } : {}),
       ...(options ? { options } : {}),
     });
@@ -287,7 +269,6 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
       seenItems.add(item.id);
       parsed.push(item);
     }
-    /* 空 items 不报警告：占位组（等着 feature 填充）本来就该是空的。 */
     return parsed;
   };
 
@@ -304,8 +285,6 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
       const groupId =
         typeof rawGroup['id'] === 'string' && ID_PATTERN.test(rawGroup['id']) ? rawGroup['id'] : undefined;
       const items = parseItems(rawGroup['items']);
-      /* 空组要留着：feature 用 place.group 指过来，组里暂时没 items 是正常的，
-       * 丢掉会让所有指向它的 feature 都变成「group 不存在」。 */
       if (!items.length && !groupId) continue;
       groups.push({
         ...(groupId ? { id: groupId } : {}),

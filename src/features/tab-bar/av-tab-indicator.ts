@@ -1,3 +1,4 @@
+import { parseDuration, reducedMotion } from '../motion';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
@@ -22,31 +23,22 @@ const CSS = '.av__views > .layout-tab-bar[data-ts-av-indicator]::after{opacity:0
 const BAR = '.av__views > .layout-tab-bar';
 const ITEM = '.av__views > .layout-tab-bar .item';
 const HIDE_ATTR = 'data-ts-av-indicator';
-const HEIGHT = 3;
-/** 和 CSS 里的 HorizontalTextPadding 一致：指示条只盖内容宽。 */
-const INSET = 16;
-const MIN_WIDTH = 24;
-const DURATION = 450;
 const EASING =
   'linear(0, 0.0214, 0.076, 0.1517, 0.2394, 0.3318, 0.4238, 0.5119, 0.5937, 0.6676, 0.7331, 0.79, 0.8386, 0.8793, 0.9128, 0.94, 0.9615, 0.9782, 0.9908, 1.0001, 1.0066, 1.011, 1.0136, 1.0149, 1.0152, 1.0148, 1.0139, 1.0127, 1.0114, 1.01, 1.0086, 1.0072, 1.006, 1.0049, 1.0039, 1.0031, 1.0024, 1.0018, 1.0013, 1.0009, 1)';
-/** 宿主没换头部（点了没切）时别让浮层一直挂着。 */
-const GIVE_UP = 800;
 
-interface Box {
-  left: number;
-  width: number;
-  top: number;
-}
-
-function indicatorBox(item: HTMLElement, bar: HTMLElement): Box {
-  const itemRect = item.getBoundingClientRect();
-  const barRect = bar.getBoundingClientRect();
+function metrics(bar: HTMLElement) {
+  const style = getComputedStyle(bar);
+  const read = (key: string) => style.getPropertyValue('--ts-tab-indicator-' + key).trim();
+  const px = (key: string, fallback: number) => {
+    const value = read(key);
+    return /^\d*\.?\d+px$/.test(value) ? Number.parseFloat(value) : fallback;
+  };
   return {
-    left: itemRect.left + INSET,
-    width: Math.max(MIN_WIDTH, itemRect.width - INSET * 2),
-    /* ::after 的 bottom:0 落在条的 padding box 底部，比 border-box 高 1px。
-       取整：3px 的细条落在半像素上会被抗锯齿摊成 4 行，看着就是"变高、变糊"。 */
-    top: Math.round(barRect.bottom - 1 - HEIGHT),
+    duration: parseDuration(read('duration'), 450),
+    easing: read('easing') || EASING,
+    height: px('height', 3),
+    inset: px('inset', 16),
+    minWidth: px('min-width', 24),
   };
 }
 
@@ -54,88 +46,77 @@ export const avTabIndicatorFeature: ThemeFeature = {
   id: 'av-tab-indicator',
   mount({ disposables }) {
     disposables.add(insertStyle(STYLE_ID, CSS));
-
-    let overlay: HTMLElement | null = null;
-    let observer: MutationObserver | null = null;
-    let timer = 0;
-
-    const stop = (): void => {
-      if (timer) {
-        window.clearTimeout(timer);
-        timer = 0;
-      }
-      observer?.disconnect();
-      observer = null;
-      overlay?.remove();
-      overlay = null;
-      for (const bar of document.querySelectorAll<HTMLElement>(`[${HIDE_ATTR}]`)) bar.removeAttribute(HIDE_ATTR);
-    };
-
-    const start = (event: MouseEvent): void => {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const item = target.closest<HTMLElement>(ITEM);
+    let stop: (() => void) | undefined;
+    const start = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const item = event.target.closest<HTMLElement>(ITEM);
       if (!item || item.classList.contains('item--focus')) return;
       const bar = item.closest<HTMLElement>(BAR);
       const current = bar?.querySelector<HTMLElement>('.item--focus');
       if (!bar || !current) return;
 
-      stop();
-      const from = indicatorBox(current, bar);
-      /* 目标就是被点的那一条：它的矩形点击时已经知道，不用等宿主重排。 */
-      const to = indicatorBox(item, bar);
-      /* 旧条那条先藏掉：它要等宿主换完头部才消失，这段时间会和浮层叠成两条。 */
-      bar.setAttribute(HIDE_ATTR, '');
+      stop?.();
+      if (reducedMotion()) return;
+      const { duration, easing, height, inset, minWidth } = metrics(bar);
+      if (!duration || !height) return;
+      const box = (tab: HTMLElement) => {
+        const rect = tab.getBoundingClientRect();
+        return { left: `${rect.left + inset}px`, width: `${Math.max(minWidth, rect.width - inset * 2)}px` };
+      };
+      // ::after 对齐 padding box，1px 分隔线在它下方。像素取整避免细线模糊。
+      const top = Math.round(bar.getBoundingClientRect().bottom - 1 - height);
       const el = document.createElement('span');
       el.className = 'theme-av-indicator';
-      el.style.cssText = [
-        'position: fixed',
-        `left: ${from.left}px`,
-        `top: ${from.top}px`,
-        `width: ${from.width}px`,
-        `height: ${HEIGHT}px`,
-        /* Compose 的 ActiveIndicatorShape 是 RoundedCornerShape(3.dp)——四角都圆。 */
-        'border-radius: 3px',
-        'background: var(--b3-theme-primary)',
-        'pointer-events: none',
-        'z-index: 10',
-      ].join('; ');
+      el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = `position:fixed;top:${top}px;height:${height}px;border-radius:${height}px;background:var(--b3-theme-primary);pointer-events:none;z-index:10`;
+      const frames = [box(current), box(item)];
       document.body.append(el);
-      overlay = el;
+      const anim = el.animate(frames, { duration, easing, fill: 'both' });
 
-      let next: HTMLElement | null = null;
-      const anim = el.animate(
-        [
-          { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px` },
-          { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px` },
-        ],
-        { duration: DURATION, easing: EASING, fill: 'forwards' }
-      );
-      anim.onfinish = () => {
-        next?.removeAttribute(HIDE_ATTR);
-        el.remove();
-        overlay = null;
-      };
-
-      /* 宿主换的是整块头部：新的一条挂上来时（微任务，早于绘制）先把 CSS 那条藏掉。 */
-      observer = new MutationObserver(() => {
-        const found = document.querySelector<HTMLElement>(BAR);
-        if (!found || found === bar || found === next) return;
-        next = found;
-        next.setAttribute(HIDE_ATTR, '');
-        observer?.disconnect();
-        observer = null;
+      // 同一文档里可以有多个数据库，只有原视图所在块新插入的页签栏需要隐藏。
+      const owner =
+        bar.closest('[data-type="NodeAttributeView"]') ??
+        bar.closest('.av') ??
+        bar.closest('.av__header')?.parentElement ??
+        bar.parentElement?.parentElement;
+      let hidden = bar;
+      hidden.setAttribute(HIDE_ATTR, '');
+      const observer = new MutationObserver((records) => {
+        if (hidden.isConnected) return;
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (!(node instanceof HTMLElement) || !node.isConnected) continue;
+            const next = node.matches(BAR) ? node : node.querySelector<HTMLElement>(BAR);
+            if (!next) continue;
+            hidden.removeAttribute(HIDE_ATTR);
+            hidden = next;
+            hidden.setAttribute(HIDE_ATTR, '');
+            return;
+          }
+        }
       });
-      observer.observe(document.body, { childList: true, subtree: true });
-      timer = window.setTimeout(stop, GIVE_UP);
+      if (owner) observer.observe(owner, { childList: true, subtree: true });
+
+      const finish = () => {
+        if (stop !== finish) return;
+        stop = undefined;
+        observer.disconnect();
+        window.clearTimeout(timer);
+        anim.onfinish = anim.oncancel = null;
+        anim.cancel();
+        el.remove();
+        hidden.removeAttribute(HIDE_ATTR);
+      };
+      stop = finish;
+      anim.onfinish = anim.oncancel = finish;
+      const timer = window.setTimeout(finish, duration + 350);
     };
 
     document.addEventListener('click', start, true);
     disposables.add(
       toDisposable(() => {
         document.removeEventListener('click', start, true);
-        stop();
+        stop?.();
       })
     );
   },

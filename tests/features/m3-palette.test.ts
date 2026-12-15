@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { m3PaletteCss } from '@/features/m3-palette';
 
 describe('m3PaletteCss', () => {
-  it('默认种子与主题内置色板一致', () => {
+  it('固定种子的 MCU 生成值保持稳定', () => {
     const css = m3PaletteCss('#1a73e8');
     expect(css).toContain('--md-ref-palette-primary40: #005bc0;');
     expect(css).toContain('--md-ref-palette-primary50: #1b73e8;');

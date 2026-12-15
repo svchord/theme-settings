@@ -28,7 +28,7 @@
 ## 动效（M3 / Compose Material Catalog）
 
 - 弹簧一律 Expressive 档：fast spatial ζ0.6/k800（~420ms，过冲 9.4%，菜单/浮层缩放）、fast effects ζ1/k3800（~149ms，透明度）、default spatial ζ0.8/k380（~450ms，页签指示条）。Standard 过冲只有 0.15%，不用。
-- 曲线在 `src/features/motion.scss`（`$enter-easing` / `$fade-easing`）；页签指示条在主题 `tab-bar.scss` 与 `av-tab-indicator.ts` 各一份，必须一致。完整档位表见主题仓库 `AGENTS.md`。
+- 曲线在 `src/features/motion.scss`（`$enter-easing` / `$fade-easing`）；页签指示条读取主题 `--ts-tab-indicator-*`，插件保留默认值与主题一致的兜底。完整档位表见主题仓库 `AGENTS.md`。
 - 时长由主题声明（`--ts-menu-*` / `--ts-layout-*`），插件只保留兜底；插件 WAAPI 与主题 CSS 必须同曲线同时长。
 
 ## UnoCSS 配置改动必须重启 watcher

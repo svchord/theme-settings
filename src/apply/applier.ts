@@ -1,7 +1,7 @@
 import { allItems } from '../config/parse';
-import type { ApplyRule, ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
+import type { SettingValues, ThemeConfig } from '../config/types';
 import type { PaletteExtension } from './types';
-import { effectiveValue, forcedValue, isVisible } from './values';
+import { forcedValue, isVisible, resolveValue } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
 
@@ -12,98 +12,87 @@ const STYLE_ID = 'theme-settings-vars';
 export const VARS_CHANGED_EVENT = 'theme-settings:vars-changed';
 
 /**
- * 值等于默认值时什么都不写，主题的 :root:not([data-theme-x]) 默认分支才成立。
+ * 值等于默认值时什么都不写，主题的 :root:not([data-rc-x]) 默认分支才成立。
  * 变量走注入的 :root:root <style> 而不是内联样式：内联优先级最高，会压住主题自己的 token。
  */
 export class ThemeApplier {
-  private attributes = new Set<string>();
+  private attributes = new Map<string, string>();
   private classes = new Set<string>();
-  private variables = new Map<string, string>();
-  private palettes: string[] = [];
 
   constructor(
     private readonly root: HTMLElement,
     private readonly paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map()
   ) {}
 
-  apply(config: ThemeConfig, values: SettingValues, env: SettingValues = {}): string[] {
-    this.reset();
+  apply(config: ThemeConfig | null, values: SettingValues, env: SettingValues = {}): string[] {
     const warnings: string[] = [];
+    const attributes = new Map<string, string>();
+    const classes = new Set<string>();
+    const css: string[] = [];
 
-    for (const item of allItems(config)) {
-      if (!item.apply) continue;
-      /* 隐藏的项不写属性——除非 force 命中：那种情况下「隐藏」只是为了不让用户改，
-         实际生效的值仍必须落到属性上（比如顶栏融合关闭时把 tabStyle 钉成 classic）。 */
-      const forced = forcedValue(item, config, values, env);
-      if (!isVisible(item, config, values, env) && forced === undefined) continue;
-      const warning = this.applyRule(item, item.apply, effectiveValue(item, config, values, env));
-      if (warning) warnings.push(warning);
+    if (config) {
+      for (const item of allItems(config)) {
+        const rule = item.apply;
+        if (!rule) continue;
+        // force 命中时即便控件隐藏，属性仍需反映强制值。
+        const forced = forcedValue(item, config, values, env);
+        if (forced === undefined && !isVisible(item, config, values, env)) continue;
+        const value = forced ?? resolveValue(item, values);
+        if (value === item.default) continue;
+        switch (rule.kind) {
+          case 'attribute':
+            attributes.set(
+              rule.name,
+              typeof value === 'string' ? value : value ? (rule.on ?? 'on') : (rule.off ?? 'off')
+            );
+            break;
+          case 'class':
+            if (value === true) classes.add(rule.name);
+            break;
+          case 'palette': {
+            const generator = rule.generator ?? '';
+            const extension = this.paletteExtensions.get(generator);
+            if (!extension) warnings.push(`"${item.id}" 使用未知的调色板生成器 "${generator}"`);
+            else if (typeof value === 'string') css.push(extension.generate(value, rule));
+            break;
+          }
+          case 'variable': {
+            const written = typeof value === 'string' ? value : value ? rule.on : rule.off;
+            if (written !== undefined) css.push(`${rule.name}: ${written};`);
+            break;
+          }
+        }
+      }
     }
 
-    this.flushVariables();
+    // 根节点属性也由宿主和功能观察，重置再重写会让没有变化的设置重复触发观察器。
+    for (const name of this.attributes.keys()) if (!attributes.has(name)) this.root.removeAttribute(name);
+    for (const [name, value] of attributes)
+      if (this.root.getAttribute(name) !== value) this.root.setAttribute(name, value);
+    for (const name of this.classes) if (!classes.has(name)) this.root.classList.remove(name);
+    for (const name of classes) if (!this.root.classList.contains(name)) this.root.classList.add(name);
+    this.attributes = attributes;
+    this.classes = classes;
+    this.writeCss(css.join(' '));
     return warnings;
   }
 
   reset(): void {
-    for (const name of this.attributes) this.root.removeAttribute(name);
-    this.attributes.clear();
-    for (const name of this.classes) this.root.classList.remove(name);
-    this.classes.clear();
-    this.variables.clear();
-    this.palettes = [];
-    this.flushVariables();
+    this.apply(null, {});
   }
 
-  private applyRule(item: ConfigItem, rule: ApplyRule, value: SettingValue): string | undefined {
-    if (value === item.default) return;
-
-    if (rule.kind === 'attribute') {
-      const written =
-        item.type === 'switch' ? (value === true ? (rule.on ?? 'on') : (rule.off ?? 'off')) : String(value);
-      this.root.setAttribute(rule.name, written);
-      this.attributes.add(rule.name);
-      return;
+  private writeCss(css: string): void {
+    const text = css ? `:root:root { ${css} }` : '';
+    const style = document.getElementById(STYLE_ID);
+    if ((style?.textContent ?? '') === text) return;
+    if (!text) style?.remove();
+    else if (style) style.textContent = text;
+    else {
+      const node = document.createElement('style');
+      node.id = STYLE_ID;
+      node.textContent = text;
+      document.head.append(node);
     }
-
-    if (rule.kind === 'class') {
-      if (value === true) {
-        this.root.classList.add(rule.name);
-        this.classes.add(rule.name);
-      }
-      return;
-    }
-
-    if (rule.kind === 'palette') {
-      if (typeof value !== 'string') return;
-      const generator = rule.generator ?? '';
-      const extension = this.paletteExtensions.get(generator);
-      if (!extension) return `"${item.id}" 使用未知的调色板生成器 "${generator}"`;
-      this.palettes.push(extension.generate(value, rule));
-      return;
-    }
-
-    const written = item.type === 'switch' ? (value === true ? rule.on : rule.off) : String(value);
-    if (typeof written !== 'string') return;
-    this.variables.set(rule.name, written);
-  }
-
-  private flushVariables(): void {
-    const css = [...this.variables]
-      .map(([name, value]) => `${name}: ${value};`)
-      .concat(this.palettes)
-      .join(' ');
-    let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
-    if (!css) {
-      style?.remove();
-      document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
-      return;
-    }
-    if (!style) {
-      style = document.createElement('style');
-      style.id = STYLE_ID;
-      document.head.append(style);
-    }
-    style.textContent = `:root:root { ${css} }`;
     document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
   }
 }

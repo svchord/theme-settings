@@ -15,82 +15,114 @@ const CONTAINER = '.layout-tab-container';
  *
  * 只打标不改样式：圆角值、是否生效由主题 CSS 决定（顶栏融合、side-merge 各有条件）。
  */
-function update(): void {
-  for (const center of document.querySelectorAll<HTMLElement>(CENTER)) {
-    const cr = center.getBoundingClientRect();
-    if (cr.width < 2 || cr.height < 2) continue;
-    for (const el of center.querySelectorAll<HTMLElement>(CONTAINER)) {
-      const r = el.getBoundingClientRect();
-      const pane = el.parentElement;
-      if (!pane || r.width < 2 || r.height < 2) {
-        el.removeAttribute(ATTR);
-        continue;
-      }
-      const pr = pane.getBoundingClientRect();
-      const atTop = Math.abs(pr.top - cr.top) < 1;
-      const atBottom = Math.abs(r.bottom - cr.bottom) < 1;
-      const atLeft = Math.abs(r.left - cr.left) < 1;
-      const atRight = Math.abs(r.right - cr.right) < 1;
-      const corners: string[] = [];
-      if (atTop && atLeft) corners.push('tl');
-      if (atTop && atRight) corners.push('tr');
-      if (atBottom && atLeft) corners.push('bl');
-      if (atBottom && atRight) corners.push('br');
-      if (corners.length) el.setAttribute(ATTR, corners.join(' '));
-      else el.removeAttribute(ATTR);
+function update(center: HTMLElement, containers: HTMLElement[]): void {
+  const cr = center.getBoundingClientRect();
+  if (cr.width < 2 || cr.height < 2) return;
+  for (const el of containers) {
+    const r = el.getBoundingClientRect();
+    const pane = el.parentElement;
+    if (!pane || r.width < 2 || r.height < 2) {
+      el.removeAttribute(ATTR);
+      continue;
     }
+    const atTop = Math.abs(pane.getBoundingClientRect().top - cr.top) < 1;
+    const atBottom = Math.abs(r.bottom - cr.bottom) < 1;
+    const atLeft = Math.abs(r.left - cr.left) < 1;
+    const atRight = Math.abs(r.right - cr.right) < 1;
+    const corners: string[] = [];
+    if (atTop && atLeft) corners.push('tl');
+    if (atTop && atRight) corners.push('tr');
+    if (atBottom && atLeft) corners.push('bl');
+    if (atBottom && atRight) corners.push('br');
+    const value = corners.join(' ');
+    if (!value) el.removeAttribute(ATTR);
+    else if (value !== el.getAttribute(ATTR)) el.setAttribute(ATTR, value);
   }
 }
 
 export const layoutCornersFeature: ThemeFeature = {
   id: 'layout-corners',
-  title: { default: 'Layout corners', 'zh-CN': '内容区圆角' },
   mount({ root, disposables }) {
-    const raf =
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame
-        : (cb: FrameRequestCallback) => window.setTimeout(cb, 0);
-    const cancel =
-      typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : (id: number) => window.clearTimeout(id);
     let frame = 0;
-    const observer = new MutationObserver(schedule);
-    const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    const observed = new WeakSet<Element>();
+    let dirty = true;
+    const panes = new Map<HTMLElement, HTMLElement[]>();
+    let observed = new Set<Element>();
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    const layout = new MutationObserver((records) => {
+      if (records.some((record) => record.attributeName === 'class')) dirty = true;
+      schedule();
+    });
 
-    function observeCenters(): void {
-      if (!resizeObserver) return;
-      for (const center of root.querySelectorAll(CENTER)) {
-        if (observed.has(center)) continue;
-        observed.add(center);
-        resizeObserver.observe(center);
+    // 分屏交换位置时尺寸可能不变。只监听布局路径，编辑器内容和其他窗口的变化不影响四角。
+    function scan(): void {
+      dirty = false;
+      panes.clear();
+      layout.disconnect();
+      const next = new Set<Element>();
+      for (const center of root.querySelectorAll<HTMLElement>(CENTER)) {
+        const containers = Array.from(center.querySelectorAll<HTMLElement>(CONTAINER));
+        panes.set(center, containers);
+        next.add(center);
+        for (const container of containers) {
+          for (let el: HTMLElement | null = container; el && !next.has(el); el = el.parentElement) next.add(el);
+        }
       }
-    }
-    function apply(): void {
-      observeCenters();
-      update();
-    }
-    function schedule(): void {
-      if (frame) return;
-      frame = raf(() => {
-        frame = 0;
-        apply();
-      });
+      for (const el of observed) {
+        if (next.has(el)) continue;
+        el.removeAttribute(ATTR);
+        resize?.unobserve(el);
+      }
+      for (const el of next) {
+        if (!observed.has(el)) resize?.observe(el);
+        layout.observe(el, { attributeFilter: ['class', 'style'] });
+      }
+      observed = next;
     }
 
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    function apply(): void {
+      frame = 0;
+      if (dirty) scan();
+      for (const [center, containers] of panes) update(center, containers);
+    }
+
+    function schedule(): void {
+      if (!frame) frame = requestAnimationFrame(apply);
+    }
+
+    // 宿主会替换整个中心区，也可能先挂空分屏再填入内容。
+    const containsLayout = (node: Node) =>
+      node instanceof Element &&
+      (observed.has(node) ||
+        node.matches('.layout__center, .layout-tab-container') ||
+        node.querySelector('.layout__center, .layout-tab-container'));
+    const structure = new MutationObserver((records) => {
+      if (dirty) return;
+      for (const record of records) {
+        if (!(record.target instanceof Element) || record.target.closest(CONTAINER)) continue;
+        if (
+          observed.has(record.target) ||
+          Array.from(record.addedNodes).some(containsLayout) ||
+          Array.from(record.removedNodes).some(containsLayout)
+        ) {
+          dirty = true;
+          schedule();
+          return;
+        }
+      }
+    });
+    structure.observe(root, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
     apply();
 
     disposables.add(
       toDisposable(() => {
-        observer.disconnect();
-        resizeObserver?.disconnect();
+        structure.disconnect();
+        layout.disconnect();
+        resize?.disconnect();
         window.removeEventListener('resize', schedule);
-        if (frame) cancel(frame);
-        for (const el of root.querySelectorAll<HTMLElement>(`[${ATTR}]`)) el.removeAttribute(ATTR);
+        if (frame) cancelAnimationFrame(frame);
+        for (const el of observed) el.removeAttribute(ATTR);
       })
     );
-    // 布局在恢复后才稳定，下一帧再算一次。
-    schedule();
   },
 };

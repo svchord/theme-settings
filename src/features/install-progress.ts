@@ -1,4 +1,4 @@
-import { DisposableStore, insertStyle, toDisposable } from '../lifecycle';
+import { insertStyle, toDisposable, type IDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-button--progress-text';
@@ -45,23 +45,6 @@ const STYLE_TEXT = `
 }
 `;
 
-type ProgressButton = HTMLElement & { __themeInstallProgress?: InstallState };
-
-interface InstallState {
-  /** 宿主用 button.textContent 覆写内容，这里接管写入并补回指示器。 */
-  restore: () => void;
-  indicator: HTMLElement;
-  path: SVGPathElement;
-  track: SVGCircleElement;
-  ratio: number;
-  wave: number;
-}
-
-/** 样式表按 id 共享，引用计数由 insertStyle 管，卸载时自动移除。 */
-function ensureStyle(disposables: DisposableStore): void {
-  disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
-}
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
@@ -94,17 +77,7 @@ function readRatio(button: HTMLElement): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value / 100)) : 0;
 }
 
-function render(state: InstallState): void {
-  const ratio = state.ratio;
-  const amplitude = ratio > WAVE_MIN && ratio < WAVE_MAX ? AMPLITUDE : 0;
-  state.path.setAttribute('d', wavePath(ratio, amplitude));
-  // 波峰会溢出圆环边界，振幅非零时把描边端点也画出来，避免看起来缺角。
-  state.track.setAttribute('opacity', '0.28');
-}
-
-function mountIndicator(button: ProgressButton, disposables: DisposableStore): void {
-  if (button.__themeInstallProgress) return;
-
+function mountIndicator(button: HTMLElement): IDisposable {
   const indicator = document.createElement('span');
   indicator.className = INDICATOR_CLASS;
   indicator.setAttribute('aria-hidden', 'true');
@@ -132,99 +105,64 @@ function mountIndicator(button: ProgressButton, disposables: DisposableStore): v
   svg.append(track, path);
   indicator.append(svg);
 
-  const state: InstallState = {
-    restore: () => {},
-    indicator,
-    path,
-    track,
-    ratio: readRatio(button),
-    wave: 0,
+  // 宿主每次推送进度都会覆盖 textContent。微任务内补回同一节点，首帧绘制前就能恢复。
+  const update = () => {
+    if (indicator.parentNode !== button) button.prepend(indicator);
+    const ratio = readRatio(button);
+    const amplitude = ratio > WAVE_MIN && ratio < WAVE_MAX ? AMPLITUDE : 0;
+    path.setAttribute('d', wavePath(ratio, amplitude));
   };
-  render(state);
-
-  /*
-   * 宿主每收到一次 downloadProgress 就执行 button.textContent = "取消 N%"，
-   * 直接插入的子节点会被整段清掉。在实例上接管 textContent：写入后立刻补回指示器。
-   */
-  const descriptor = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
-  if (descriptor?.get && descriptor.set) {
-    const original = { get: descriptor.get, set: descriptor.set };
-    Object.defineProperty(button, 'textContent', {
-      configurable: true,
-      enumerable: descriptor.enumerable ?? false,
-      get(this: Node) {
-        return original.get.call(this);
-      },
-      set(this: Node, value: string | null) {
-        original.set.call(this, value);
-        if (!button.contains(indicator)) button.prepend(indicator);
-        state.ratio = readRatio(button);
-        render(state);
-      },
-    });
-    state.restore = () => {
-      delete (button as { textContent?: unknown }).textContent;
-    };
-  }
-
-  button.prepend(indicator);
-  button.__themeInstallProgress = state;
-
-  disposables.add(
-    toDisposable(() => {
-      state.restore();
-      indicator.remove();
-      delete button.__themeInstallProgress;
-    })
-  );
+  update();
+  const observer = new MutationObserver(update);
+  observer.observe(button, { childList: true, attributeFilter: ['style'] });
+  return toDisposable(() => {
+    observer.disconnect();
+    indicator.remove();
+  });
 }
 
-/**
- * 集市安装/更新按钮的进度指示器。
- * 宿主把进度写成按钮文本和 --b3-progress，这里在按钮左侧补一个 M3 CircularWavy 样式的圆环。
- */
 export const installProgressFeature: ThemeFeature = {
   id: 'install-progress',
-  title: { default: 'Install progress', 'zh-CN': '安装进度' },
   mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
-    ensureStyle(disposables);
+    const tracked = new Map<HTMLElement, IDisposable>();
 
-    const tracked = new Map<ProgressButton, DisposableStore>();
-
-    const sync = (): void => {
-      for (const element of root.querySelectorAll<ProgressButton>(selector)) {
-        if (tracked.has(element)) continue;
-        const perButton = new DisposableStore();
-        tracked.set(element, perButton);
-        mountIndicator(element, perButton);
-      }
-      // 宿主完成安装后会移除 progress-text 类，对应实例随之清理。
-      for (const [button, perButton] of tracked) {
-        if (!button.isConnected || !button.classList.contains('b3-button--progress-text')) {
-          perButton.dispose();
-          tracked.delete(button);
-        }
-      }
+    const add = (button: HTMLElement) => {
+      if (!tracked.has(button) && !button.closest('.' + INDICATOR_CLASS)) tracked.set(button, mountIndicator(button));
+    };
+    const scan = (node: HTMLElement) => {
+      if (node.matches(selector)) add(node);
+      node.querySelectorAll<HTMLElement>(selector).forEach(add);
     };
 
-    sync();
-
-    const observer = new MutationObserver(() => sync());
-    observer.observe(root, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['class'],
+    const observer = new MutationObserver((records) => {
+      for (const { target, addedNodes, type } of records) {
+        if (type === 'attributes' && target instanceof HTMLElement) {
+          if (selector !== DEFAULT_SELECTOR) scan(target);
+          else if (target.matches(selector)) add(target);
+        }
+        for (const node of addedNodes) {
+          if (node instanceof HTMLElement && !node.classList.contains(INDICATOR_CLASS) && root.contains(node))
+            scan(node);
+        }
+      }
+      for (const [button, handle] of tracked) {
+        if (root.contains(button) && button.matches(selector)) continue;
+        handle.dispose();
+        tracked.delete(button);
+      }
     });
 
+    disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
     disposables.add(
       toDisposable(() => {
         observer.disconnect();
-        for (const perButton of tracked.values()) perButton.dispose();
+        for (const handle of tracked.values()) handle.dispose();
         tracked.clear();
       })
     );
+    root.querySelectorAll<HTMLElement>(selector).forEach(add);
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['class'] });
   },
 };

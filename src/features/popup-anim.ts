@@ -1,3 +1,4 @@
+import { menuDuration, onFadeOut } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import popupAnimCss from './popup-anim.scss?inline';
@@ -17,9 +18,6 @@ import popupAnimCss from './popup-anim.scss?inline';
  * - 整块 remove() 的（.av__panel）→ 只能克隆。宿主是 insertAdjacentHTML 手拼的
  *   HTML，不是 Menu 实例，拿不到任何可劫持的生命周期。
  */
-const FALLBACK_ENTER = 420;
-const FALLBACK_EXIT = 149;
-
 const ENTERING_CLASS = 'theme-popup--entering';
 const CLOSING_CLASS = 'theme-popup--closing';
 const CLONE_ATTR = 'data-theme-popup-clone';
@@ -76,7 +74,7 @@ function hookDialogs(onCreated: (dialog: DialogLike) => void): (() => void) | nu
   });
   host.dialogs = proxy;
   return () => {
-    host.dialogs = original;
+    if (host.dialogs === proxy) host.dialogs = original;
   };
 }
 
@@ -111,7 +109,7 @@ function patchDialogDestroy(instance: DialogLike): void {
     const result = Reflect.apply(original, this, args);
     /* closeGuard 拦下来时 destroying 仍是 false：撤掉克隆，把真节点放回去。 */
     if (clone && surface && !this.destroying) {
-      clone.remove();
+      finishers.get(clone)?.();
       showSurface(surface);
     }
     return result;
@@ -119,7 +117,7 @@ function patchDialogDestroy(instance: DialogLike): void {
   patched.__themePatched = true;
   owner.destroy = patched;
   restoreDestroy = () => {
-    owner.destroy = original;
+    if (owner.destroy === patched) owner.destroy = original;
   };
 }
 
@@ -154,27 +152,8 @@ function placeOrigin(el: HTMLElement): void {
 }
 
 const states = new WeakMap<HTMLElement, State>();
-const timers = new WeakMap<HTMLElement, number>();
-const panelEntered = new WeakSet<HTMLElement>();
-
-function parseDuration(raw: string, fallback: number): number {
-  const value = raw.trim();
-  if (!value) return fallback;
-  const num = Number.parseFloat(value);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
-  return value.endsWith('ms') ? num : num * 1000;
-}
-
-/** 时长按浮层自己声明优先，其次沿用菜单变量，最后才是兜底值。 */
-function durationsOf(el: HTMLElement): { enter: number; exit: number } {
-  const cs = getComputedStyle(el);
-  const read = (popup: string, menu: string, fallback: number) =>
-    parseDuration(cs.getPropertyValue(popup) || cs.getPropertyValue(menu), fallback);
-  return {
-    enter: read('--ts-popup-enter-duration', '--ts-menu-enter-duration', FALLBACK_ENTER),
-    exit: read('--ts-popup-exit-duration', '--ts-menu-exit-duration', FALLBACK_EXIT),
-  };
-}
+const finishers = new Map<HTMLElement, () => void>();
+const origins = new WeakMap<HTMLElement, string>();
 
 /**
  * 只看宿主自己留下的隐藏标记，不看 getClientRects：退场时是我们用 CSS 把盒子撑开的，
@@ -192,55 +171,56 @@ function isMenuLike(el: HTMLElement): boolean {
   return !el.querySelector(':scope > .protyle-util__scroll, :scope > .fn__flex-column > .protyle-util__scroll');
 }
 
-function clearTimer(el: HTMLElement): void {
-  const id = timers.get(el);
-  if (id !== undefined) {
-    window.clearTimeout(id);
-    timers.delete(el);
-  }
-}
-
 function enter(el: HTMLElement): void {
-  clearTimer(el);
-  el.classList.remove(CLOSING_CLASS);
+  finishers.get(el)?.();
+  const duration = menuDuration(el, 'enter', true);
+  if (!duration) return;
+  if (!origins.has(el)) origins.set(el, el.style.transformOrigin);
   placeOrigin(el);
   restingRects.set(el, el.getBoundingClientRect());
-  /* 强制回流，连续快速开合时同一套 keyframes 才能重新触发。 */
-  void el.offsetWidth;
-  const { enter: enterMs } = durationsOf(el);
-  el.style.setProperty('--ts-popup-enter-duration', `${enterMs}ms`);
+  el.style.setProperty('--ts-popup-enter-time', `${duration}ms`);
   el.classList.add(ENTERING_CLASS);
-  timers.set(
-    el,
-    window.setTimeout(() => {
-      el.classList.remove(ENTERING_CLASS);
-      el.style.removeProperty('--ts-popup-enter-duration');
-      timers.delete(el);
-      restingRects.set(el, el.getBoundingClientRect());
-    }, enterMs + 32)
-  );
+  const finish = () => {
+    window.clearTimeout(timer);
+    el.classList.remove(ENTERING_CLASS);
+    el.style.removeProperty('--ts-popup-enter-time');
+    finishers.delete(el);
+  };
+  const timer = window.setTimeout(finish, duration + 32);
+  finishers.set(el, finish);
 }
 
 function exit(el: HTMLElement): void {
-  clearTimer(el);
-  const { exit: exitMs } = durationsOf(el);
-  el.classList.remove(ENTERING_CLASS);
-  void el.offsetWidth;
-  el.style.setProperty('--ts-popup-exit-duration', `${exitMs}ms`);
-  el.classList.add(CLOSING_CLASS);
-
-  const done = (event?: AnimationEvent) => {
-    if (event && event.target !== el) return;
-    el.removeEventListener('animationend', done);
-    clearTimer(el);
-    el.classList.remove(CLOSING_CLASS);
-    el.style.removeProperty('--ts-popup-exit-duration');
+  finishers.get(el)?.();
+  const duration = menuDuration(el, 'exit', true);
+  if (!duration) {
     states.set(el, 'hidden');
-  };
-  el.addEventListener('animationend', done);
-  timers.set(
+    return;
+  }
+  el.style.setProperty('--ts-popup-exit-time', `${duration}ms`);
+  el.classList.add(CLOSING_CLASS);
+  finishers.set(
     el,
-    window.setTimeout(() => done(), exitMs + 120)
+    onFadeOut(el, duration, () => {
+      finishers.delete(el);
+      el.classList.remove(CLOSING_CLASS);
+      el.style.removeProperty('--ts-popup-exit-time');
+      states.set(el, 'hidden');
+    })
+  );
+}
+
+function appendClone(clone: HTMLElement, surface: HTMLElement, duration: number): void {
+  surface.classList.remove(ENTERING_CLASS);
+  surface.classList.add(CLOSING_CLASS);
+  surface.style.setProperty('--ts-popup-exit-time', `${duration}ms`);
+  document.body.append(clone);
+  finishers.set(
+    clone,
+    onFadeOut(surface, duration, () => {
+      finishers.delete(clone);
+      clone.remove();
+    })
   );
 }
 
@@ -259,12 +239,12 @@ function showSurface(el: HTMLElement): void {
 }
 
 function reset(el: HTMLElement): void {
-  clearTimer(el);
-  el.classList.remove(ENTERING_CLASS, CLOSING_CLASS);
-  el.style.removeProperty('transform-origin');
-  el.style.removeProperty('--ts-popup-enter-duration');
-  el.style.removeProperty('--ts-popup-exit-duration');
-  states.set(el, 'hidden');
+  finishers.get(el)?.();
+  const origin = origins.get(el);
+  if (origin !== undefined) el.style.transformOrigin = origin;
+  origins.delete(el);
+  restingRects.delete(el);
+  states.delete(el);
 }
 
 function sync(el: HTMLElement): void {
@@ -277,17 +257,10 @@ function sync(el: HTMLElement): void {
   const state = states.get(el) ?? 'hidden';
   const shown = !hostHidden(el);
 
-  if (state === 'closing') {
-    if (shown) {
-      /* 退场没演完又被打开：立刻切回进场，否则会停在 closing 的 display 覆盖里。 */
-      states.set(el, 'shown');
-      enter(el);
-    }
-    return;
-  }
   if (shown && state !== 'shown') {
-    states.set(el, 'shown');
+    // 快速重开会先终止退场，必须在旧的清理回调之后再写新状态。
     enter(el);
+    states.set(el, 'shown');
   } else if (!shown && state === 'shown') {
     states.set(el, 'closing');
     exit(el);
@@ -312,7 +285,8 @@ function playCloneExit(menu: HTMLElement): void {
   if (width < MIN_SIZE || height < MIN_SIZE) return;
 
   const cs = getComputedStyle(menu);
-  const { exit: exitMs } = durationsOf(menu);
+  const exitMs = menuDuration(menu, 'exit', true);
+  if (!exitMs) return;
   const clone = menu.cloneNode(true) as HTMLElement;
   clone.removeAttribute('id');
   clone.setAttribute(CLONE_ATTR, '');
@@ -331,19 +305,8 @@ function playCloneExit(menu: HTMLElement): void {
     'opacity: 1',
     `transform-origin: ${cs.transformOrigin}`,
     `z-index: ${cs.zIndex === 'auto' ? getComputedStyle(menu.parentElement ?? menu).zIndex : cs.zIndex}`,
-    `--ts-popup-exit-duration: ${exitMs}ms`,
   ].join('; ');
-  clone.classList.remove(ENTERING_CLASS);
-  clone.classList.add(CLOSING_CLASS);
-
-  document.body.append(clone);
-  const done = (event?: AnimationEvent) => {
-    if (event && event.target !== clone) return;
-    clone.removeEventListener('animationend', done);
-    clone.remove();
-  };
-  clone.addEventListener('animationend', done);
-  window.setTimeout(done, exitMs + 120);
+  appendClone(clone, clone, exitMs);
 }
 
 /**
@@ -355,7 +318,8 @@ function playCloneExit(menu: HTMLElement): void {
  * 连包装层一起克隆，布局和样式原样复现，只有动效类打在里面的容器上。
  */
 function playDialogExit(root: HTMLElement, surface: HTMLElement): HTMLElement | null {
-  const { exit: exitMs } = durationsOf(surface);
+  const exitMs = menuDuration(surface, 'exit', true);
+  if (!exitMs) return null;
   const clone = root.cloneNode(true) as HTMLElement;
   clone.removeAttribute('id');
   clone.setAttribute(CLONE_ATTR, '');
@@ -365,18 +329,7 @@ function playDialogExit(root: HTMLElement, surface: HTMLElement): HTMLElement | 
   clone.querySelector('.b3-dialog__scrim')?.remove();
   const cloneSurface = clone.querySelector<HTMLElement>('.b3-dialog__container');
   if (!cloneSurface) return null;
-  cloneSurface.classList.remove(ENTERING_CLASS);
-  cloneSurface.classList.add(CLOSING_CLASS);
-  cloneSurface.style.setProperty('--ts-popup-exit-duration', `${exitMs}ms`);
-
-  document.body.append(clone);
-  const done = (event?: AnimationEvent) => {
-    if (event && event.target !== cloneSurface) return;
-    cloneSurface.removeEventListener('animationend', done);
-    clone.remove();
-  };
-  cloneSurface.addEventListener('animationend', done);
-  window.setTimeout(done, exitMs + 120);
+  appendClone(clone, cloneSurface, exitMs);
   return clone;
 }
 
@@ -388,20 +341,9 @@ function matchedIn(mutation: MutationRecord, selector: string): HTMLElement[] {
     if (node.matches(selector)) found.push(node);
     for (const child of node.querySelectorAll<HTMLElement>(selector)) found.push(child);
   };
-  if (mutation.type === 'attributes') push(mutation.target as Node);
-  else for (const node of mutation.addedNodes) push(node);
-  return found;
-}
-
-function panelsOf(mutation: MutationRecord): HTMLElement[] {
-  const found: HTMLElement[] = [];
-  if (mutation.type !== 'childList') return found;
-  const push = (node: Node | null) => {
-    if (!(node instanceof HTMLElement)) return;
-    if (node.matches(PANEL)) found.push(node);
-    for (const panel of node.querySelectorAll<HTMLElement>(PANEL)) found.push(panel);
-  };
-  for (const node of mutation.addedNodes) push(node);
+  if (mutation.type === 'attributes') {
+    if (mutation.target instanceof HTMLElement && mutation.target.matches(selector)) found.push(mutation.target);
+  } else for (const node of mutation.addedNodes) push(node);
   return found;
 }
 
@@ -435,21 +377,39 @@ export const popupAnimFeature: ThemeFeature = {
       });
     });
 
+    // 只拦截具体面板的 remove，避免改写整页所有元素的原型。
+    const panelsInUse = new Map<HTMLElement, () => void>();
+    const trackPanel = (panel: HTMLElement) => {
+      if (panelsInUse.has(panel) || !panel.isConnected) return;
+      const menu = panel.querySelector<HTMLElement>(PANEL_MENU);
+      if (!menu) return;
+      const original = panel.remove;
+      const descriptor = Object.getOwnPropertyDescriptor(panel, 'remove');
+      const remove = () => {
+        playCloneExit(menu);
+        panelsInUse.get(panel)?.();
+        original.call(panel);
+      };
+      panel.remove = remove;
+      panelsInUse.set(panel, () => {
+        panelsInUse.delete(panel);
+        reset(menu);
+        if (panel.remove !== remove) return;
+        if (descriptor) Object.defineProperty(panel, 'remove', descriptor);
+        else Reflect.deleteProperty(panel, 'remove');
+      });
+      enter(menu);
+    };
     const observer = new MutationObserver((mutations) => {
       const pending = new Set<HTMLElement>();
-      const panels = new Set<HTMLElement>();
       for (const mutation of mutations) {
         for (const el of matchedIn(mutation, TARGETS)) pending.add(el);
-        for (const el of panelsOf(mutation)) panels.add(el);
-      }
-      for (const panel of panels) {
-        const menu = panel.querySelector<HTMLElement>(PANEL_MENU);
-        /* 观察回调在定位代码之后才跑，这时 setPosition 已经量完，再缩放不会摆偏。 */
-        if (menu && !panelEntered.has(menu)) {
-          panelEntered.add(menu);
-          enter(menu);
+        if (mutation.type === 'childList') {
+          for (const panel of matchedIn(mutation, PANEL)) trackPanel(panel);
+          if (mutation.target instanceof HTMLElement && mutation.target.matches(PANEL)) trackPanel(mutation.target);
         }
       }
+      for (const [panel, release] of panelsInUse) if (!panel.isConnected) release();
       for (const el of pending) sync(el);
     });
     observer.observe(document.body, {
@@ -459,30 +419,19 @@ export const popupAnimFeature: ThemeFeature = {
       attributeFilter: ['class', 'style'],
     });
 
-    /* 只剩 .av__panel：宿主是 insertAdjacentHTML 手拼的，没有 Menu 实例也没有
-     * 可劫持的方法；对话框有 destroy 可挂，不再需要动全局原型。 */
-    const originalRemove = Element.prototype.remove;
-    Element.prototype.remove = function (this: Element) {
-      if (this instanceof HTMLElement && this.classList.contains('av__panel')) {
-        const menu = this.querySelector<HTMLElement>(PANEL_MENU);
-        if (menu) playCloneExit(menu);
-      }
-      return originalRemove.call(this);
-    };
-
     context.disposables.add(
       toDisposable(() => {
         disposed = true;
         observer.disconnect();
         document.removeEventListener('pointermove', trackPointer, true);
         document.removeEventListener('pointerdown', trackPointer, true);
-        Element.prototype.remove = originalRemove;
+        pointerKnown = false;
+        for (const release of panelsInUse.values()) release();
+        for (const finish of finishers.values()) finish();
         restoreDialogs?.();
         restoreDestroy?.();
         restoreDestroy = null;
         document.querySelectorAll<HTMLElement>(TARGETS).forEach((el) => reset(el));
-        document.querySelectorAll<HTMLElement>(`.${ENTERING_CLASS}, .${CLOSING_CLASS}`).forEach((el) => reset(el));
-        document.querySelectorAll<HTMLElement>(`[${CLONE_ATTR}]`).forEach((clone) => clone.remove());
       })
     );
   },

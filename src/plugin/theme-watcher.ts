@@ -25,7 +25,7 @@ export function currentLang(): string {
   return window.siyuan?.config?.appearance?.lang ?? 'zh-CN';
 }
 
-/** 主题切换会换掉主题 link 的 href（或整块替换节点），明暗切换会改 data-theme-mode。 */
+/** 主题切换会换掉主题 link 的 href（或整块替换节点）。 */
 export function watchThemeChange(callback: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let linkObserver: MutationObserver | undefined;
@@ -49,7 +49,10 @@ export function watchThemeChange(callback: () => void): () => void {
     linkObserver?.disconnect();
     watchedLink = link;
     if (!link) return;
-    linkObserver = new MutationObserver(schedule);
+    linkObserver = new MutationObserver(() => {
+      watchLink();
+      schedule();
+    });
     linkObserver.observe(link, { attributes: true, attributeFilter: ['href', 'id'] });
   };
 
@@ -62,13 +65,9 @@ export function watchThemeChange(callback: () => void): () => void {
   headObserver.observe(document.head, { childList: true, subtree: true });
   watchLink();
 
-  const rootObserver = new MutationObserver(() => schedule());
-  rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
-
   return () => {
     headObserver.disconnect();
     linkObserver?.disconnect();
-    rootObserver.disconnect();
     if (timer) clearTimeout(timer);
   };
 }

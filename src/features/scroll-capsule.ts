@@ -1,5 +1,5 @@
 import { addDisposableListener } from '../dom';
-import { toDisposable } from '../lifecycle';
+import { DisposableStore, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 /** 由插件裁决的胶囊收起状态：宿主的 mobile-chrome--hidden 分不清「用户滑页面」
@@ -10,6 +10,74 @@ const HOST_HIDDEN_CLASS = 'mobile-chrome--hidden';
 const CONTAINER_SELECTOR = '.protyle-scroll';
 /** 指针落在「胶囊左缘 → 编辑区右缘」这条竖带里时给胶囊挂的类，由主题负责显隐。 */
 const HOTZONE_CLASS = 'theme-scroll--hover';
+
+function watchHotzone(root: HTMLElement, disposables: DisposableStore, hoverAttribute: unknown): void {
+  if (typeof window.matchMedia !== 'function') return;
+  const attribute =
+    typeof hoverAttribute === 'string' && /^data-[a-z][a-z0-9-]*$/.test(hoverAttribute) ? hoverAttribute : null;
+  const listeners = disposables.add(new DisposableStore());
+  const media = window.matchMedia('(hover: hover) and (pointer: fine)');
+  let frame = 0;
+  let active: HTMLElement | null = null;
+  let pointer: PointerEvent | null = null;
+
+  const setActive = (next: HTMLElement | null) => {
+    if (next === active) return;
+    active?.classList.remove(HOTZONE_CLASS);
+    next?.classList.add(HOTZONE_CLASS);
+    active = next;
+  };
+  const clear = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pointer = null;
+    setActive(null);
+  };
+  const paint = () => {
+    frame = 0;
+    const event = pointer;
+    pointer = null;
+    if (!event || !(event.target instanceof Element)) return setActive(null);
+    const owner = event.target.closest<HTMLElement>('.protyle');
+    const capsule = owner?.querySelector<HTMLElement>(':scope > .protyle-scroll');
+    if (!owner || !capsule) return setActive(null);
+    // 垂直热区与编辑区等高，横向从当前胶囊左缘延伸到编辑区右缘。
+    const rect = owner.getBoundingClientRect();
+    const { clientX, clientY } = event;
+    const inside =
+      clientX >= capsule.getBoundingClientRect().left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom;
+    setActive(inside ? capsule : null);
+  };
+
+  const bind = () => {
+    listeners.clear();
+    if (!media.matches || (attribute && root.getAttribute(attribute) === 'off')) return;
+    listeners.add(
+      addDisposableListener(
+        root,
+        'pointermove',
+        (event) => {
+          if (!(event instanceof PointerEvent)) return;
+          pointer = event;
+          if (!frame) frame = requestAnimationFrame(paint);
+        },
+        { passive: true }
+      )
+    );
+    listeners.add(addDisposableListener(root, 'pointerleave', clear));
+    listeners.add(toDisposable(clear));
+  };
+  if (attribute) {
+    const observer = new MutationObserver(bind);
+    observer.observe(root, { attributeFilter: [attribute] });
+    disposables.add(toDisposable(() => observer.disconnect()));
+  }
+  disposables.add(addDisposableListener(media, 'change', bind));
+  bind();
+}
 
 /**
  * 滚动胶囊的收起裁决。
@@ -23,8 +91,10 @@ const HOTZONE_CLASS = 'theme-scroll--hover';
  */
 export const scrollCapsuleFeature: ThemeFeature = {
   id: 'scroll-capsule',
-  title: { default: 'Scroll capsule auto-hide', 'zh-CN': '滚动胶囊自动收起' },
-  mount({ root, disposables }) {
+  mount({ root, options, disposables }) {
+    watchHotzone(root, disposables, options.hoverAttribute);
+    if (root.getAttribute('data-frontend')?.includes('desktop')) return;
+
     const pinnedContainers = new Set<HTMLElement>();
 
     const applyHidden = (): void => {
@@ -33,7 +103,7 @@ export const scrollCapsuleFeature: ThemeFeature = {
         if (!container.isConnected) pinnedContainers.delete(container);
       }
       const hostHidden = document.body.classList.contains(HOST_HIDDEN_CLASS);
-      for (const container of document.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
+      for (const container of root.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
         container.classList.toggle(HIDDEN_CLASS, hostHidden && !pinnedContainers.has(container));
       }
     };
@@ -55,64 +125,6 @@ export const scrollCapsuleFeature: ThemeFeature = {
       applyHidden();
     };
 
-    /* 桌面端：胶囊只有 296 高，隐藏时指针很难正好落上去。把热区扩成编辑区右缘
-     * 整条竖带（宽度同胶囊，上下到编辑区顶底）。不插 DOM、不挡点击——只跟踪指针
-     * 位置挂类，显隐和过渡仍由主题的 CSS 决定。触屏没有 hover，不挂。 */
-    let frame = 0;
-    let target: Element | null = null;
-    let pointerX = 0;
-    let pointerY = 0;
-
-    const paintHotzone = (): void => {
-      frame = 0;
-      const owner = target?.closest<HTMLElement>('.protyle') ?? null;
-      for (const container of document.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
-        const protyle = container.closest<HTMLElement>('.protyle');
-        let inside = false;
-        if (protyle && protyle === owner) {
-          const rect = protyle.getBoundingClientRect();
-          /* 左边界取胶囊自己的左缘，不写死宽度：胶囊宽度或 right 留白变了也不用改这里。
-             右边界到编辑区右缘，原生滚动条那一列也算在带内。 */
-          const capsule = container.getBoundingClientRect();
-          inside =
-            pointerX >= capsule.left && pointerX <= rect.right && pointerY >= rect.top && pointerY <= rect.bottom;
-        }
-        container.classList.toggle(HOTZONE_CLASS, inside);
-      }
-    };
-
-    const onPointerMove = (event: Event): void => {
-      if (!(event instanceof PointerEvent)) return;
-      target = event.target instanceof Element ? event.target : null;
-      pointerX = event.clientX;
-      pointerY = event.clientY;
-      if (frame) return;
-      frame = requestAnimationFrame(paintHotzone);
-    };
-
-    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-      disposables.add(addDisposableListener(root, 'pointermove', onPointerMove, { passive: true }));
-      disposables.add(
-        addDisposableListener(
-          root,
-          'pointerleave',
-          () => {
-            target = null;
-            if (!frame) frame = requestAnimationFrame(paintHotzone);
-          },
-          { passive: true }
-        )
-      );
-      disposables.add(
-        toDisposable(() => {
-          if (frame) cancelAnimationFrame(frame);
-          for (const container of document.querySelectorAll<HTMLElement>(CONTAINER_SELECTOR)) {
-            container.classList.remove(HOTZONE_CLASS);
-          }
-        })
-      );
-    }
-
     disposables.add(addDisposableListener(root, 'pointerdown', onPointerDown, { capture: true }));
     disposables.add(addDisposableListener(root, 'touchmove', onScrollGesture, { capture: true, passive: true }));
     disposables.add(addDisposableListener(root, 'wheel', onScrollGesture, { capture: true, passive: true }));
@@ -122,6 +134,11 @@ export const scrollCapsuleFeature: ThemeFeature = {
     bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     applyHidden();
 
-    disposables.add(toDisposable(() => bodyObserver.disconnect()));
+    disposables.add(
+      toDisposable(() => {
+        bodyObserver.disconnect();
+        for (const el of root.querySelectorAll('.' + HIDDEN_CLASS)) el.classList.remove(HIDDEN_CLASS);
+      })
+    );
   },
 };

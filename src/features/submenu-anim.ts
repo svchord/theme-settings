@@ -1,3 +1,4 @@
+import { menuDuration, onFadeOut } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import submenuAnimCss from './submenu-anim.scss?inline';
@@ -9,25 +10,11 @@ import submenuAnimCss from './submenu-anim.scss?inline';
  * 所以退场直接给原来的子菜单挂 closing 类，让它在原位演完——不能克隆到 body：
  * 克隆脱离 .b3-menu 后主题选择器不命中，padding/items 布局会和原位不一致，底部会多出空白。
  */
-const EXIT_DURATION = 149;
 const SUBMENU_CLOSING_CLASS = 'theme-submenu--closing';
 const ROOT_ENTERING_CLASS = 'theme-menu--entering';
 const MEASURING_ATTR = 'data-theme-menu-measuring';
 const STYLE_ID = 'theme-settings-submenu-anim';
 const MIN_SIZE = 8;
-
-/** 把 CSS 时间值（"420ms" / "0.42s"）转成毫秒。 */
-function parseDuration(raw: string, fallback: number): number {
-  const value = raw.trim();
-  if (!value) return fallback;
-  const num = Number.parseFloat(value);
-  if (!Number.isFinite(num) || num <= 0) return fallback;
-  return value.endsWith('ms') ? num : num * 1000;
-}
-
-function exitDurationOf(submenu: HTMLElement): number {
-  return parseDuration(getComputedStyle(submenu).getPropertyValue('--ts-menu-exit-duration'), EXIT_DURATION);
-}
 
 /**
  * 根菜单进场时带着 scale，会把 position:fixed 的包含块从视口换成菜单本身：
@@ -75,32 +62,12 @@ function placeSubmenuOrigin(item: HTMLElement, submenu: HTMLElement): void {
   submenu.style.setProperty('--ts-submenu-origin', `${x}px 0px`);
 }
 
-/** 在原元素上退场；原元素仍在 .b3-menu 里，主题的 padding/items 布局才和展开时一致。 */
-function playSubmenuExit(submenu: HTMLElement, exitMs: number): void {
-  if (!submenu.isConnected) return;
-  submenu.classList.remove(SUBMENU_CLOSING_CLASS);
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  /* 强制一次回流，连续快速切换时重新触发同一套 keyframes。 */
-  void submenu.offsetWidth;
-  submenu.style.setProperty('--ts-menu-exit-duration', `${exitMs}ms`);
-  submenu.classList.add(SUBMENU_CLOSING_CLASS);
-
-  const done = (event?: AnimationEvent) => {
-    if (event && event.target !== submenu) return;
-    submenu.classList.remove(SUBMENU_CLOSING_CLASS);
-    submenu.style.removeProperty('--ts-menu-exit-duration');
-  };
-  submenu.addEventListener('animationend', done);
-  window.setTimeout(() => {
-    submenu.removeEventListener('animationend', done);
-    done();
-  }, exitMs + 120);
-}
-
 export const submenuAnimFeature: ThemeFeature = {
   id: 'submenu-anim',
   mount(context) {
     context.disposables.add(insertStyle(STYLE_ID, submenuAnimCss));
+
+    const exits = new Map<HTMLElement, () => void>();
 
     /* 子菜单显示/隐藏都由父项的 --show 类驱动，且宿主没有可 patch 的收起方法。 */
     const submenuObserver = new MutationObserver((mutations) => {
@@ -115,19 +82,28 @@ export const submenuAnimFeature: ThemeFeature = {
         if (wasShown === isShown) continue;
         const submenu = item.querySelector(':scope > .b3-menu__submenu');
         if (!(submenu instanceof HTMLElement)) continue;
+        exits.get(submenu)?.();
         if (isShown) {
-          submenu.classList.remove(SUBMENU_CLOSING_CLASS);
-          submenu.style.removeProperty('--ts-menu-exit-duration');
           finishRootEntry(root);
           placeSubmenuOrigin(item, submenu);
           /* showSubMenu 在类变更之后才写 left/top，下一帧再校正一次才能拿到稳定几何。 */
           window.requestAnimationFrame(() => {
-            if (!item.isConnected || !item.classList.contains('b3-menu__item--show')) return;
+            if (context.disposables.disposed || !item.isConnected || !item.classList.contains('b3-menu__item--show'))
+              return;
             alignSubmenu(item, submenu);
             placeSubmenuOrigin(item, submenu);
           });
         } else {
-          playSubmenuExit(submenu, exitDurationOf(submenu));
+          const duration = menuDuration(submenu, 'exit');
+          if (!duration) continue;
+          submenu.classList.add(SUBMENU_CLOSING_CLASS);
+          exits.set(
+            submenu,
+            onFadeOut(submenu, duration, () => {
+              submenu.classList.remove(SUBMENU_CLOSING_CLASS);
+              exits.delete(submenu);
+            })
+          );
         }
       }
     });
@@ -166,7 +142,7 @@ export const submenuAnimFeature: ThemeFeature = {
         };
         menu.showSubMenu = wrapped;
         disposables.push(() => {
-          menu.showSubMenu = originalShowSubMenu;
+          if (menu.showSubMenu === wrapped) menu.showSubMenu = originalShowSubMenu;
         });
       }
     }
@@ -175,10 +151,10 @@ export const submenuAnimFeature: ThemeFeature = {
       toDisposable(() => {
         submenuObserver.disconnect();
         for (const undo of disposables) undo();
-        document.querySelectorAll(`.b3-menu__submenu.${SUBMENU_CLOSING_CLASS}`).forEach((submenu) => {
-          submenu.classList.remove(SUBMENU_CLOSING_CLASS);
-          (submenu as HTMLElement).style.removeProperty('--ts-menu-exit-duration');
-        });
+        for (const finish of exits.values()) finish();
+        for (const submenu of document.querySelectorAll<HTMLElement>('.b3-menu__submenu')) {
+          submenu.style.removeProperty('--ts-submenu-origin');
+        }
       })
     );
   },

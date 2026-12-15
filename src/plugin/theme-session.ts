@@ -1,33 +1,37 @@
+import { findItem, resolveValue } from '../apply/values';
+import { baseItemIds, mergeConfigs } from '../config/merge';
 import type { LoadResult, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { baseItemIds } from '../config/merge';
-import { BASE_NAMESPACE, normalizeValues, pruneBase, pruneTheme, themeValues, type Store } from '../store';
+import { BASE_NAMESPACE, themeValues, type Store } from '../store';
 
 const SAVE_DELAY_MS = 200;
+const BASE_IDS = baseItemIds();
 
 export interface ThemeSessionHost {
   getThemeName(): string | null;
-  /** 只读运行时环境值（env.*），见 src/env.ts。 */
   getEnvValues(): SettingValues;
   loadStore(): Promise<Store>;
   saveStore(store: Store): Promise<void>;
   loadConfig(themeName: string): Promise<LoadResult>;
   apply(config: ThemeConfig | null, values: SettingValues, env: SettingValues): string[];
+  changed?(): void;
 }
 
-/**
- * 主题状态机：持有「当前主题 + 配置 + 值 + 待保存值」，插件类只负责装配和面板。
- * pending 按主题名分桶，避免切主题时把上一套主题的改动写进新主题。
- */
 export class ThemeSession {
   private store: Store = {};
   private config: ThemeConfig | null = null;
   private configWarnings: string[] = [];
   private applyWarnings: string[] = [];
+  private storeWarning = '';
   private values: SettingValues = {};
+  private env: SettingValues = {};
   private themeName: string | null = null;
-  private pending = new Map<string, SettingValues>();
-  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly pending = new Map<string, SettingValues>();
+  private saveTimer?: ReturnType<typeof setTimeout>;
+  private storageTask = Promise.resolve();
+  private loaded = false;
   private generation = 0;
+  private disposed = false;
+  private configFailed = false;
 
   constructor(private readonly host: ThemeSessionHost) {}
 
@@ -39,92 +43,137 @@ export class ThemeSession {
     return this.values;
   }
 
-  /** 只读运行时环境值，每次现取——宿主切开关只改 body class，没有缓存的意义。 */
   get currentEnv(): SettingValues {
-    return this.host.getEnvValues();
+    return this.env;
   }
 
   get currentWarnings(): readonly string[] {
-    return [...this.configWarnings, ...this.applyWarnings];
+    return [...this.configWarnings, ...this.applyWarnings, ...(this.storeWarning ? [this.storeWarning] : [])];
   }
 
   async init(): Promise<void> {
-    this.store = await this.host.loadStore();
-    await this.refresh(true);
+    await this.reload();
   }
 
+  /** 宿主通知可能与用户编辑重叠，重读时保留尚未确认落盘的键。 */
   async reload(): Promise<void> {
-    await this.flush();
-    this.store = await this.host.loadStore();
-    await this.refresh(false);
+    this.storageTask = this.storageTask.then(() => this.readStore());
+    await this.storageTask;
+    if (this.disposed) return;
+    if (this.loaded && this.pending.size) {
+      await this.flush();
+      if (this.disposed) return;
+    }
+    if (!this.config || this.host.getThemeName() !== this.themeName) await this.refresh();
+    else this.restoreValues();
   }
 
   async refresh(force = false): Promise<void> {
+    if (this.disposed) return;
     const generation = ++this.generation;
-    await this.flush();
-    if (generation !== this.generation) return;
-
-    const themeName = this.host.getThemeName();
-    const previous = this.themeName;
-    this.themeName = themeName;
-
-    if (force || themeName !== previous || !this.config) {
-      if (!themeName) {
-        this.config = null;
-        this.configWarnings = [];
-        this.applyWarnings = [];
-      } else {
-        const result = await this.host.loadConfig(themeName);
-        if (generation !== this.generation) return;
-        this.config = result.config;
-        this.configWarnings = result.warnings;
-      }
+    const name = this.host.getThemeName();
+    if (!force && name === this.themeName && this.config && !this.configFailed) {
+      this.updateEnv();
+      return;
     }
 
+    if (name !== this.themeName && this.pending.size) await this.flush();
     if (generation !== this.generation) return;
-    this.values = themeValues(this.store, this.themeName, this.config, baseItemIds());
-    this.applyWarnings = this.host.apply(this.config, this.values, this.currentEnv);
+    const result = name ? await this.host.loadConfig(name) : null;
+    if (generation !== this.generation || name !== this.host.getThemeName()) return;
 
-    let pruned = false;
-    if (this.themeName && this.config && pruneTheme(this.store, this.themeName, this.config)) pruned = true;
-    if (pruneBase(this.store, baseItemIds())) pruned = true;
-    if (pruned) await this.host.saveStore(this.store);
+    /* 主题名、配置必须同时切换，否则下一次刷新可能把旧配置当成新主题的缓存。 */
+    this.configWarnings = result?.warnings ?? [];
+    this.configFailed = !result?.config && this.configWarnings.length > 0;
+    if (name !== this.themeName || !this.config || !this.configFailed) {
+      this.config = result ? mergeConfigs(result.config) : null;
+    }
+    this.themeName = name;
+    this.restoreValues();
+  }
+
+  retryFailures(): void {
+    if (this.configFailed) void this.refresh(true);
+    if (this.storeWarning && this.pending.size) void this.flush();
+    else if (!this.loaded) void this.reload();
+  }
+
+  updateEnv(env = this.host.getEnvValues()): void {
+    if (this.disposed || this.host.getThemeName() !== this.themeName) return;
+    this.env = env;
+    this.applyWarnings = this.host.apply(this.config, this.values, env);
+    this.host.changed?.();
   }
 
   setValue(id: string, value: SettingValue): boolean {
-    if (!this.config) return false;
-    const next = normalizeValues(this.config, { ...this.values, [id]: value });
-    if (next[id] === this.values[id]) return false;
+    if (this.disposed || !this.config || this.host.getThemeName() !== this.themeName) return false;
+    const item = findItem(this.config, id);
+    const bucket = BASE_IDS.has(id) ? BASE_NAMESPACE : this.themeName;
+    if (!item || !bucket || value === this.values[id] || value !== resolveValue(item, { [id]: value })) return false;
 
-    this.values = next;
-    this.applyWarnings = this.host.apply(this.config, this.values, this.currentEnv);
-    /* 内置配置项的值跨主题共享，写进保留命名空间；其余写当前主题。 */
-    const bucket = baseItemIds().has(id) ? BASE_NAMESPACE : this.themeName;
-    if (bucket) this.pending.set(bucket, next);
-    this.scheduleSave();
+    this.values = { ...this.values, [id]: value };
+    this.pending.set(bucket, { ...this.pending.get(bucket), [id]: value });
+    this.updateEnv();
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS);
     return true;
   }
 
-  async flush(): Promise<void> {
-    if (this.saveTimer) {
-      clearTimeout(this.saveTimer);
-      this.saveTimer = undefined;
-    }
-    if (!this.pending.size) return;
-    for (const [theme, values] of this.pending) this.store[theme] = values;
-    this.pending.clear();
-    await this.host.saveStore(this.store);
+  flush(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    this.storageTask = this.storageTask.then(async () => {
+      if (!this.pending.size) return;
+      const previous = this.storeWarning;
+      if (!this.loaded) await this.readStore();
+      if (this.loaded) {
+        const batch = new Map(this.pending);
+        const snapshot = this.snapshot();
+        try {
+          await this.host.saveStore(snapshot);
+          this.store = snapshot;
+          this.storeWarning = '';
+          // 同一分区在写入期间仍可编辑，已落盘的键不能继续遮住其他窗口同步来的值。
+          for (const [bucket, changes] of batch) {
+            const pending = this.pending.get(bucket)!;
+            for (const [id, value] of Object.entries(changes)) {
+              if (pending[id] === value) delete pending[id];
+            }
+            if (!Object.keys(pending).length) this.pending.delete(bucket);
+          }
+        } catch (error) {
+          this.storeWarning = '保存设置失败，再次打开面板或修改设置时重试。' + String(error);
+        }
+      }
+      if (!this.disposed && previous !== this.storeWarning) this.restoreValues();
+    });
+    return this.storageTask;
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
+    this.generation++;
     await this.flush();
   }
 
-  private scheduleSave(): void {
-    if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = undefined;
-      void this.flush();
-    }, SAVE_DELAY_MS);
+  private async readStore(): Promise<void> {
+    try {
+      this.store = await this.host.loadStore();
+      this.loaded = true;
+      this.storeWarning = '';
+    } catch (error) {
+      this.loaded = false;
+      this.storeWarning = '读取设置失败，恢复读取前不会覆盖已有设置。' + String(error);
+    }
+  }
+
+  private snapshot(): Store {
+    const next = { ...this.store };
+    for (const [bucket, changes] of this.pending) next[bucket] = { ...next[bucket], ...changes };
+    return next;
+  }
+
+  private restoreValues(): void {
+    this.values = themeValues(this.snapshot(), this.themeName, this.config, BASE_IDS);
+    this.updateEnv();
   }
 }

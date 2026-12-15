@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { VARS_CHANGED_EVENT } from '@/apply/applier';
-import type { ThemeConfig } from '@/config/types';
 import { sliderFeature } from '@/features/slider';
 import { DisposableStore } from '@/lifecycle';
-
-const config: ThemeConfig = { tabs: [], texts: {} };
 
 const live: DisposableStore[] = [];
 
@@ -13,9 +10,7 @@ function mount() {
   live.push(disposables);
   sliderFeature.mount({
     root: document.documentElement,
-    config,
     options: {},
-    getValues: () => ({}),
     disposables,
   });
   return { disposables };
@@ -152,5 +147,47 @@ describe('sliderFeature', () => {
 
     disposables.dispose();
     expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(0);
+  });
+
+  it('先装饰后接管原生轨道，移动到新父级和移除时还原布局与标记', async () => {
+    document.body.innerHTML =
+      '<div style="position:static; --slider-ratio:0.8"><input class="b3-slider" type="range"></div><section></section>';
+    const input = document.querySelector('input')!;
+    const first = input.parentElement!;
+    const second = document.querySelector('section')!;
+    const records = new MutationObserver(() => {});
+    records.observe(first, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    mount();
+    const changes = records.takeRecords();
+    records.disconnect();
+    expect(changes[0].type).toBe('childList');
+    expect(changes.at(-1)?.target).toBe(input);
+    expect(first.style.position).toBe('relative');
+    second.append(input);
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    expect(first.style.position).toBe('static');
+    expect(first.style.getPropertyValue('--slider-ratio')).toBe('0.8');
+    expect(first.children).toHaveLength(0);
+    expect(second.querySelectorAll('.theme-slider-track')).toHaveLength(2);
+    input.remove();
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    expect(second.children).toHaveLength(0);
+    expect(input.hasAttribute('data-slider-owner')).toBe(false);
+    expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
+  });
+
+  it('明暗切换时未广播变量变化也能刷新手柄颜色', async () => {
+    document.body.innerHTML = '<div><input type="range" class="b3-slider" style="color:rgb(1, 2, 3)"></div>';
+    const input = document.querySelector('input')!;
+    const { disposables } = mount();
+    input.style.color = 'rgb(4, 5, 6)';
+    document.documentElement.setAttribute('data-theme-mode', 'dark');
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 16));
+      expect(input.parentElement!.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
+    } finally {
+      disposables.dispose();
+      document.documentElement.removeAttribute('data-theme-mode');
+    }
   });
 });

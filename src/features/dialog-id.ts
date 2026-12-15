@@ -110,46 +110,51 @@ function isNotice(dialog: HTMLElement, id: string | null, content: Element | nul
   return !content.querySelector(INTERACTIVE_SELECTOR);
 }
 
-function mark(root: ParentNode): void {
-  for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
-    const content = dialog.querySelector('.b3-dialog__content');
-
-    dialog.setAttribute(ACTIONS_ATTR, dialog.querySelector('.b3-dialog__action:not(.fn__none)') ? 'present' : 'none');
-
-    const id = resolveId(dialog);
-    if (id) dialog.setAttribute(ID_ATTR, id);
-    else dialog.removeAttribute(ID_ATTR);
-
-    if (isNotice(dialog, id, content)) dialog.setAttribute(NOTICE_ATTR, 'true');
-    else dialog.removeAttribute(NOTICE_ATTR);
-  }
+function mark(dialog: HTMLElement): void {
+  const content = dialog.querySelector('.b3-dialog__content');
+  dialog.setAttribute(ACTIONS_ATTR, dialog.querySelector('.b3-dialog__action:not(.fn__none)') ? 'present' : 'none');
+  const id = resolveId(dialog);
+  if (id) dialog.setAttribute(ID_ATTR, id);
+  else dialog.removeAttribute(ID_ATTR);
+  if (isNotice(dialog, id, content)) dialog.setAttribute(NOTICE_ATTR, 'true');
+  else dialog.removeAttribute(NOTICE_ATTR);
 }
 
 export const dialogIdFeature: ThemeFeature = {
   id: 'dialog-id',
-  title: { default: 'Dialog ID', 'zh-CN': '弹窗标识' },
   mount({ root, disposables }) {
-    const raf =
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame
-        : (cb: FrameRequestCallback) => window.setTimeout(cb, 0);
-    const cancel =
-      typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : (id: number) => window.clearTimeout(id);
+    const pending = new Set<HTMLElement>();
     let frame = 0;
-    const schedule = (): void => {
-      if (frame) return;
-      frame = raf(() => {
-        frame = 0;
-        mark(root);
-      });
+
+    const flush = () => {
+      frame = 0;
+      for (const dialog of pending) {
+        if (root.contains(dialog)) mark(dialog);
+      }
+      pending.clear();
     };
-    const observer = new MutationObserver(() => schedule());
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-key'] });
-    mark(root);
+
+    const observer = new MutationObserver((records) => {
+      for (const { target, addedNodes, attributeName } of records) {
+        if (!(target instanceof Element)) continue;
+        if (attributeName === 'class' && !target.matches('.b3-dialog__action, .b3-dialog')) continue;
+        const owner = target.closest<HTMLElement>('.b3-dialog');
+        if (owner) pending.add(owner);
+        for (const node of addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          if (node.matches('.b3-dialog')) pending.add(node);
+          for (const dialog of node.querySelectorAll<HTMLElement>('.b3-dialog')) pending.add(dialog);
+        }
+      }
+      if (pending.size && !frame) frame = requestAnimationFrame(flush);
+    });
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-key', 'class'] });
+    root.querySelectorAll<HTMLElement>('.b3-dialog').forEach(mark);
+
     disposables.add(
       toDisposable(() => {
         observer.disconnect();
-        if (frame) cancel(frame);
+        if (frame) cancelAnimationFrame(frame);
         for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
           dialog.removeAttribute(ID_ATTR);
           dialog.removeAttribute(NOTICE_ATTR);

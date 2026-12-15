@@ -95,7 +95,6 @@ function isTouch(event: PointerEvent): boolean {
  */
 export const rippleFeature: ThemeFeature = {
   id: 'ripple',
-  title: { default: 'Ripple', 'zh-CN': '水波纹' },
   mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;

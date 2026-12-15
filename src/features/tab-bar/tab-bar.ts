@@ -13,7 +13,6 @@ import tabBarCss from './tab-bar.scss?inline';
  */
 export const tabBarFeature: ThemeFeature = {
   id: 'tab-bar',
-  title: { default: 'Tab bar', 'zh-CN': '页签栏' },
   mount({ disposables }) {
     /* 样式表跟着 feature 走：切到 classic 时整份回收，页面回到思源默认页签。 */
     disposables.add(insertStyle('theme-tab-bar', tabBarCss));

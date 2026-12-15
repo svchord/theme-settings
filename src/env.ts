@@ -33,21 +33,17 @@ export function readEnv(): SettingValues {
  * 监听环境变化。两个来源各改各的：顶栏融合改 body 的 class，明暗改 <html> 的
  * data-theme-mode。都只改属性、不重载页面，所以盯属性就够，不需要轮询。
  */
-export function watchEnv(onChange: () => void): () => void {
+export function watchEnv(onChange: (env: SettingValues) => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};
-  let previous = JSON.stringify(readEnv());
-  const notify = () => {
-    const next = JSON.stringify(readEnv());
-    if (next === previous) return;
+  let previous = readEnv();
+  const observer = new MutationObserver(() => {
+    const next = readEnv();
+    if (next[ENV_TOOLBAR_MERGE] === previous[ENV_TOOLBAR_MERGE] && next[ENV_THEME_MODE] === previous[ENV_THEME_MODE])
+      return;
     previous = next;
-    onChange();
-  };
-  const bodyObserver = new MutationObserver(notify);
-  bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  const rootObserver = new MutationObserver(notify);
-  rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
-  return () => {
-    bodyObserver.disconnect();
-    rootObserver.disconnect();
-  };
+    onChange(next);
+  });
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
+  return () => observer.disconnect();
 }

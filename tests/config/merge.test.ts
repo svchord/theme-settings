@@ -16,7 +16,7 @@ import type { ThemeConfig } from '@/config/types';
 const theme: ThemeConfig = {
   title: 'Theme',
   tabs: [{ id: 'general', title: 'General', groups: [{ id: 'g', items: [] }] }],
-  features: [{ id: 'ripple', place: { tab: 'general' } }],
+  features: [{ id: 'ripple' }],
   texts: { a: 'A' },
 };
 
@@ -59,10 +59,7 @@ describe('mergeConfigs', () => {
       texts: { ...theme.texts, b: 'Theme B' },
     };
     const merged = mergeConfigs(overlap, base);
-    expect(merged.features).toEqual([
-      { id: 'ripple', place: { tab: 'general' } },
-      { id: 'vertical-tabs', options: { x: 1 } },
-    ]);
+    expect(merged.features).toEqual([{ id: 'ripple' }, { id: 'vertical-tabs', options: { x: 1 } }]);
     expect(merged.texts).toEqual({ a: 'A', b: 'Theme B' });
   });
 

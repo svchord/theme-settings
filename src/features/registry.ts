@@ -19,7 +19,7 @@ export const paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map(
   [m3PaletteExtension.id, m3PaletteExtension],
 ]);
 
-export const themeFeatures = new Map<string, ThemeFeature>([
+export const themeFeatures: ReadonlyMap<string, ThemeFeature> = new Map([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
   [scrollCapsuleFeature.id, scrollCapsuleFeature],
@@ -34,9 +34,3 @@ export const themeFeatures = new Map<string, ThemeFeature>([
   [submenuAnimFeature.id, submenuAnimFeature],
   [popupAnimFeature.id, popupAnimFeature],
 ]);
-
-/** 允许其他主题/插件追加 feature；同名冲突直接报错，避免静默覆盖。 */
-export function registerThemeFeature(feature: ThemeFeature): void {
-  if (themeFeatures.has(feature.id)) throw new Error('theme feature "' + feature.id + '" 已注册');
-  themeFeatures.set(feature.id, feature);
-}

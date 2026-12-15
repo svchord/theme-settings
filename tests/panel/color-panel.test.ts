@@ -1,7 +1,52 @@
-import { describe, expect, it } from 'vitest';
-import { openColorPicker } from '@/panel/color-panel';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { disposeColorPicker, openColorPicker } from '@/panel/color-panel';
+
+afterEach(() => {
+  disposeColorPicker();
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
 
 describe('openColorPicker', () => {
+  it('Tab 在浮层内循环，Esc 返回色块，无编辑不通知改值', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    const onChange = vi.fn();
+    openColorPicker({ title: '种子色', value: '#0b57d0', defaultValue: '#0b57d0', anchor, t: (key) => key, onChange });
+    const panel = document.querySelector('.theme-settings-color-panel')!;
+    const press = (key: string, shiftKey = false) =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true })
+      );
+    expect(document.activeElement).toBe(panel);
+    press('Tab', true);
+    expect(document.activeElement).toBe(panel.querySelector('.b3-button:last-child'));
+    press('Tab');
+    expect(document.activeElement).toBe(panel.querySelector('input[type=text]'));
+    press('Tab');
+    press('Tab');
+    expect(document.activeElement).toBe(panel.querySelector('.b3-slider'));
+    press('Escape');
+    expect(document.activeElement).toBe(anchor);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(press('Tab')).toBe(true);
+  });
+  it('关闭宿主面板立即清除浮层和键盘监听', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    openColorPicker({
+      title: '种子色',
+      value: '#0b57d0',
+      defaultValue: '#0b57d0',
+      anchor,
+      t: (key) => key,
+      onChange: vi.fn(),
+    });
+    disposeColorPicker();
+    expect(document.querySelector('.theme-settings-color-panel, #theme-settings-color-style')).toBeNull();
+    expect(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))).toBe(true);
+  });
+
   it('滑杆复用宿主 .b3-slider，当前值维护在容器的 aria-label 上', () => {
     const anchor = document.createElement('button');
     document.body.append(anchor);
@@ -54,9 +99,7 @@ describe('openColorPicker', () => {
       onChange: () => {},
     });
 
-    /* 上一个用例的面板可能还在退场动画里，取最后一个才是本次打开的。 */
-    const panels = document.querySelectorAll<HTMLElement>('.theme-settings-color-panel');
-    const panel = panels[panels.length - 1];
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel');
     expect(panel?.style.zIndex).toBe('42');
     // 计数同步推进，之后打开的弹窗才会排在本面板之上。
     expect(siyuan.zIndex).toBe(42);

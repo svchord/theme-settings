@@ -201,10 +201,7 @@ function ramp(progress: number, from: number, to: number): number {
  */
 export const tabAnimFeature: ThemeFeature = {
   id: 'tab-anim',
-  title: { default: 'Tab open/close animation', 'zh-CN': '页签开合动画' },
   mount({ options, disposables }) {
-    /* 主题侧用 :root:not([data-ts-tab-anim]) 守着自己的纯 CSS 分支，
-     * 见 tab-bar.scss。默认不写属性，卸载即恢复。 */
     document.documentElement.setAttribute('data-ts-tab-anim', 'on');
     disposables.add(toDisposable(() => document.documentElement.removeAttribute('data-ts-tab-anim')));
     disposables.add(insertStyle(STYLE_ID, STYLE_CSS));
