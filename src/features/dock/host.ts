@@ -51,8 +51,9 @@ function bindDock(dock: Dock, el: HTMLElement, position: Position) {
   let pinning = false;
   const pointerEvents = el.style.pointerEvents;
   const restores: (() => void)[] = [];
-  const capture = () => {
-    snapshot = captureDock(el, position);
+  const capture = (resizing = false) => {
+    // 拖拽已实时更新尺寸，松手后的 hideDock 可能直接返回，不能用拖前尺寸判断开合。
+    snapshot = resizing ? undefined : captureDock(el, position);
   };
   const patch = (name: Action, run: (call: () => void) => void) => {
     const original = dock[name];
@@ -121,6 +122,9 @@ export function watchDocks(disposables: DisposableStore): void {
   // 布局恢复或重建可以复用 element，也可以复用宿主对象。任意一个变化都要解绑旧实例。
   const refresh = (event?: Event) => {
     const layout = window.siyuan?.layout as unknown as Record<string, Dock> | undefined;
+    const pointerDown = event?.type === 'pointerdown';
+    const resizing =
+      pointerDown && event.target instanceof Element && !!event.target.closest('.layout__resize, .layout__dockresize');
     for (const position of Object.keys(DOCKS) as Position[]) {
       const dock = layout?.[DOCKS[position]];
       const el = dock?.layout?.element;
@@ -130,7 +134,7 @@ export function watchDocks(disposables: DisposableStore): void {
         if (dock && el) active.set(position, bindDock(dock, el, position));
         else active.delete(position);
       }
-      if (event?.type === 'pointerdown') active.get(position)?.capture();
+      if (pointerDown) active.get(position)?.capture(resizing);
     }
   };
   refresh();

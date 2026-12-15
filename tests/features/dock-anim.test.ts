@@ -163,6 +163,22 @@ it.each([true, false])('零时长或减少动态时同步清理侧窗，reduce=%
   expect(el.style.transition).toBe('width 80ms linear');
 });
 
+it('拖动分割线后宿主空调用 hideDock 不会重播尺寸动画或禁用面板', () => {
+  const { left, leftEl, leftAnimate } = mountResponsive();
+  const divider = document.createElement('div');
+  divider.className = 'layout__resize layout__resize--lr';
+  leftEl.after(divider);
+
+  document.dispatchEvent(new Event('pointerdown'));
+  divider.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  leftEl.style.width = '408px';
+  left.hideDock();
+
+  expect(leftAnimate).not.toHaveBeenCalled();
+  expect(leftEl.style.pointerEvents).toBe('');
+  expect(leftEl.classList.contains('layout__dock--resizing')).toBe(false);
+});
+
 it('连续反向时从当前宽度续播，时长与圆角的 CSS 反向过渡成比例', () => {
   const { el, dock, animate } = mountDock();
   const realStyle = window.getComputedStyle.bind(window);
