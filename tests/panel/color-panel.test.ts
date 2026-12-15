@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disposeColorPicker, openColorPicker } from '@/panel/color-panel';
+import { SettingPanel } from '@/panel/panel';
+import { dialogInstances } from '../mocks/siyuan';
 
 afterEach(() => {
+  document.documentElement.removeAttribute('data-frontend');
+  dialogInstances.length = 0;
   disposeColorPicker();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -33,7 +37,10 @@ describe('openColorPicker', () => {
   });
   it('关闭宿主面板立即清除浮层和键盘监听', () => {
     const anchor = document.createElement('button');
-    document.body.append(anchor);
+    document.documentElement.setAttribute('data-frontend', 'desktop');
+    const settings = new SettingPanel({ title: '设置' });
+    settings.setTabs([{ id: 'main', title: 'Main', groups: [{ items: [anchor] }] }]);
+    settings.open();
     openColorPicker({
       title: '种子色',
       value: '#0b57d0',
@@ -42,7 +49,9 @@ describe('openColorPicker', () => {
       t: (key) => key,
       onChange: vi.fn(),
     });
-    disposeColorPicker();
+    expect(document.querySelector('.theme-settings-color-panel')).not.toBeNull();
+    dialogInstances[0].destroy();
+    expect(settings.isOpen()).toBe(false);
     expect(document.querySelector('.theme-settings-color-panel, #theme-settings-color-style')).toBeNull();
     expect(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))).toBe(true);
   });

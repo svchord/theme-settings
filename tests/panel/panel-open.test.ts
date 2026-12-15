@@ -28,7 +28,7 @@ describe('SettingPanel 开关状态', () => {
     })) as unknown as typeof window.matchMedia;
   });
 
-  it('用户关掉对话框后 isOpen 必须变成 false', () => {
+  it('宿主移除对话框后 isOpen 为 false，刷新不重建', () => {
     const panel = makePanel();
     panel.open();
     expect(panel.isOpen()).toBe(true);
@@ -36,13 +36,6 @@ describe('SettingPanel 开关状态', () => {
     /* 思源关闭弹窗是它自己 destroy 的，我们手上那个实例还在。 */
     document.querySelector('.b3-dialog')?.remove();
     expect(panel.isOpen()).toBe(false);
-  });
-
-  it('关掉之后再 refresh 不能把面板重新建出来', () => {
-    const panel = makePanel();
-    panel.open();
-    document.querySelector('.b3-dialog')?.remove();
-
     panel.refresh();
     expect(document.querySelectorAll('.b3-dialog').length).toBe(0);
   });

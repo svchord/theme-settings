@@ -7,7 +7,10 @@ export class Dialog {
   element: HTMLElement;
   destroyed = false;
 
-  constructor() {
+  private readonly onDestroy?: () => void;
+
+  constructor(options: { destroyCallback?: () => void }) {
+    this.onDestroy = options.destroyCallback;
     const element = document.createElement('div');
     element.className = 'b3-dialog';
     const body = document.createElement('div');
@@ -19,8 +22,10 @@ export class Dialog {
   }
 
   destroy(): void {
+    if (this.destroyed) return;
     this.destroyed = true;
     this.element.remove();
+    this.onDestroy?.();
   }
 }
 

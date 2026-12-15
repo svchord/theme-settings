@@ -218,7 +218,7 @@
             },
             "generator": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
             },
             "tones": {
               "type": "array",
@@ -304,7 +304,36 @@
           "required": ["value", "when"]
         }
       },
-      "required": ["id", "type", "title", "default", "apply"]
+      "required": ["id", "type", "title", "default", "apply"],
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "switch" },
+            "default": { "type": "boolean" },
+            "apply": {
+              "properties": { "kind": { "enum": ["attribute", "class", "variable"] } },
+              "if": { "properties": { "kind": { "const": "variable" } } },
+              "then": { "required": ["on", "off"] }
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "select" },
+            "default": { "type": "string" },
+            "options": { "minItems": 1 },
+            "apply": { "properties": { "kind": { "enum": ["attribute", "variable"] } } }
+          },
+          "required": ["options"]
+        },
+        {
+          "properties": {
+            "type": { "const": "color" },
+            "default": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "apply": { "properties": { "kind": { "const": "palette" } } }
+          }
+        }
+      ]
     },
     "group": {
       "type": "object",

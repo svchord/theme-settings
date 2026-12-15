@@ -38,11 +38,17 @@ describe('parseThemeConfig', () => {
       wrap([
         { id: 'ok', type: 'switch', title: '好', default: false, apply: { kind: 'attribute', name: 'data-ok' } },
         { id: 'bad id', type: 'switch', title: '坏', default: false, apply: { kind: 'attribute', name: 'data-bad' } },
-        { id: 'unknown', type: 'color', title: '未知类型', apply: { kind: 'attribute', name: 'data-x' } },
+        {
+          id: 'unknown',
+          type: 'range',
+          title: '未知类型',
+          default: 'small',
+          apply: { kind: 'attribute', name: 'data-x' },
+        },
       ])
     );
     expect(config ? allItems(config).map((item) => item.id) : []).toEqual(['ok']);
-    expect(warnings.length).toBe(2);
+    expect(warnings).toEqual([expect.stringContaining('id 非法'), expect.stringMatching(/"unknown".*type/)]);
   });
 
   it('没有可用项时返回 null', () => {
@@ -95,14 +101,6 @@ describe('parseThemeConfig', () => {
     expect(warnings.some((w) => w.includes('必须是数组'))).toBe(true);
   });
 
-  it('兼容旧配置时忽略已退役的 place，不影响挂载', () => {
-    const { config } = parseThemeConfig({
-      ...wrap([ITEMS[0]]),
-      features: [{ id: 'ripple', place: { tab: 'general' } }],
-    });
-    expect(config?.features).toEqual([{ id: 'ripple' }]);
-  });
-
   it('options 不是对象时警告', () => {
     const { config, warnings } = parseThemeConfig({
       ...wrap([ITEMS[0]]),
@@ -120,7 +118,7 @@ describe('parseThemeConfig', () => {
   it('重复 feature id 只保留第一个', () => {
     const { config, warnings } = parseThemeConfig({
       ...wrap([ITEMS[0]]),
-      features: [{ id: 'ripple' }, { id: 'ripple' }],
+      features: [{ id: 'ripple' }, { id: 'ripple', options: { selector: '.other' } }],
     });
     expect(config?.features).toEqual([{ id: 'ripple' }]);
     expect(warnings.some((w) => w.includes('重复'))).toBe(true);
@@ -133,7 +131,7 @@ describe('parseThemeConfig', () => {
         { id: 'a', title: 'A2', groups: [{ items: [ITEMS[1]] }] },
       ],
     });
-    expect(config?.tabs.length).toBe(1);
+    expect(config?.tabs.map((tab) => tab.title)).toEqual(['A']);
     expect(warnings.some((w) => w.includes('重复'))).toBe(true);
   });
 });

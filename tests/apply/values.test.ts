@@ -96,8 +96,9 @@ describe('isVisible', () => {
   });
 
   it('依赖项本身不可见时，下游也隐藏', () => {
-    const { config: nested } = parseThemeConfig(
+    const { config: nested, warnings } = parseThemeConfig(
       wrap([
+        ITEMS[0],
         ITEMS[2],
         {
           id: 'child',
@@ -109,8 +110,10 @@ describe('isVisible', () => {
         },
       ])
     );
+    expect(warnings).toEqual([]);
     const child = allItems(nested!).find((item) => item.id === 'child')!;
     expect(isVisible(child, nested!, { density: 'comfortable' })).toBe(false);
+    expect(isVisible(child, nested!, { density: 'compact' })).toBe(true);
   });
 });
 

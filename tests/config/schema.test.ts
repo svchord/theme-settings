@@ -1,4 +1,5 @@
 import { Ajv } from 'ajv';
+import { ITEMS, wrap } from '../fixtures';
 import { allItems, parseThemeConfig } from '@/config/parse';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,7 +14,6 @@ type Schema = {
   definitions: {
     feature: {
       properties: { id: { enum: string[] } };
-      additionalProperties: boolean;
     };
   };
 };
@@ -26,21 +26,10 @@ describe('theme-setting schema', () => {
    * 这条断言防的是「加了 feature 忘了改 schema」——主题作者会在编辑器里
    * 看到合法 id 被标红，而插件其实是支持的。
    */
-  it('feature 枚举与注册表完全一致', () => {
-    const declared = [...schema.definitions.feature.properties.id.enum].sort();
-    const registered = [...themeFeatures.keys()].sort();
-    expect(declared).toEqual(registered);
-  });
-
-  it('内置 feature 都在 schema 里', () => {
-    const declared = new Set(schema.definitions.feature.properties.id.enum);
-    for (const feature of baseConfig.features ?? []) {
-      expect(declared.has(feature.id), `内置 feature "${feature.id}" 未出现在 schema 枚举中`).toBe(true);
-    }
-  });
-
-  it('feature 对象不允许未知字段', () => {
-    expect(schema.definitions.feature.additionalProperties).toBe(false);
+  it('公开功能与注册表一致，包含全部内置功能', () => {
+    const declared = schema.definitions.feature.properties.id.enum;
+    expect([...declared].sort()).toEqual([...themeFeatures.keys()].sort());
+    for (const feature of baseConfig.features ?? []) expect(declared).toContain(feature.id);
   });
 });
 
@@ -49,39 +38,61 @@ const remCraft = resolve(process.cwd(), '../rem-craft-dev');
 const themeConfig = resolve(remCraft, 'public/theme-setting.json');
 
 describe('公开 JSON 配置与运行时', () => {
-  const item = { id: 'style', type: 'switch', title: 'Style', default: true };
-  const config = { tabs: [{ id: 'appearance', title: 'Appearance', groups: [{ items: [item] }] }] };
-  it('主题项缺少 apply 时校验失败，内置开关不经过外部 JSON 解析', () => {
-    expect(validate(config)).toBe(false);
-    expect(parseThemeConfig(config).warnings.some((w) => w.includes('apply'))).toBe(true);
+  const color = {
+    id: 'seed',
+    title: 'Seed',
+    type: 'color',
+    default: '#123456',
+    apply: { kind: 'palette', generator: 'm3' },
+  };
+  const select = {
+    id: 'style',
+    title: 'Style',
+    type: 'select',
+    default: 'm3',
+    apply: { kind: 'attribute', name: 'data-style' },
+  };
+  const variable = { kind: 'variable', name: '--theme-motion' };
+
+  it('公开配置与运行时接受有效的开关、下拉框和调色板设置', () => {
+    const data = wrap([...ITEMS, color, { ...ITEMS[1], id: 'fade', apply: { ...variable, on: '1', off: '0' } }]);
+    expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseThemeConfig(data).warnings).toEqual([]);
+  });
+
+  it.each([
+    [{ id: 'motion', type: 'switch', title: 'Motion', default: true }, 'apply'],
+    [{ ...color, apply: select.apply }, 'palette'],
+    [{ ...color, default: 'blue' }, 'default'],
+    [select, 'options'],
+    [{ ...select, options: [] }, 'options'],
+    [{ ...ITEMS[0], apply: { kind: 'class', name: 'compact' } }, 'class'],
+    [{ ...ITEMS[1], apply: variable }, 'variable'],
+    [{ ...ITEMS[1], apply: color.apply }, 'palette'],
+  ] as const)('拒绝非法配置 %o 并给出对应原因', (item, reason) => {
+    const data = wrap([item]);
+    expect(validate(data)).toBe(false);
+    const { config, warnings } = parseThemeConfig(data);
+    expect(config).toBeNull();
+    expect(warnings[0]).toContain(reason);
   });
 
   it('滑块支持自定义 selector，旧的 place 不再写入新配置', () => {
     const entry = { id: 'slider', options: { selector: '.custom-range' } };
     const data = {
-      tabs: [
-        {
-          id: 'test',
-          title: 'Test',
-          groups: [{ items: [{ ...item, apply: { kind: 'attribute', name: 'data-style' } }] }],
-        },
-      ],
+      ...wrap([ITEMS[0]]),
       features: [entry],
     };
     expect(validate(data)).toBe(true);
     expect(parseThemeConfig(data).config?.features).toEqual([entry]);
-    expect(validate({ ...data, features: [{ ...entry, place: { tab: 'test' } }] })).toBe(false);
+    const legacy = { ...data, features: [{ ...entry, place: { tab: 'test' } }] };
+    expect(validate(legacy)).toBe(false);
+    expect(parseThemeConfig(legacy).config?.features).toEqual([entry]);
   });
 
   it.each([{}, { style: 'm3', sideMerge: 1 }, { sideMerge: [] }])('拒绝无效条件，避免意外挂载 %o', (when) => {
     const data = {
-      tabs: [
-        {
-          id: 'test',
-          title: 'Test',
-          groups: [{ items: [{ ...item, apply: { kind: 'attribute', name: 'data-style' } }] }],
-        },
-      ],
+      ...wrap([ITEMS[0]]),
       features: [{ id: 'layout-corners', when }],
     };
     expect(validate(data)).toBe(false);

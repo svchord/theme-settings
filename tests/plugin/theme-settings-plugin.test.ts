@@ -24,7 +24,8 @@ it('面板按需创建，明暗与融合只更新现有控件，不重复请求�
   link.href = '/appearance/themes/A/theme.css';
   document.head.append(link);
   document.documentElement.setAttribute('data-frontend', 'desktop');
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(wrap(ITEMS))));
+  const config = wrap([{ ...ITEMS[0], force: { when: { 'env.themeMode': 'dark' }, value: 'compact' } }]);
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify(config)));
   vi.stubGlobal('fetch', fetchMock);
   const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
   const loadData = vi.fn(async () => ({}));
@@ -37,7 +38,12 @@ it('面板按需创建，明暗与融合只更新现有控件，不重复请求�
     plugin.openPanel();
     const select = document.querySelector<HTMLSelectElement>('.b3-select')!;
     expect(select.disabled).toBe(true);
-    document.documentElement.setAttribute('data-theme-mode', 'dark');
+    const root = document.documentElement;
+    expect(root.hasAttribute('data-theme-density')).toBe(false);
+    root.setAttribute('data-theme-mode', 'dark');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(root.getAttribute('data-theme-density')).toBe('compact');
+    expect(select.disabled).toBe(true);
     document.body.classList.add('body--toolbar-hide');
     await vi.advanceTimersByTimeAsync(200);
     expect(select.disabled).toBe(false);

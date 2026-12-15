@@ -43,10 +43,12 @@ describe('store', () => {
   it('宿主读写持续挂起时不会永久阻塞', async () => {
     vi.useFakeTimers();
     try {
-      const plugin = { loadData: () => new Promise(() => {}) } as unknown as Parameters<typeof loadStore>[0];
-      const check = expect(loadStore(plugin)).rejects.toThrow('存储请求超时');
+      const pending = () => new Promise(() => {});
+      const plugin = { loadData: pending, saveData: pending } as unknown as Parameters<typeof loadStore>[0];
+      const read = expect(loadStore(plugin)).rejects.toThrow('存储请求超时');
+      const write = expect(saveStore(plugin, {})).rejects.toThrow('存储请求超时');
       await vi.advanceTimersByTimeAsync(10000);
-      await check;
+      await Promise.all([read, write]);
     } finally {
       vi.useRealTimers();
     }

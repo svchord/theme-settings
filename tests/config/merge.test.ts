@@ -10,6 +10,7 @@ import {
   TAB_STYLE_CHROME,
   TAB_STYLE_ITEM_ID,
 } from '@/config/merge';
+import { effectiveValue, findItem, isDisabled, isVisible, matchesWhen } from '@/apply/values';
 import { ENV_TOOLBAR_MERGE } from '@/env';
 import type { ThemeConfig } from '@/config/types';
 
@@ -63,86 +64,58 @@ describe('mergeConfigs', () => {
     expect(merged.texts).toEqual({ a: 'A', b: 'Theme B' });
   });
 
-  it('tab-bar 的挂载条件跟着 tabStyle 开关，classic 时整块卸载', () => {
-    const entry = baseConfig.features?.find((feature) => feature.id === 'tab-bar');
-    expect(entry?.when).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME });
-    /* 条件依赖的配置项必须真的在面板里，否则 isVisible 会一直判为不可见，
-     * feature 永不挂载。 */
-    expect(baseItemIds().has(TAB_STYLE_ITEM_ID)).toBe(true);
+  it('关闭顶栏融合时页签样式可见但禁用，恢复融合后按样式和动效开关挂载', () => {
+    const style = findItem(baseConfig, TAB_STYLE_ITEM_ID)!;
+    const animation = findItem(baseConfig, TAB_ANIM_ITEM_ID)!;
+    const chrome = { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME };
+    const separate = { [ENV_TOOLBAR_MERGE]: false };
+    const merged = { [ENV_TOOLBAR_MERGE]: true };
+    expect(isVisible(style, baseConfig, chrome, separate)).toBe(true);
+    expect(isDisabled(style, baseConfig, chrome, separate)).toBe(true);
+    expect(style.disabledWhen?.reason).toBeTruthy();
+    expect(effectiveValue(style, baseConfig, chrome, separate)).toBe('classic');
+    expect(isVisible(animation, baseConfig, chrome, separate)).toBe(false);
+    expect(isDisabled(style, baseConfig, chrome, merged)).toBe(false);
+    expect(isVisible(animation, baseConfig, chrome, merged)).toBe(true);
+    expect(animation.type).toBe('switch');
+    expect(animation.apply).toBeUndefined();
+    const enabled = (values: Record<string, string | boolean>, env = merged) =>
+      baseConfig
+        .features!.filter(
+          (f) => (f.id === 'tab-bar' || f.id === 'tab-anim') && matchesWhen(f.when!, baseConfig, values, env)
+        )
+        .map((f) => f.id)
+        .sort();
+    expect(enabled(chrome, separate)).toEqual([]);
+    expect(enabled(chrome)).toEqual(['tab-anim', 'tab-bar']);
+    expect(enabled({ ...chrome, [TAB_ANIM_ITEM_ID]: false })).toEqual(['tab-bar']);
+    expect(enabled({ [TAB_STYLE_ITEM_ID]: 'classic' })).toEqual([]);
   });
 
-  it('tab-anim 同时依赖 tabStyle=chrome 与 tabAnim 开关', () => {
-    const entry = baseConfig.features?.find((feature) => feature.id === 'tab-anim');
-    expect(entry?.when).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true });
-    /* 同样：条件依赖的配置项必须真的在面板里。 */
-    expect(baseItemIds().has(TAB_ANIM_ITEM_ID)).toBe(true);
-  });
-
-  it('tabStyle 依赖顶栏融合时禁用而不是隐藏', () => {
-    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
-      (candidate) => candidate.id === TAB_STYLE_ITEM_ID
-    );
-    /* 藏起来就找不到了：用户需要知道这个选项存在、现在为什么选不了。 */
-    expect(item?.showWhen).toBeUndefined();
-    expect(item?.disabledWhen?.when).toEqual({ [ENV_TOOLBAR_MERGE]: false });
-    expect(item?.disabledWhen?.reason).toBeTruthy();
-    /* 禁用只是「不能改」，实际生效值仍要钉成 classic。 */
-    expect(item?.force).toEqual({ value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } });
-  });
-
-  it('tab-anim 的开关只在 chrome 下可见', () => {
-    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
-      (candidate) => candidate.id === TAB_ANIM_ITEM_ID
-    );
-    expect(item?.showWhen).toEqual({ [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [ENV_TOOLBAR_MERGE]: true });
-  });
-
-  it('tab-anim 开关默认开，语义是选插件过渡而非宿主过渡', () => {
-    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
-      (candidate) => candidate.id === TAB_ANIM_ITEM_ID
-    );
-    expect(item?.type).toBe('switch');
-    expect(item?.default).toBe(true);
-    /* 开关只管挂载，不写属性：关掉时 feature 整个卸载，
-     * 宿主自己的 transition 就恢复了，不需要额外的 CSS 分支。 */
-    expect(item?.apply).toBeUndefined();
-  });
-
-  it('submenu-anim 依赖 menuAnim，默认关闭并带眩晕提示', () => {
-    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
-      (candidate) => candidate.id === SUBMENU_ANIM_ITEM_ID
-    );
-    expect(item?.type).toBe('switch');
-    expect(item?.default).toBe(false);
-    expect(item?.showWhen).toEqual({ [MENU_ANIM_ITEM_ID]: true });
-    expect((item?.description as Record<string, string> | undefined)?.['zh-CN']).toContain('眩晕');
-
-    const entry = baseConfig.features?.find((feature) => feature.id === 'submenu-anim');
-    expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true });
-  });
-
-  it('popup-anim 依赖 menuAnim，默认关闭', () => {
-    const item = [...(baseConfig.tabs[0]?.groups.flatMap((group) => group.items) ?? [])].find(
-      (candidate) => candidate.id === POPUP_ANIM_ITEM_ID
-    );
-    expect(item?.type).toBe('switch');
-    expect(item?.default).toBe(false);
-    expect(item?.showWhen).toEqual({ [MENU_ANIM_ITEM_ID]: true });
-
-    const entry = baseConfig.features?.find((feature) => feature.id === 'popup-anim');
-    expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [POPUP_ANIM_ITEM_ID]: true });
+  it('子菜单和浮层动画默认关闭，依赖菜单动画开关', () => {
+    for (const [feature, id] of [
+      ['submenu-anim', SUBMENU_ANIM_ITEM_ID],
+      ['popup-anim', POPUP_ANIM_ITEM_ID],
+    ]) {
+      const item = findItem(baseConfig, id)!;
+      expect(item).toMatchObject({ type: 'switch', default: false, showWhen: { [MENU_ANIM_ITEM_ID]: true } });
+      const entry = baseConfig.features?.find((f) => f.id === feature);
+      expect(entry?.when).toEqual({ [MENU_ANIM_ITEM_ID]: true, [id]: true });
+    }
+    const submenu = findItem(baseConfig, SUBMENU_ANIM_ITEM_ID)!;
+    expect((submenu.description as Record<string, string>)['zh-CN']).toContain('眩晕');
   });
 
   it('主题覆盖内置 feature 时，没写 when 就继承内置的挂载条件', () => {
     const override: ThemeConfig = {
       ...theme,
-      features: [{ id: 'tab-bar', options: { selector: '.x' } }],
+      features: [{ id: 'tab-anim', options: { selector: '.x' } }],
     };
     const merged = mergeConfigs(override, baseConfig);
-    expect(merged.features?.find((feature) => feature.id === 'tab-bar')).toEqual({
-      id: 'tab-bar',
+    expect(merged.features?.find((feature) => feature.id === 'tab-anim')).toEqual({
+      id: 'tab-anim',
       options: { selector: '.x' },
-      when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME },
+      when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true },
     });
   });
 

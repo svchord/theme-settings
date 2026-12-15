@@ -20,6 +20,25 @@ function setup(store: Store = {}, config: ThemeConfig = loadConfig()) {
 }
 
 describe('ThemeSession', () => {
+  it('最后一次编辑 200ms 后自动保存一次，合并期间的改动', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, session } = setup();
+      await session.init();
+      session.setValue('density', 'compact');
+      await vi.advanceTimersByTimeAsync(199);
+      expect(host.saveStore).not.toHaveBeenCalled();
+      session.setValue('motion', false);
+      session.setValue('density', 'spacious');
+      await vi.advanceTimersByTimeAsync(199);
+      expect(host.saveStore).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(host.saveStore).toHaveBeenCalledExactlyOnceWith({ A: { density: 'spacious', motion: false } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('切换主题时按分区合并已改过的键，保留其余设置', async () => {
     const { host, session } = setup({ A: { legacy: true }, B: { motion: false } });
     await session.init();

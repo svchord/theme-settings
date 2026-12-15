@@ -175,11 +175,13 @@ it('多数据库仅接管点击所在块的页签栏，沿用主题时序和尺�
   const bar = second.querySelector<HTMLElement>('.layout-tab-bar')!;
   bar.style.cssText =
     '--ts-tab-indicator-duration:.2s;--ts-tab-indicator-easing:linear;--ts-tab-indicator-height:5px;--ts-tab-indicator-inset:8px;--ts-tab-indicator-min-width:36px';
+  vi.spyOn(bar.firstElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0, 96, 42));
+  vi.spyOn(bar.lastElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(116, 0, 44, 42));
   bar.lastElementChild!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   expect(animate).toHaveBeenCalledWith(
     [
-      { left: '8px', width: '36px' },
-      { left: '8px', width: '36px' },
+      { left: '28px', width: '80px' },
+      { left: '124px', width: '36px' },
     ],
     { duration: 200, easing: 'linear', fill: 'both' }
   );

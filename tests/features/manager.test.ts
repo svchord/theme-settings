@@ -10,8 +10,10 @@ function config(features?: ThemeConfig['features']): ThemeConfig {
 
 describe('FeatureManager', () => {
   it('未知 feature 只产生 warning，不影响其它功能', () => {
-    const manager = new FeatureManager(document.createElement('div'), new Map());
-    manager.sync(config([{ id: 'missing' }]));
+    const calls: string[] = [];
+    const manager = new FeatureManager(document.createElement('div'), new Map([['demo', trackedFeature(calls)]]));
+    manager.sync(config([{ id: 'missing' }, { id: 'demo' }]));
+    expect(calls).toEqual(['mount']);
     expect(manager.currentWarnings).toContain('未知主题功能 "missing"');
     manager.dispose();
   });
@@ -31,19 +33,6 @@ describe('FeatureManager', () => {
     expect(calls).toEqual(['mount:{"foo":1}']);
     manager.sync(config());
     expect(calls).toEqual(['mount:{"foo":1}', 'cleanup']);
-    manager.dispose();
-  });
-
-  it('feature mount 抛错时记录 warning', () => {
-    const broken: ThemeFeature = {
-      id: 'broken',
-      mount() {
-        throw new Error('boom');
-      },
-    };
-    const manager = new FeatureManager(document.createElement('div'), new Map([['broken', broken]]));
-    manager.sync(config([{ id: 'broken' }]));
-    expect(manager.currentWarnings.some((warning) => warning.includes('broken'))).toBe(true);
     manager.dispose();
   });
 });
@@ -87,30 +76,15 @@ function trackedFeature(calls: string[]): ThemeFeature {
 }
 
 describe('FeatureManager when 条件', () => {
-  it('条件不满足时不挂载', () => {
+  it('条件从不满足到满足再失效时，依次跳过、挂载和卸载', () => {
     const calls: string[] = [];
     const manager = new FeatureManager(document.createElement('div'), new Map([['demo', trackedFeature(calls)]]));
-    manager.sync({ ...styleConfig, features: [{ id: 'demo', when: { style: 'm3' } }] }, { style: 'fluent' });
+    const cfg = { ...styleConfig, features: [{ id: 'demo', when: { style: 'm3' } }] };
+    manager.sync(cfg, { style: 'fluent' });
     expect(calls).toEqual([]);
-    manager.dispose();
-  });
-
-  it('条件满足时挂载', () => {
-    const calls: string[] = [];
-    const manager = new FeatureManager(document.createElement('div'), new Map([['demo', trackedFeature(calls)]]));
-    manager.sync({ ...styleConfig, features: [{ id: 'demo', when: { style: 'm3' } }] }, { style: 'm3' });
+    manager.sync(cfg, { style: 'm3' });
     expect(calls).toEqual(['mount']);
-    manager.dispose();
-  });
-
-  it('条件从满足变为不满足时卸载', () => {
-    const calls: string[] = [];
-    const manager = new FeatureManager(document.createElement('div'), new Map([['demo', trackedFeature(calls)]]));
-    const config: ThemeConfig = { ...styleConfig, features: [{ id: 'demo', when: { style: 'm3' } }] };
-    let values = { style: 'm3' };
-    manager.sync(config, values);
-    values = { style: 'fluent' };
-    manager.sync(config, values);
+    manager.sync(cfg, { style: 'fluent' });
     expect(calls).toEqual(['mount', 'cleanup']);
     manager.dispose();
   });
@@ -144,7 +118,7 @@ it('环境条件和强制值共同决定挂载，失败后能按原选项重挂�
   expect(calls).toEqual([]);
   manager.sync(cfg, {}, env);
   manager.sync({ ...cfg, features: [{ ...entry, options: { fail: true } }] }, {}, env);
-  expect(manager.currentWarnings).toHaveLength(1);
+  expect(manager.currentWarnings).toEqual([expect.stringMatching(/demo.*boom/)]);
   manager.sync(cfg, {}, env);
   manager.dispose();
   expect(calls).toEqual(['mount', 'cleanup', 'cleanup', 'mount', 'cleanup']);

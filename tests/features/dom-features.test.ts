@@ -28,8 +28,12 @@ async function nextFrame() {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-function box(element: Element, x: number, width: number) {
-  return vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(x, 0, width, 100));
+function bounds(x: number, width: number, top = 0) {
+  return new DOMRect(x, top, width, 100 - top);
+}
+
+function box(element: Element, x: number, width: number, top = 0) {
+  return vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(bounds(x, width, top));
 }
 
 it.each([true, false])('两种顶栏布局均跟随分屏几何并忽略编辑内容变动，融合 %s', async (merged) => {
@@ -39,8 +43,10 @@ it.each([true, false])('两种顶栏布局均跟随分屏几何并忽略编辑�
   const center = document.querySelector('.layout__center')!;
   const left = center.querySelector('.layout-tab-container')!;
   const measure = box(center, 0, 100);
-  const leftBox = box(left, 0, 100);
-  box(left.parentElement!, 0, 100);
+  // 页签占据顶部 42px，内容顶边与窗格顶边不同。
+  const tabHeight = 42;
+  const leftBox = box(left, 0, 100, tabHeight);
+  const leftPane = box(left.parentElement!, 0, 100);
   let notify!: () => void;
   const unobserve = vi.fn();
   vi.stubGlobal(
@@ -61,17 +67,19 @@ it.each([true, false])('两种顶栏布局均跟随分屏几何并忽略编辑�
   await nextFrame();
   expect(measure).toHaveBeenCalledTimes(1);
 
-  leftBox.mockReturnValue(new DOMRect(0, 0, 50, 100));
+  leftPane.mockReturnValue(bounds(0, 50));
+  leftBox.mockReturnValue(bounds(0, 50, tabHeight));
   const pane = left.parentElement!.cloneNode(true) as HTMLElement;
   const right = pane.firstElementChild!;
-  box(pane, 50, 50);
-  const rightBox = box(right, 50, 50);
+  const rightPane = box(pane, 50, 50);
+  const rightBox = box(right, 50, 50, tabHeight);
   center.append(pane);
   await nextFrame();
   expect(left.getAttribute('data-theme-corners')).toBe('tl bl');
   expect(right.getAttribute('data-theme-corners')).toBe('tr br');
   const query = vi.spyOn(center, 'querySelectorAll');
-  rightBox.mockReturnValue(new DOMRect(50, 0, 35, 100));
+  rightPane.mockReturnValue(bounds(50, 35));
+  rightBox.mockReturnValue(bounds(50, 35, tabHeight));
   notify();
   await nextFrame();
   expect(right.hasAttribute('data-theme-corners')).toBe(false);
@@ -98,11 +106,13 @@ it('更新当前弹窗及新插入的弹窗，避免遍历其他弹窗', async (
   expect(second.getAttribute('data-theme-dialog-notice')).toBe('true');
   expect(second.getAttribute('data-theme-dialog-actions')).toBe('present');
   second.querySelector('.b3-dialog__action')!.classList.add('fn__none');
+  await nextFrame();
+  expect(second.getAttribute('data-theme-dialog-actions')).toBe('none');
+
   second.querySelector('.b3-dialog__content')!.innerHTML = '<input class="document-title-dialog">';
   await nextFrame();
   expect(second.getAttribute('data-theme-dialog-id')).toBe('rename');
   expect(second.hasAttribute('data-theme-dialog-notice')).toBe(false);
-  expect(second.getAttribute('data-theme-dialog-actions')).toBe('none');
   expect(query).not.toHaveBeenCalled();
   disposables.clear();
   expect(second.hasAttribute('data-theme-dialog-id')).toBe(false);
