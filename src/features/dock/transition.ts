@@ -146,48 +146,53 @@ function animateTabPad(
    （它只给停靠栏自己加了 width 过渡）。这里按切换前后中间区的实际位移补一段
    margin 动画：中间区宽度随 flex 重新分配，是真实的布局过渡，不是位移假象。 */
 const centerRunning = new WeakMap<HTMLElement, Animation>();
+
+function stopCenter(center: HTMLElement): void {
+  const anim = centerRunning.get(center);
+  if (!anim) return;
+  centerRunning.delete(center);
+  anim.cancel();
+}
+
 /**
  * 中间区补间。
  *
- * 只补被停靠栏挤动的那一侧：左栏动 left、右栏动 right、底栏动 bottom。
- * 三个方向同时动的情况不存在（一次只切一个栏），按差值正负挑一个即可。
+ * 左右侧窗可能在同一帧里都改变（响应式自动浮动会一次重排两条），也可能在上一条
+ * 补间中途再次切换。每次都从当前画面上的矩形出发，取消旧补间后按基准布局重新
+ * 计算左右和底部边距，把仍在途的变化一并续上。
  */
 function animateCenter(
   center: HTMLElement,
   before: DOMRect,
-  after: DOMRect,
   timing: { duration: number; easing: string }
 ): Animation | undefined {
-  /* 三个方向都可能动，但一次只切一个栏。按绝对值挑出真正变了的那个：
-     转浮动时该侧边沿向外扩，转固定时向内缩，两种符号都要能补。 */
+  stopCenter(center);
+  const base = center.getBoundingClientRect();
   const cs = getComputedStyle(center);
-  const candidates = [
-    {
-      property: 'marginLeft' as const,
-      delta: Math.round(before.left - after.left),
-      base: Number.parseFloat(cs.marginLeft) || 0,
-    },
-    {
-      property: 'marginRight' as const,
-      delta: Math.round(after.right - before.right),
-      base: Number.parseFloat(cs.marginRight) || 0,
-    },
-    {
-      property: 'marginBottom' as const,
-      delta: Math.round(after.bottom - before.bottom),
-      base: Number.parseFloat(cs.marginBottom) || 0,
-    },
+  const offsets = [
+    { property: 'marginLeft' as const, offset: before.left - base.left },
+    { property: 'marginRight' as const, offset: base.right - before.right },
+    { property: 'marginBottom' as const, offset: base.bottom - before.bottom },
   ];
-  const picked = candidates.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
-  if (Math.abs(picked.delta) < 1) return;
-  const { property, delta, base } = picked;
+  const from: Record<string, string> = {};
+  const to: Record<string, string> = {};
+  for (const { property, offset } of offsets) {
+    if (Math.abs(offset) < 1) continue;
+    const margin = Number.parseFloat(cs[property]) || 0;
+    from[property] = `${margin + offset}px`;
+    to[property] = `${margin}px`;
+  }
+  if (!Object.keys(from).length) return;
 
-  const anim = center.animate([{ [property]: `${base + delta}px` }, { [property]: `${base}px` }], timing);
+  const anim = center.animate([from, to], timing);
   centerRunning.set(center, anim);
   /* 只从表里摘掉，不 cancel：动画已经播完，终值和内联值一致（base），
      默认 fill: none 播完就自动脱离效果栈，多调一次 cancel 只会额外触发
      一次中心区子树的样式重算——那就是动画结束那一下的卡顿。 */
   anim.onfinish = () => {
+    if (centerRunning.get(center) === anim) centerRunning.delete(center);
+  };
+  anim.oncancel = () => {
     if (centerRunning.get(center) === anim) centerRunning.delete(center);
   };
   return anim;
@@ -224,15 +229,14 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
 
   const timing = timingOf(el);
   if (timing.duration === 0) {
-    if (center) centerRunning.get(center)?.cancel();
+    if (center) stopCenter(center);
     animateTabPad(el, position, timing, beforeTabPad);
     el.style.transition = transition;
     return;
   }
   let centerAnim: Animation | undefined;
   if (center && beforeCenter) {
-    centerRunning.get(center)?.cancel();
-    centerAnim = animateCenter(center, beforeCenter, center.getBoundingClientRect(), timing);
+    centerAnim = animateCenter(center, beforeCenter, timing);
   }
   const tabAnim = animateTabPad(el, position, timing, beforeTabPad);
 
@@ -266,6 +270,7 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
 
   const keys = Object.keys(frames);
   const restore = (): void => {
+    el.classList.remove('layout__dock--pinning');
     el.style.transition = transition;
     if (toFixed) el.style.removeProperty('top');
     if (toStatic) {
@@ -284,6 +289,8 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
   }
 
   const anim = keys.length ? el.animate([from, to], timing) : null;
+  // 固定/浮动切换期间主题不显示固定侧窗开合的上下垫色；分屏自动浮动常和另一侧开合同时发生。
+  el.classList.add('layout__dock--pinning');
   track(el, [anim, tabAnim, centerAnim], restore);
 }
 

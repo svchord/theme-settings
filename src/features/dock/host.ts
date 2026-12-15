@@ -5,7 +5,7 @@ import { animatePin, animateVisibility, stopDock } from './transition';
 
 const DOCKS = { Left: 'leftDock', Right: 'rightDock', Bottom: 'bottomDock' } as const;
 type Position = keyof typeof DOCKS;
-type Action = 'togglePin' | 'showDock' | 'hideDock' | 'toggleModel' | 'applyFloatingState';
+type Action = 'togglePin' | 'setResponsiveFloating' | 'showDock' | 'hideDock' | 'toggleModel' | 'applyFloatingState';
 type Dock = {
   layout?: { element?: HTMLElement };
   hasActive?: () => boolean;
@@ -72,8 +72,9 @@ function bindDock(dock: Dock, el: HTMLElement, position: Position) {
       else delete dock[name];
     });
   };
-  patch('togglePin', (call) => {
-    // 宿主切固定时会嵌套调用 showDock，整次切换只能有一条动画接管临时样式。
+  const pin = (call: () => void) => {
+    // 宿主切固定时会嵌套调用 showDock，响应式自动浮动也会经过 applyFloatingState，
+    // 整次切换只能有一条动画接管临时样式。
     pinning = true;
     snapshot = undefined;
     try {
@@ -81,7 +82,10 @@ function bindDock(dock: Dock, el: HTMLElement, position: Position) {
     } finally {
       pinning = false;
     }
-  });
+  };
+  patch('togglePin', pin);
+  // 左右分屏等空间不足时宿主会自动把一侧侧窗转为浮动，它同样走固定/浮动的补间。
+  patch('setResponsiveFloating', pin);
   patch('applyFloatingState', (call) => {
     call();
     hideIfEmpty(dock, el);

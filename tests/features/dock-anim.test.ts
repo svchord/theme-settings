@@ -36,6 +36,107 @@ function mountDock() {
   return { el, dock, animate };
 }
 
+interface ResponsiveDockState {
+  floating: boolean;
+  fixed: DOMRect;
+  floatingRect: DOMRect;
+}
+
+interface MockDock {
+  position: 'Left' | 'Right';
+  layout: { element: HTMLElement };
+  pin: boolean;
+  responsiveFloating: boolean;
+  hasActive: () => boolean;
+  isFloating: () => boolean;
+  hideDock: (immediate?: boolean, size?: number) => void;
+  showDock: (immediate?: boolean) => void;
+  applyFloatingState: (animate?: boolean, size?: number) => void;
+  setResponsiveFloating: (floating: boolean, size?: number) => boolean;
+}
+
+function makeRect(x: number, y: number, width: number, height: number): DOMRect {
+  return new DOMRect(x, y, width, height);
+}
+
+function mountResponsive(options: { leftFloating?: boolean; rightFloating?: boolean } = {}) {
+  const { leftFloating = false, rightFloating = true } = options;
+  const layout = document.createElement('div');
+  layout.className = 'layout';
+  const leftEl = document.createElement('div');
+  leftEl.className = 'fn__flex-column layout__dockl';
+  leftEl.style.cssText = 'width:351px;height:926px;--ts-layout-duration:.4s;--ts-layout-easing:linear';
+  const center = document.createElement('div');
+  center.className = 'layout__center';
+  const rightEl = document.createElement('div');
+  rightEl.className = 'fn__flex-column layout__dockr';
+  rightEl.style.cssText = 'width:320px;height:926px;--ts-layout-duration:.4s;--ts-layout-easing:linear';
+  layout.append(leftEl, center, rightEl);
+  document.body.append(layout);
+
+  const state: { left: ResponsiveDockState; right: ResponsiveDockState } = {
+    left: { floating: leftFloating, fixed: makeRect(44, 42, 351, 926), floatingRect: makeRect(44, 112, 351, 806) },
+    right: {
+      floating: rightFloating,
+      fixed: makeRect(1236, 42, 320, 926),
+      floatingRect: makeRect(1236, 112, 320, 806),
+    },
+  };
+  const control = { centerRect: (): DOMRect => makeRect(397, 0, 1159, 968) };
+  const leftAnimate = vi.fn(() => ({ playState: 'running', cancel: vi.fn() }));
+  const rightAnimate = vi.fn(() => ({ playState: 'running', cancel: vi.fn() }));
+  const centerAnimate = vi.fn(() => ({ playState: 'running', cancel: vi.fn() }));
+  Object.defineProperty(leftEl, 'animate', { value: leftAnimate });
+  Object.defineProperty(rightEl, 'animate', { value: rightAnimate });
+  Object.defineProperty(center, 'animate', { value: centerAnimate });
+
+  const syncEl = (el: HTMLElement, side: ResponsiveDockState) => {
+    el.classList.toggle('layout--float', side.floating);
+    el.style.position = side.floating ? 'fixed' : '';
+    el.style.height = `${(side.floating ? side.floatingRect : side.fixed).height}px`;
+  };
+  syncEl(leftEl, state.left);
+  syncEl(rightEl, state.right);
+  vi.spyOn(leftEl, 'getBoundingClientRect').mockImplementation(() =>
+    state.left.floating ? state.left.floatingRect : state.left.fixed
+  );
+  vi.spyOn(rightEl, 'getBoundingClientRect').mockImplementation(() =>
+    state.right.floating ? state.right.floatingRect : state.right.fixed
+  );
+  vi.spyOn(center, 'getBoundingClientRect').mockImplementation(() => control.centerRect());
+
+  const makeDock = (el: HTMLElement, position: 'Left' | 'Right', side: ResponsiveDockState): MockDock => {
+    const dock: MockDock = {
+      position,
+      layout: { element: el },
+      pin: true,
+      responsiveFloating: side.floating,
+      hasActive: () => true,
+      isFloating: () => dock.responsiveFloating,
+      hideDock: vi.fn(),
+      showDock: vi.fn(),
+      applyFloatingState: vi.fn(() => {
+        if (dock.isFloating()) dock.hideDock(true);
+        side.floating = dock.isFloating();
+        syncEl(el, side);
+      }),
+      setResponsiveFloating(floating: boolean, _size?: number) {
+        const next = floating && dock.pin;
+        if (dock.responsiveFloating === next) return false;
+        dock.responsiveFloating = next;
+        dock.applyFloatingState(false);
+        return true;
+      },
+    };
+    return dock;
+  };
+  const left = makeDock(leftEl, 'Left', state.left);
+  const right = makeDock(rightEl, 'Right', state.right);
+  vi.stubGlobal('siyuan', { layout: { leftDock: left, rightDock: right } });
+  dockAnimFeature.mount({ root: document.documentElement, options: {}, disposables });
+  return { left, right, leftEl, rightEl, center, leftAnimate, rightAnimate, centerAnimate, state, control };
+}
+
 it('固定侧窗优先使用布局时序', () => {
   const { el, dock, animate } = mountDock();
   el.style.setProperty('--ts-dock-resize-duration', '90ms');
@@ -149,9 +250,105 @@ it('快速切固定和浮动时卸载恢复所有临时定位样式', () => {
   dock.togglePin();
   expect(el.style.position).toBe('relative');
   expect(el.style.zIndex).toBe('1');
+  expect(el.classList.contains('layout__dock--pinning')).toBe(true);
   disposables.clear();
   expect(cancel).toHaveBeenCalledOnce();
   expect(el.style.position).toBe('');
   expect(el.style.zIndex).toBe('');
   expect(el.style.transition).toBe('width 80ms linear');
+  expect(el.classList.contains('layout__dock--pinning')).toBe(false);
+});
+
+it('响应式自动浮动复用固定到浮动的补间', () => {
+  const { left, leftEl, centerAnimate, leftAnimate, state, control } = mountResponsive();
+  control.centerRect = () => (state.left.floating ? makeRect(44, 0, 1512, 968) : makeRect(397, 0, 1159, 968));
+
+  expect(left.setResponsiveFloating(true, 351)).toBe(true);
+
+  expect(leftEl.classList.contains('layout--float')).toBe(true);
+  expect(leftEl.classList.contains('layout__dock--pinning')).toBe(true);
+  expect(leftAnimate).toHaveBeenCalledOnce();
+  expect(leftAnimate).toHaveBeenCalledWith(
+    [
+      { height: '926px', top: '42px' },
+      { height: '806px', top: '112px' },
+    ],
+    { duration: 400, easing: 'linear' }
+  );
+  expect(centerAnimate).toHaveBeenCalledOnce();
+  expect(centerAnimate).toHaveBeenCalledWith([{ marginLeft: '353px' }, { marginLeft: '0px' }], {
+    duration: 400,
+    easing: 'linear',
+  });
+  leftAnimate.mock.results[0]!.value.onfinish?.({});
+  expect(leftEl.classList.contains('layout__dock--pinning')).toBe(false);
+});
+
+it('响应式恢复固定时复用浮动到固定的补间', () => {
+  const { left, leftEl, centerAnimate, leftAnimate, state, control } = mountResponsive({ leftFloating: true });
+  control.centerRect = () => (state.left.floating ? makeRect(44, 0, 1512, 968) : makeRect(397, 0, 1159, 968));
+
+  expect(left.setResponsiveFloating(false, 351)).toBe(true);
+
+  expect(leftEl.classList.contains('layout--float')).toBe(false);
+  expect(leftEl.style.position).toBe('relative');
+  expect(leftAnimate).toHaveBeenCalledWith(
+    [
+      { height: '806px', top: '70px' },
+      { height: '926px', top: '0px' },
+    ],
+    { duration: 400, easing: 'linear' }
+  );
+  expect(centerAnimate).toHaveBeenCalledWith([{ marginLeft: '-353px' }, { marginLeft: '0px' }], {
+    duration: 400,
+    easing: 'linear',
+  });
+});
+
+it('响应式同时改两侧时中间区一起补间左右边距', () => {
+  const { left, right, leftAnimate, rightAnimate, centerAnimate, control } = mountResponsive({
+    leftFloating: false,
+    rightFloating: false,
+  });
+  const rects = [
+    makeRect(397, 0, 837, 968),
+    makeRect(397, 0, 1159, 968),
+    makeRect(397, 0, 837, 968),
+    makeRect(44, 0, 1512, 968),
+  ];
+  control.centerRect = () => rects.shift() ?? makeRect(44, 0, 1512, 968);
+
+  right.setResponsiveFloating(true, 320);
+  left.setResponsiveFloating(true, 351);
+
+  expect(rightAnimate).toHaveBeenCalledOnce();
+  expect(leftAnimate).toHaveBeenCalledOnce();
+  expect(centerAnimate).toHaveBeenCalledTimes(2);
+  expect(centerAnimate.mock.calls[0]).toEqual([
+    [{ marginRight: '322px' }, { marginRight: '0px' }],
+    { duration: 400, easing: 'linear' },
+  ]);
+  expect(centerAnimate.mock.calls[1]).toEqual([
+    [
+      { marginLeft: '353px', marginRight: '322px' },
+      { marginLeft: '0px', marginRight: '0px' },
+    ],
+    { duration: 400, easing: 'linear' },
+  ]);
+  expect(centerAnimate.mock.results[0]!.value.cancel).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])('响应式切换零时长或减少动态时直接完成，reduce=%s', (reduce) => {
+  if (reduce) vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const { left, leftEl, leftAnimate, centerAnimate, state, control } = mountResponsive();
+  control.centerRect = () => (state.left.floating ? makeRect(44, 0, 1512, 968) : makeRect(397, 0, 1159, 968));
+  if (!reduce) leftEl.style.setProperty('--ts-layout-duration', '0ms');
+  leftEl.style.transition = 'width 80ms linear';
+
+  left.setResponsiveFloating(true, 351);
+
+  expect(leftAnimate).not.toHaveBeenCalled();
+  expect(centerAnimate).not.toHaveBeenCalled();
+  expect(leftEl.classList.contains('layout--float')).toBe(true);
+  expect(leftEl.style.transition).toBe('width 80ms linear');
 });
