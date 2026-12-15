@@ -37,7 +37,8 @@ const STYLE_TEXT = `
   /* 兜底层级；实际值由 syncLayer() 按宿主当前计数覆盖，写死会被之后打开的弹窗盖住。 */
   z-index: 30;
   width: 300px;
-  max-height: calc(100vh - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
   overflow: auto;
   box-sizing: border-box;
   padding: 12px;
@@ -129,24 +130,34 @@ const STYLE_TEXT = `
 .${PANEL_CLASS}__sliders {
   display: flex;
   flex-direction: column;
+  gap: 24px;
   padding: 12px 16px;
   border-radius: 4px;
   background: var(--b3-theme-background);
 }
 .${PANEL_CLASS}__slider {
   display: grid;
-  grid-template-columns: 32px 1fr 28px;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
+  grid-template-columns: 1fr auto;
+  row-gap: 8px;
 }
 .${PANEL_CLASS}__slider-name {
   font-size: 12px;
   color: var(--b3-theme-on-surface-variant);
 }
+.${PANEL_CLASS}__slider .config-range__desktop,
+.${PANEL_CLASS}__spectrum {
+  grid-column: 1 / -1;
+}
+.${PANEL_CLASS}__slider .config-range__desktop,
 .${PANEL_CLASS}__slider input {
   width: 100%;
   min-width: 0;
+}
+.${PANEL_CLASS}__spectrum {
+  box-sizing: border-box;
+  height: 24px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
 }
 .${PANEL_CLASS}__slider-value {
   font-size: 12px;
@@ -215,6 +226,7 @@ interface Slider {
   /** 宿主把当前值挂在滑块容器的 aria-label 上，tooltip 和主题的进度兜底都读它。 */
   valueBox: HTMLElement;
   value: HTMLElement;
+  spectrum: HTMLElement;
 }
 
 function buildSlider(label: string, max: number): Slider {
@@ -235,14 +247,22 @@ function buildSlider(label: string, max: number): Slider {
   input.type = 'range';
   input.min = '0';
   input.max = String(max);
-  input.step = '1';
+  input.step = '0.1';
 
   const value = document.createElement('span');
   value.className = `${PANEL_CLASS}__slider-value`;
 
+  const spectrum = document.createElement('span');
+  spectrum.className = `${PANEL_CLASS}__spectrum`;
+  spectrum.setAttribute('aria-hidden', 'true');
   valueBox.append(input);
-  row.append(name, valueBox, value);
-  return { row, input, valueBox, value };
+  row.append(name, value, valueBox, spectrum);
+  return { row, input, valueBox, value, spectrum };
+}
+
+function spectrumGradient(sample: (ratio: number) => string): string {
+  const stops = Array.from({ length: 101 }, (_, i) => sample(i / 100));
+  return `linear-gradient(to right, ${stops.join(',')})`;
 }
 
 /**
@@ -250,7 +270,7 @@ function buildSlider(label: string, max: number): Slider {
  * 补一个 change 让滑块 feature 重新同步（取色器和重置都走这条路径）。
  */
 function paintSlider(slider: Slider, next: number): void {
-  const text = String(next);
+  const text = String(Math.round(next * 10) / 10);
   const changed = slider.input.value !== text;
   slider.input.value = text;
   slider.valueBox.setAttribute('aria-label', text);
@@ -271,24 +291,26 @@ function syncLayer(panel: HTMLElement): void {
 
 function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
   const rect = anchor.getBoundingClientRect();
-  const size = panel.getBoundingClientRect();
   const gap = 8;
+  // 进场 scale 从 0.8 开始，getBoundingClientRect 会低估弹层最终占用的空间。
+  const width = panel.offsetWidth;
+  const height = panel.offsetHeight;
+  const left = rect.left - gap - width;
+  const right = rect.right + gap;
+  const fitsLeft = left >= gap;
+  const fitsRight = right + width <= window.innerWidth - gap;
+  const center = rect.top + rect.height / 2;
+  const top = clamp(center - height / 2, gap, window.innerHeight - height - gap);
 
-  let left = rect.right - size.width;
-  let top = rect.bottom + gap;
-
-  if (left < gap) left = gap;
-  if (left + size.width > window.innerWidth - gap) left = window.innerWidth - size.width - gap;
-  if (top + size.height > window.innerHeight - gap) top = rect.top - size.height - gap;
-  if (top < gap) top = gap;
-
-  panel.style.left = `${Math.round(left)}px`;
-  panel.style.top = `${Math.round(top)}px`;
-  /* 缩放起点贴着锚点：弹在下方从顶边展开，弹在上方从底边展开；左右同理。
-     固定 top left 时，向上弹的面板会「从左上角长出来」，看着很怪。 */
-  const below = top >= rect.bottom;
-  const alignLeft = left >= rect.left;
-  panel.style.transformOrigin = `${below ? 'top' : 'bottom'} ${alignLeft ? 'left' : 'right'}`;
+  if (fitsLeft || fitsRight) {
+    panel.style.left = `${Math.round(fitsLeft ? left : right)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+    panel.style.transformOrigin = `${fitsLeft ? 'right' : 'left'} ${clamp(center - top, 0, height)}px`;
+  } else {
+    panel.style.left = `${Math.round((window.innerWidth - width) / 2)}px`;
+    panel.style.top = `${Math.round((window.innerHeight - height) / 2)}px`;
+    panel.style.transformOrigin = 'center';
+  }
 }
 
 /**
@@ -354,13 +376,20 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const toneRow = buildSlider(options.t('settings.color.tone'), 100);
   sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
+  // Material Web 的色谱独立于轨道进度。固定中间明度，深色种子也能看清色相和彩度。
+  hueRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(ratio * 360, 100, 50));
+  toneRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(0, 0, ratio * 100));
+  let spectrumHue: number | undefined;
   const paint = (notify: boolean, exact?: string) => {
     paintSlider(hueRow, hue);
     paintSlider(chromaRow, chroma);
     paintSlider(toneRow, tone);
-
-    // 滑杆会经过 HCT 取整，只有没给精确色值时才反推；否则重置会丢掉原始 hex。
     value = exact ?? hexFromHct(hue, chroma, tone);
+    const currentHue = Hct.fromInt(argbFromHex(value)).hue;
+    if (spectrumHue !== currentHue) {
+      chromaRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(currentHue, ratio * 150, 50));
+      spectrumHue = currentHue;
+    }
     if (hexValue.value !== value) hexValue.value = value;
     colorInput.value = value;
 
@@ -369,17 +398,17 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   const apply = (next: string, notify: boolean) => {
     const hct = Hct.fromInt(argbFromHex(next));
-    hue = Math.round(hct.hue);
-    chroma = Math.round(hct.chroma);
-    tone = Math.round(hct.tone);
-    value = next;
+    hue = hct.hue;
+    chroma = hct.chroma;
+    tone = hct.tone;
     paint(notify, next);
   };
 
-  const onSlider = () => {
-    hue = Number(hueRow.input.value);
-    chroma = Number(chromaRow.input.value);
-    tone = Number(toneRow.input.value);
+  // range 的步长会量化输入，未拖动的分量保留原始精度。
+  const onSlider = (event: Event) => {
+    if (event.target === hueRow.input) hue = hueRow.input.valueAsNumber;
+    if (event.target === chromaRow.input) chroma = chromaRow.input.valueAsNumber;
+    if (event.target === toneRow.input) tone = toneRow.input.valueAsNumber;
     paint(true);
   };
 
@@ -392,6 +421,10 @@ export function openColorPicker(options: ColorPickerOptions): void {
     if (next !== value && isHexColor(next)) apply(next, true);
     else hexValue.value = value;
   };
+  hexValue.addEventListener('input', () => {
+    const next = hexValue.value.trim().toLowerCase();
+    if (next !== value && isHexColor(next)) apply(next, true);
+  });
   hexValue.addEventListener('change', commitHex);
   hexValue.addEventListener('blur', commitHex);
 
@@ -481,7 +514,15 @@ export function openColorPicker(options: ColorPickerOptions): void {
     },
     capture
   );
-  window.addEventListener('resize', () => positionPanel(panel, options.anchor), { signal: events.signal });
+  const reposition = () => positionPanel(panel, options.anchor);
+  window.addEventListener('resize', reposition, { signal: events.signal });
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      if (event.target instanceof Element && event.target.contains(options.anchor)) reposition();
+    },
+    capture
+  );
 
   apply(options.value, false);
   panel.focus({ preventScroll: true });

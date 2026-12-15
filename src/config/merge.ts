@@ -52,13 +52,15 @@ export const baseConfig: ThemeConfig = {
                控件禁用而不是隐藏——用户得知道这个选项存在、现在为什么选不了；
                实际生效的值钉成 classic。force 不写回存储，
                重新打开融合时用户原来选的 chrome 自动回来。 */
-              disabledWhen: {
-                when: { [ENV_TOOLBAR_MERGE]: false },
-                reason: {
-                  default: 'Requires “merge tabs into the top bar” (Settings → Appearance).',
-                  'zh-CN': '需要开启「页签融合至顶栏」（设置 → 外观）。',
+              disabledWhen: [
+                {
+                  when: { [ENV_TOOLBAR_MERGE]: false },
+                  reason: {
+                    default: 'Requires “merge tabs into the top bar” (Settings → Appearance).',
+                    'zh-CN': '需要开启「页签融合至顶栏」（设置 → 外观）。',
+                  },
                 },
-              },
+              ],
               force: { value: 'classic', when: { [ENV_TOOLBAR_MERGE]: false } },
               apply: { kind: 'attribute', name: 'data-ts-tab-style' },
             },

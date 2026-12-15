@@ -1,7 +1,7 @@
 import { findItem, resolveValue } from '../apply/values';
 import { baseItemIds, mergeConfigs } from '../config/merge';
 import type { LoadResult, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { BASE_NAMESPACE, themeValues, type Store } from '../store';
+import { BASE_NAMESPACE, migrateColorScheme, themeValues, type Store } from '../store';
 
 const SAVE_DELAY_MS = 200;
 const BASE_IDS = baseItemIds();
@@ -173,6 +173,7 @@ export class ThemeSession {
   }
 
   private restoreValues(): void {
+    this.store = migrateColorScheme(this.store, this.themeName, this.config);
     this.values = themeValues(this.snapshot(), this.themeName, this.config, BASE_IDS);
     this.updateEnv();
   }

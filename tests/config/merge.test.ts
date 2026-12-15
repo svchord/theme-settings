@@ -72,7 +72,7 @@ describe('mergeConfigs', () => {
     const merged = { [ENV_TOOLBAR_MERGE]: true };
     expect(isVisible(style, baseConfig, chrome, separate)).toBe(true);
     expect(isDisabled(style, baseConfig, chrome, separate)).toBe(true);
-    expect(style.disabledWhen?.reason).toBeTruthy();
+    expect(style.disabledWhen?.[0].reason).toBeTruthy();
     expect(effectiveValue(style, baseConfig, chrome, separate)).toBe('classic');
     expect(isVisible(animation, baseConfig, chrome, separate)).toBe(false);
     expect(isDisabled(style, baseConfig, chrome, merged)).toBe(false);

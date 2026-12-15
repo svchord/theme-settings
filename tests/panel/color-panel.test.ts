@@ -12,6 +12,37 @@ afterEach(() => {
 });
 
 describe('openColorPicker', () => {
+  it('按未缩放尺寸在色块侧边展开，贴边时避让，窄屏居中', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    vi.stubGlobal('innerWidth', 1024);
+    vi.stubGlobal('innerHeight', 768);
+    const bounds = vi.spyOn(anchor, 'getBoundingClientRect');
+    bounds.mockReturnValue(new DOMRect(800, 360, 36, 36));
+    openColorPicker({
+      title: '种子色',
+      value: '#0b57d0',
+      defaultValue: '#0b57d0',
+      anchor,
+      t: (key) => key,
+      onChange: vi.fn(),
+    });
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    Object.defineProperties(panel, { offsetWidth: { value: 300 }, offsetHeight: { value: 480 } });
+    const position = () => {
+      window.dispatchEvent(new Event('resize'));
+      return [panel.style.left, panel.style.top];
+    };
+    expect(position()).toEqual(['492px', '138px']);
+    bounds.mockReturnValue(new DOMRect(20, 10, 36, 36));
+    expect(position()).toEqual(['64px', '8px']);
+    bounds.mockReturnValue(new DOMRect(20, 700, 36, 36));
+    document.body.dispatchEvent(new Event('scroll'));
+    expect(panel.style.top).toBe('280px');
+    vi.stubGlobal('innerWidth', 360);
+    expect(position()).toEqual(['30px', '144px']);
+  });
+
   it('Tab 在浮层内循环，Esc 返回色块，无编辑不通知改值', () => {
     const anchor = document.createElement('button');
     document.body.append(anchor);
@@ -82,6 +113,25 @@ describe('openColorPicker', () => {
 
     const first = inputs[0];
     if (!first) throw new Error('missing slider');
+    expect(first.step).toBe('0.1');
+    const spectra = inputs.map((input) => input.parentElement!.nextElementSibling as HTMLElement);
+    for (const bar of spectra) {
+      expect(bar.classList.contains('theme-settings-color-panel__spectrum')).toBe(true);
+      expect(bar.style.backgroundImage).toContain('linear-gradient');
+    }
+    const before = spectra.map((bar) => bar.style.backgroundImage);
+    first.value = '300';
+    first.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(changes.at(-1)).toBe('#6d44c7');
+    expect(spectra[0].style.backgroundImage).toBe(before[0]);
+    expect(spectra[1].style.backgroundImage).not.toBe(before[1]);
+    expect(spectra[2].style.backgroundImage).toBe(before[2]);
+    const hex = panel!.querySelector<HTMLInputElement>('input[type=text]')!;
+    hex.value = '#410606';
+    hex.dispatchEvent(new Event('input'));
+    expect(changes.at(-1)).toBe('#410606');
+    panel!.querySelector<HTMLElement>('.b3-button--text')!.click();
+    expect(changes.at(-1)).toBe('#0b57d0');
     first.value = '180';
     first.dispatchEvent(new Event('input', { bubbles: true }));
     expect(first.parentElement?.getAttribute('aria-label')).toBe('180');

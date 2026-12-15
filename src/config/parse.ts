@@ -24,11 +24,13 @@ function parseApply(raw: unknown): ApplyRule | null {
   if (kind === 'palette') {
     const generator = raw['generator'];
     if (typeof generator !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(generator)) return null;
+    const schemeFrom = raw['schemeFrom'];
+    if (schemeFrom !== undefined && (typeof schemeFrom !== 'string' || !ID_PATTERN.test(schemeFrom))) return null;
     const tonesRaw = raw['tones'];
     const tones = Array.isArray(tonesRaw)
       ? tonesRaw.filter((tone): tone is number => typeof tone === 'number' && tone >= 0 && tone <= 100)
       : undefined;
-    return { kind, name: '', generator, ...(tones?.length ? { tones } : {}) };
+    return { kind, name: '', generator, ...(schemeFrom ? { schemeFrom } : {}), ...(tones?.length ? { tones } : {}) };
   }
   if (kind !== 'attribute' && kind !== 'class' && kind !== 'variable') return null;
   const rawName = raw['name'];
@@ -66,17 +68,19 @@ function parseShowWhen(raw: unknown): Record<string, SettingValue | SettingValue
  *  只禁不解释的控件比不禁用更难懂。 */
 function parseDisabledWhen(raw: unknown, label: string, warnings: string[]): ConfigItem['disabledWhen'] {
   if (raw === undefined) return undefined;
-  if (!isRecord(raw)) {
-    warnings.push(`${label} 的 disabledWhen 不是对象，已忽略`);
-    return undefined;
+  const rules = Array.isArray(raw) ? raw : [raw];
+  const parsed = [];
+  if (!rules.length) warnings.push(`${label} 的 disabledWhen 为空，已忽略`);
+  for (const rule of rules) {
+    const when = isRecord(rule) && parseShowWhen(rule['when']);
+    const reason = isRecord(rule) && parseText(rule['reason']);
+    if (!when || !reason) {
+      warnings.push(`${label} 的 disabledWhen 缺少 when 或 reason，已忽略该规则`);
+      continue;
+    }
+    parsed.push({ when, reason });
   }
-  const when = parseShowWhen(raw['when']);
-  const reason = parseText(raw['reason']);
-  if (!when || !reason) {
-    warnings.push(`${label} 的 disabledWhen 缺少 when 或 reason，已忽略`);
-    return undefined;
-  }
-  return { when, reason };
+  return parsed.length ? parsed : undefined;
 }
 
 /** 解析 force：条件成立时强制生效的值，不写回存储。 */

@@ -1,6 +1,6 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { effectiveValue, isDisabled, isVisible } from '../apply/values';
+import { disabledReason, effectiveValue, isVisible } from '../apply/values';
 import { openColorPicker } from './color-panel';
 import { escapeHtml } from './html';
 
@@ -63,14 +63,12 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
 
       /* disabledWhen 命中：行保留、控件禁用、原因写在描述下面。
          隐藏行上的禁用没有意义，所以只在可见时算。 */
-      const disabled = visible && isDisabled(entry.item, options.config, values, currentEnv);
+      const match = visible ? disabledReason(entry.item, options.config, values, currentEnv) : undefined;
+      const disabled = match !== undefined;
       if (entry.control) entry.control.disabled = disabled;
       entry.setDisabled?.(disabled);
       entry.row.classList.toggle('config-item--disabled', disabled);
-      const reason =
-        disabled && entry.item.disabledWhen
-          ? resolveText(entry.item.disabledWhen.reason, options.lang, options.config.texts)
-          : '';
+      const reason = resolveText(match, options.lang, options.config.texts);
       entry.hint.textContent = reason;
       entry.hint.classList.toggle('fn__none', !reason);
     }

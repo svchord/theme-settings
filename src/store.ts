@@ -1,5 +1,5 @@
 import type { Plugin } from 'siyuan';
-import { resolveValue } from './apply/values';
+import { findItem, resolveValue } from './apply/values';
 import { allItems } from './config/parse';
 import type { SettingValues, ThemeConfig } from './config/types';
 
@@ -12,6 +12,24 @@ export function normalizeStore(raw: unknown): Store {
   return Object.fromEntries(
     Object.entries(raw).filter(([, values]) => values && typeof values === 'object' && !Array.isArray(values))
   );
+}
+
+// 在内存中迁移旧版自动配色，随下次编辑一起保存，避免重置种子后又切回内置预设。
+export function migrateColorScheme(store: Store, theme: string | null, config: ThemeConfig | null): Store {
+  if (!theme || !config || !store[theme]) return store;
+  const local = store[theme];
+  for (const seed of allItems(config)) {
+    const rule = seed.apply;
+    if (rule?.generator !== 'm3' || !rule.schemeFrom) continue;
+    const id = rule.schemeFrom;
+    if (local[id] !== undefined && local[id] !== 'auto') continue;
+    const style = findItem(config, id);
+    if (style?.default !== 'gm3' || !style.options?.some((option) => option.value === 'tonal-spot')) continue;
+    const builtin = String(resolveValue(seed, local)).toLowerCase() === String(seed.default).toLowerCase();
+    if (builtin && local[id] === undefined) continue;
+    return { ...store, [theme]: { ...local, [id]: builtin ? 'gm3' : 'tonal-spot' } };
+  }
+  return store;
 }
 
 /** 只读本次配置认识的键。配置文件缺失、损坏或临时降级都不能作为清理历史设置的依据。 */

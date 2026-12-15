@@ -79,18 +79,19 @@ function effectiveValueIn(
  * 和 isVisible 的分工见 ConfigItem.disabledWhen。依赖项自己不可见时，被依赖项的
  * 禁用状态也就不重要了——调用方只在可见行上渲染禁用。
  */
+export function disabledReason(item: ConfigItem, config: ThemeConfig, values: SettingValues, env: SettingValues = {}) {
+  if (!item.disabledWhen) return undefined;
+  const stack = new Set([item.id]);
+  return item.disabledWhen.find(({ when }) => matchesWhen(when, config, values, env, stack))?.reason;
+}
+
 export function isDisabled(
   item: ConfigItem,
   config: ThemeConfig,
   values: SettingValues,
-  env: SettingValues = {},
-  stack: ReadonlySet<string> = new Set<string>()
+  env: SettingValues = {}
 ): boolean {
-  if (!item.disabledWhen) return false;
-  if (stack.has(item.id)) return false;
-  const nextStack = new Set(stack);
-  nextStack.add(item.id);
-  return matchesWhen(item.disabledWhen.when, config, values, env, nextStack);
+  return disabledReason(item, config, values, env) !== undefined;
 }
 
 /**

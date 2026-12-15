@@ -12,6 +12,7 @@ export interface ApplyRule {
   on?: string;
   off?: string;
   generator?: string;
+  schemeFrom?: string;
   tones?: number[];
 }
 
@@ -32,10 +33,10 @@ export interface ConfigItem {
    * 用于「用户需要知道它存在，只是暂时用不了」——藏起来就找不到了，禁用加说明才讲得清
    * 为什么不可用、怎么恢复。reason 必填，禁用而不解释比不禁用更糟。
    */
-  disabledWhen?: {
+  disabledWhen?: Array<{
     when: Record<string, SettingValue | SettingValue[]>;
     reason: I18nText;
-  };
+  }>;
   /**
    * 条件成立时强制使用这个值。
    *

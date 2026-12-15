@@ -220,6 +220,11 @@
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
             },
+            "schemeFrom": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "提供配色风格的 select 设置项 ID。"
+            },
             "tones": {
               "type": "array",
               "items": {
@@ -232,6 +237,15 @@
           "required": ["kind", "generator"]
         }
       ]
+    },
+    "disableRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when": { "$ref": "#/definitions/when" },
+        "reason": { "$ref": "#/definitions/i18n" }
+      },
+      "required": ["when", "reason"]
     },
     "item": {
       "type": "object",
@@ -276,18 +290,11 @@
           "$ref": "#/definitions/when"
         },
         "disabledWhen": {
-          "type": "object",
-          "description": "条件命中时控件禁用、行保留，并在描述下方显示原因；reason 必填。",
-          "additionalProperties": false,
-          "properties": {
-            "when": {
-              "$ref": "#/definitions/when"
-            },
-            "reason": {
-              "$ref": "#/definitions/i18n"
-            }
-          },
-          "required": ["when", "reason"]
+          "description": "禁用控件并显示首条匹配规则的原因。",
+          "oneOf": [
+            { "$ref": "#/definitions/disableRule" },
+            { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/disableRule" } }
+          ]
         },
         "force": {
           "type": "object",

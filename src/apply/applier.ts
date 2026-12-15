@@ -1,7 +1,8 @@
 import { allItems } from '../config/parse';
 import type { SettingValues, ThemeConfig } from '../config/types';
 import type { PaletteExtension } from './types';
-import { forcedValue, isVisible, resolveValue } from './values';
+import { ENV_THEME_MODE } from '../env';
+import { effectiveValue, findItem, forcedValue, isVisible, resolveValue } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
 
@@ -38,7 +39,14 @@ export class ThemeApplier {
         const forced = forcedValue(item, config, values, env);
         if (forced === undefined && !isVisible(item, config, values, env)) continue;
         const value = forced ?? resolveValue(item, values);
-        if (value === item.default) continue;
+        // 显式选择动态风格时，默认种子也参与计算。
+        const schemeItem = rule.schemeFrom ? findItem(config, rule.schemeFrom) : undefined;
+        if (rule.schemeFrom && schemeItem?.type !== 'select') {
+          warnings.push(`"${item.id}" 引用的配色风格 "${rule.schemeFrom}" 不是下拉选项`);
+          continue;
+        }
+        const scheme = schemeItem ? effectiveValue(schemeItem, config, values, env) : undefined;
+        if (value === item.default && scheme === schemeItem?.default) continue;
         switch (rule.kind) {
           case 'attribute':
             attributes.set(
@@ -53,7 +61,16 @@ export class ThemeApplier {
             const generator = rule.generator ?? '';
             const extension = this.paletteExtensions.get(generator);
             if (!extension) warnings.push(`"${item.id}" 使用未知的调色板生成器 "${generator}"`);
-            else if (typeof value === 'string') css.push(extension.generate(value, rule));
+            else if (typeof value === 'string') {
+              css.push(
+                extension.generate(
+                  value,
+                  rule,
+                  typeof scheme === 'string' ? scheme : undefined,
+                  env[ENV_THEME_MODE] === 'dark'
+                )
+              );
+            }
             break;
           }
           case 'variable': {

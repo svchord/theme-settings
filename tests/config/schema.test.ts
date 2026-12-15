@@ -5,7 +5,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { baseConfig, mergeConfigs } from '@/config/merge';
-import { matchesWhen } from '@/apply/values';
+import { effectiveValue, isDisabled, matchesWhen } from '@/apply/values';
+import { migrateColorScheme, themeValues, type Store } from '@/store';
+import { createSettingRows } from '@/panel/rows';
+import { ThemeApplier } from '@/apply/applier';
 import { paletteExtensions, themeFeatures } from '@/features/registry';
 
 const schemaPath = resolve(process.cwd(), 'public/schema/theme-setting.schema.json');
@@ -115,6 +118,69 @@ describe('公开 JSON 配置与运行时', () => {
     }
   });
 
+  it.skipIf(!existsSync(themeConfig))('独立 GM3 兼容旧版自动风格，保留手动风格和种子色', () => {
+    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')));
+    const seed = allItems(config!).find((item) => item.id === 'seed')!;
+    const variants = allItems(config!).find((item) => item.id === 'colorScheme')!;
+    expect(variants.default).toBe('gm3');
+    expect(variants.options?.map((option) => option.value)).toEqual([
+      'gm3',
+      'tonal-spot',
+      'expressive',
+      'vibrant',
+      'neutral',
+      'fidelity',
+      'monochrome',
+    ]);
+    const cases: [Store[string], string][] = [
+      [{}, 'gm3'],
+      [{ seed: '#0B57D0', colorScheme: 'auto' }, 'gm3'],
+      [{ seed: '#410606' }, 'tonal-spot'],
+      [{ seed: '#410606', colorScheme: 'auto' }, 'tonal-spot'],
+      [{ seed: '#410606', colorScheme: 'gm3' }, 'gm3'],
+      [{ seed: '#410606', colorScheme: 'expressive' }, 'expressive'],
+    ];
+    for (const [saved, expected] of cases) {
+      const store = { A: saved, B: { seed: '#badbad' } };
+      const migrated = migrateColorScheme(store, 'A', config);
+      expect(migrated.B).toBe(store.B);
+      expect(migrateColorScheme(migrated, 'A', config)).toBe(migrated);
+      const values = themeValues(migrated, 'A', config);
+      expect(values.colorScheme).toBe(expected);
+      expect(values.seed).toBe(saved.seed ?? seed.default);
+    }
+    const values = { seed: '#410606', colorScheme: 'gm3' };
+    expect(isDisabled(seed, config!, values)).toBe(true);
+    expect(effectiveValue(seed, config!, values)).toBe('#0b57d0');
+    values.colorScheme = 'monochrome';
+    expect(isDisabled(seed, config!, values)).toBe(true);
+    values.colorScheme = 'tonal-spot';
+    expect(isDisabled(seed, config!, values)).toBe(false);
+    expect(effectiveValue(seed, config!, values)).toBe('#410606');
+  });
+
+  it.skipIf(!existsSync(themeConfig))('切换风格时更新种子色提示，恢复编辑时清除提示', () => {
+    const texts = JSON.parse(readFileSync(resolve(remCraft, 'public/theme-setting.i18n.json'), 'utf8'));
+    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')), texts);
+    const seed = allItems(config!).find((item) => item.id === 'seed')!;
+    const rows = createSettingRows({
+      config: config!,
+      items: [seed],
+      values: {},
+      env: {},
+      lang: 'zh-CN',
+      t: (key) => key,
+      onChange: () => undefined,
+    });
+    const hint = rows.elements[0].querySelector('.config-item__hint')!;
+    expect(hint.textContent).toBe(texts['seed.gm3Reason']['zh-CN']);
+    rows.update({ colorScheme: 'monochrome' });
+    expect(hint.textContent).toBe(texts['seed.monochromeReason']['zh-CN']);
+    rows.update({ colorScheme: 'neutral' });
+    expect(hint.textContent).toBe('');
+    expect(hint.classList.contains('fn__none')).toBe(true);
+  });
+
   it.skipIf(!existsSync(themeConfig))('配套主题的配置、功能、色阶和选项能被插件识别', () => {
     const raw = JSON.parse(readFileSync(themeConfig, 'utf8'));
     expect(validate(raw), JSON.stringify(validate.errors)).toBe(true);
@@ -124,11 +190,30 @@ describe('公开 JSON 配置与运行时', () => {
     for (const feature of config!.features ?? []) expect(themeFeatures.has(feature.id), feature.id).toBe(true);
     const seed = allItems(config!).find((item) => item.apply?.kind === 'palette')!;
     const generator = paletteExtensions.get(seed.apply!.generator!)!;
-    const css = generator.generate(String(seed.default), seed.apply!);
+    expect(seed.apply!.schemeFrom).toBe('colorScheme');
+    const css = generator.generate(String(seed.default), seed.apply!, 'neutral');
     const roles = readFileSync(resolve(remCraft, 'src/tokens/material/_sys-color.scss'), 'utf8');
-    const refs = new Set([...roles.matchAll(/:\s*'([a-z-]+\d+)'/g)].map((m) => m[1]));
-    expect(refs.size).toBeGreaterThan(0);
-    for (const ref of refs) expect(css).toContain('--md-ref-palette-' + ref + ':');
+    const refs = new Set([...roles.matchAll(/'([a-z-]+)':/g)].map((m) => m[1]));
+    expect(refs.size).toBe(48);
+    for (const ref of refs) expect(css).toContain('--md-sys-color-' + ref + ':');
+    const applier = new ThemeApplier(document.createElement('div'), paletteExtensions);
+    const style = () => document.getElementById('theme-settings-vars')?.textContent ?? '';
+    expect(applier.apply(config, {})).toEqual([]);
+    expect(style()).not.toContain('--md-sys-color');
+    const values = { colorScheme: 'neutral' };
+    applier.apply(config, values);
+    expect(style()).toContain('--md-sys-color-primary: #5c5e67;');
+    applier.apply(config, values, { 'env.themeMode': 'dark' });
+    expect(style()).toContain('--md-sys-color-surface-container-low: #131314;');
+    applier.apply(config, { seed: '#410606', colorScheme: 'gm3' });
+    expect(style()).not.toContain('--md-sys-color');
+    applier.apply(config, { seed: '#0b57d0', colorScheme: 'tonal-spot' });
+    expect(style()).toContain('--md-sys-color-primary: #4d5e8b;');
+    applier.apply(config, { ...values, style: 'fluent' });
+    expect(style()).not.toContain('--md-sys-color');
+    applier.apply(config, {});
+    expect(style()).not.toContain('--md-sys-color');
+    applier.reset();
     const scroll = config!.features!.find((feature) => feature.id === 'scroll-capsule')!;
     expect(scroll.options?.hoverAttribute).toBe(
       allItems(config!).find((item) => item.id === 'scrollHide')!.apply?.name
