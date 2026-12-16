@@ -5,6 +5,7 @@ import { layoutCornersFeature } from './layout-corners';
 import { menuAnimFeature } from './menu-anim';
 import { m3PaletteExtension } from './m3-palette';
 import { popupAnimFeature } from './popup-anim';
+import { previewZoomFeature } from './preview-zoom';
 import { rippleFeature } from './ripple';
 import { scrollCapsuleFeature } from './scroll-capsule';
 import { sliderFeature } from './slider';
@@ -33,4 +34,5 @@ export const themeFeatures: ReadonlyMap<string, ThemeFeature> = new Map([
   [menuAnimFeature.id, menuAnimFeature],
   [submenuAnimFeature.id, submenuAnimFeature],
   [popupAnimFeature.id, popupAnimFeature],
+  [previewZoomFeature.id, previewZoomFeature],
 ]);

@@ -77,7 +77,8 @@
             "dock-anim",
             "menu-anim",
             "submenu-anim",
-            "popup-anim"
+            "popup-anim",
+            "preview-zoom"
           ]
         },
         "when": {
@@ -126,7 +127,7 @@
           "if": {
             "properties": {
               "id": {
-                "enum": ["install-progress", "slider", "tab-anim"]
+                "enum": ["install-progress", "slider", "tab-anim", "preview-zoom"]
               }
             },
             "required": ["id"]
@@ -174,7 +175,7 @@
             "properties": {
               "id": {
                 "not": {
-                  "enum": ["install-progress", "slider", "tab-anim", "ripple", "scroll-capsule"]
+                  "enum": ["install-progress", "slider", "tab-anim", "preview-zoom", "ripple", "scroll-capsule"]
                 }
               }
             }
