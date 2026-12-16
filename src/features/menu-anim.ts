@@ -1,4 +1,4 @@
-import { menuDuration, onFadeOut } from './motion';
+import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import menuAnimCss from './menu-anim.scss?inline';
@@ -17,7 +17,7 @@ import menuAnimCss from './menu-anim.scss?inline';
  *   transform。测量那一下把 scale 钉成 1（data-theme-menu-measuring），否则菜单会被摆偏、
  *   items 的 max-height 会被写成 0.8×内容高。
  *
- * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 motion.scss 的兜底，
+ * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 motion.ts 的兜底，
  * 换主题照样有动画。
  */
 const ENTERING_CLASS = 'theme-menu--entering';
@@ -37,20 +37,32 @@ function setEntering(menu: HTMLElement, on: boolean): void {
 /**
  * 缩放中心就是指针落点（相对菜单左上角的像素），不是四选一的角。
  */
-function placeOrigin(menu: HTMLElement): boolean {
+function placeOrigin(menu: HTMLElement, closing?: HTMLElement): boolean {
   const rect = menu.getBoundingClientRect();
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return false;
   const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
   const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
   menu.style.transformOrigin = `${x}px ${y}px`;
+  if (
+    closing?.isConnected &&
+    Math.abs(parseFloat(closing.style.left) - rect.left) < 1 &&
+    Math.abs(parseFloat(closing.style.top) - rect.top) < 1
+  ) {
+    const frame = motionFrame(closing);
+    startFrom(menu, frame);
+    menu.style.transformOrigin = frame.transformOrigin;
+  }
   setEntering(menu, true);
   return true;
 }
 
 /** 宿主 remove 会同步清空内容，退场只能保留当时的快照。 */
-function playExit(menu: HTMLElement): (() => void) | undefined {
+function playExit(menu: HTMLElement) {
   const exitMs = menuDuration(menu, 'exit');
   if (!exitMs || menu.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) return;
+  const frame = motionFrame(menu);
+  // 只在撤掉入场后量布局盒，否则复制出来的宽高还会被缩放一次。
+  setEntering(menu, false);
   const rect = menu.getBoundingClientRect();
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return;
 
@@ -60,8 +72,9 @@ function playExit(menu: HTMLElement): (() => void) | undefined {
   clone.classList.remove(ENTERING_CLASS, 'fn__none');
   clone.classList.add(CLOSING_CLASS);
   /* 子菜单可能正处在自己的退场里；克隆里再演一次会在根菜单退场上叠一层动效。 */
-  for (const submenu of clone.querySelectorAll<HTMLElement>('.theme-submenu--closing')) {
-    submenu.classList.remove('theme-submenu--closing');
+  for (const submenu of clone.querySelectorAll<HTMLElement>('.theme-submenu--closing, .theme-submenu--entering')) {
+    submenu.classList.remove('theme-submenu--closing', 'theme-submenu--entering');
+    startFrom(submenu);
     submenu.style.removeProperty('--ts-menu-exit-duration');
   }
   clone.setAttribute(CLONE_ATTR, '');
@@ -74,13 +87,14 @@ function playExit(menu: HTMLElement): (() => void) | undefined {
     `width: ${rect.width}px`,
     `height: ${rect.height}px`,
     `z-index: ${menu.style.zIndex || 1}`,
-    `transform-origin: ${getComputedStyle(menu).transformOrigin}`,
+    `transform-origin: ${frame.transformOrigin}`,
     'margin: 0',
     'pointer-events: none',
   ].join('; ');
 
+  startFrom(clone, frame);
   document.body.append(clone);
-  return onFadeOut(clone, exitMs, () => clone.remove());
+  return { clone, finish: onFadeOut(clone, exitMs, () => clone.remove()) };
 }
 
 export const menuAnimFeature: ThemeFeature = {
@@ -100,7 +114,7 @@ export const menuAnimFeature: ThemeFeature = {
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
     const disposables: (() => void)[] = [];
     let endEntry: (() => void) | undefined;
-    let endExit: (() => void) | undefined;
+    let exit: ReturnType<typeof playExit>;
     if (menu) {
       const patch = (
         name: string,
@@ -123,22 +137,26 @@ export const menuAnimFeature: ThemeFeature = {
           function popup(this: { element?: Element }, ...args: unknown[]) {
             endEntry?.();
             const result = original.apply(this, args);
-            endExit?.();
-            endExit = undefined;
             const el = elementOf(this);
             if (el && !el.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) {
               const duration = menuDuration(el, 'enter');
               const origin = el.style.transformOrigin;
-              if (duration && placeOrigin(el)) {
-                const timer = window.setTimeout(() => setEntering(el, false), duration + 32);
+              if (duration && placeOrigin(el, exit?.clone)) {
+                const finish = () => {
+                  setEntering(el, false);
+                  startFrom(el);
+                };
+                const timer = window.setTimeout(finish, duration + 32);
                 endEntry = () => {
                   window.clearTimeout(timer);
-                  setEntering(el, false);
+                  finish();
                   el.style.transformOrigin = origin;
                   endEntry = undefined;
                 };
               }
             }
+            exit?.finish();
+            exit = undefined;
             return result;
           }
       );
@@ -149,10 +167,9 @@ export const menuAnimFeature: ThemeFeature = {
         (original) =>
           function remove(this: { element?: Element }, ...args: unknown[]) {
             const el = elementOf(this);
-            endExit?.();
-            if (el) {
-              setEntering(el, false);
-              endExit = playExit(el);
+            if (el && !el.classList.contains('fn__none')) {
+              exit?.finish();
+              exit = playExit(el);
             }
             endEntry?.();
             return original.apply(this, args);
@@ -184,7 +201,7 @@ export const menuAnimFeature: ThemeFeature = {
         document.removeEventListener('pointerdown', listener, true);
         for (const undo of disposables) undo();
         endEntry?.();
-        endExit?.();
+        exit?.finish();
       })
     );
   },

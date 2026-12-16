@@ -64,7 +64,7 @@ it('点击预览时按前后矩形做 FLIP，并用主题 default spatial 弹簧
   expect(element.style.transition).toBe('none');
   await nextFrame();
 
-  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledTimes(2);
   const [frames, options] = animate.mock.calls[0] as unknown as [Record<string, string>[], Record<string, unknown>];
   expect(frames[0].transform).toContain('translate(359px,');
   expect(frames[0].clipPath).toMatch(/^inset\(116\./);
@@ -72,18 +72,30 @@ it('点击预览时按前后矩形做 FLIP，并用主题 default spatial 弹簧
   expect(element.previousElementSibling?.className).toBe('theme-preview-zoom-placeholder');
   expect(options).toMatchObject({ duration: 450, fill: 'both' });
   expect(String(options.easing)).toMatch(/^linear\(/);
+  expect(frames.every((frame) => !('backgroundColor' in frame))).toBe(true);
+  const [background, effects] = animate.mock.calls[1] as unknown as [
+    Record<string, string[]>,
+    { duration: number; easing: string },
+  ];
+  expect(background.backgroundColor[0]).toBe('transparent');
+  expect(effects.duration).toBe(190);
+  const values = effects.easing.slice(7, -1).split(',').map(Number);
+  expect(values).toEqual([...values].sort((a, b) => a - b));
+  expect(Math.max(...values)).toBe(1);
 
   animations[0].onfinish?.();
   expect(animations[0].cancel).toHaveBeenCalledOnce();
+  expect(animations[1].cancel).toHaveBeenCalledOnce();
   expect(element.style.transition).toBe('');
 
   element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await nextFrame();
-  expect(animate).toHaveBeenCalledTimes(2);
-  const [closing] = animate.mock.calls[1] as unknown as [Record<string, string>[]];
+  expect(animate).toHaveBeenCalledTimes(4);
+  const [closing] = animate.mock.calls[2] as unknown as [Record<string, string>[]];
   expect(closing).toEqual([frames[1], frames[0]]);
   expect(element.classList.contains('item__preview--fullscreen')).toBe(true);
-  animations[1].onfinish?.();
+  animations[2].onfinish?.();
+  expect(animations[3].cancel).toHaveBeenCalledOnce();
   expect(element.classList.contains('item__preview--fullscreen')).toBe(false);
   expect(element.previousElementSibling).toBeNull();
 });
@@ -110,15 +122,16 @@ it('减少动态时不接管，卸载时取消进行中的动画并恢复 transi
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await nextFrame();
-  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledTimes(2);
   expect(element.style.transition).toBe('none');
 
   disposables.clear();
   expect(animations[0].cancel).toHaveBeenCalledOnce();
+  expect(animations[1].cancel).toHaveBeenCalledOnce();
   expect(element.style.transition).toBe('');
   element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await nextFrame();
-  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledTimes(2);
 });
 
 it('selector 选项只接管匹配的预览元素', async () => {
@@ -166,7 +179,8 @@ it('连续点击沿原动画反向播放，收起后清理占位与临时样式'
     expect(document.querySelectorAll('.theme-preview-zoom-placeholder')).toHaveLength(1);
   }
 
-  expect(animations).toHaveLength(1);
+  expect(animations).toHaveLength(2);
+  expect(animations[1].reverse).toHaveBeenCalledTimes(3);
   expect(animations[0].reverse).toHaveBeenCalledTimes(3);
   animations[0].onfinish?.();
   expect(element.classList.contains('item__preview--fullscreen')).toBe(false);

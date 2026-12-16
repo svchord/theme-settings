@@ -1,3 +1,4 @@
+import { reducedMotion } from './motion';
 import { addDisposableListener } from '../dom';
 import { insertStyle, toDisposable, type DisposableStore } from '../lifecycle';
 import type { ThemeFeature } from './types';
@@ -64,6 +65,15 @@ const STYLE_TEXT = `
   /* Compose: FadeInDuration = 75ms。 */
   transition-duration: 75ms;
 }
+@media (prefers-reduced-motion: reduce) {
+  .${SURFACE_CLASS}::before, .${SURFACE_CLASS}::after, .${SURFACE_CLASS}.pressed::after {
+    transition: none;
+  }
+  .${SURFACE_CLASS}::after {
+    inset: 0;
+    border-radius: inherit;
+  }
+}
 `;
 
 type RippleState = 'inactive' | 'touch-delay' | 'holding' | 'waiting-for-click';
@@ -74,6 +84,7 @@ interface HostRipple {
   state: RippleState;
   startEvent?: PointerEvent;
   growAnimation?: Animation;
+  centerAnimation?: Animation;
   initialSize: number;
 }
 
@@ -205,18 +216,28 @@ export const rippleFeature: ThemeFeature = {
     const startPress = (entry: HostRipple, positionEvent?: Event): void => {
       entry.surface.classList.add('pressed');
       entry.growAnimation?.cancel();
+      entry.centerAnimation?.cancel();
+      if (reducedMotion()) {
+        entry.growAnimation = entry.centerAnimation = undefined;
+        return;
+      }
       const { size, scale } = determineRippleSize(entry);
       const { startPoint, endPoint } = translationFor(entry, positionEvent);
-      const translateStart = `${startPoint.x}px, ${startPoint.y}px`;
-      const translateEnd = `${endPoint.x}px, ${endPoint.y}px`;
+      const translateStart = `${startPoint.x}px ${startPoint.y}px`;
+      const translateEnd = `${endPoint.x}px ${endPoint.y}px`;
 
+      // 同一个 transform 只能用一条曲线。圆心匀速移动，半径按 FastOutSlowIn 扩张。
+      entry.centerAnimation = entry.surface.animate(
+        { translate: [translateStart, translateEnd] },
+        { pseudoElement: PRESS_PSEUDO, duration, easing: 'linear', fill: ANIMATION_FILL }
+      );
       entry.growAnimation = entry.surface.animate(
         {
           top: [0, 0],
           left: [0, 0],
           height: [`${size}px`, `${size}px`],
           width: [`${size}px`, `${size}px`],
-          transform: [`translate(${translateStart}) scale(1)`, `translate(${translateEnd}) scale(${scale})`],
+          scale: ['1', String(scale)],
         },
         {
           pseudoElement: PRESS_PSEUDO,
@@ -343,6 +364,7 @@ export const rippleFeature: ThemeFeature = {
       toDisposable(() => {
         for (const entry of hosts.values()) {
           entry.growAnimation?.cancel();
+          entry.centerAnimation?.cancel();
           entry.surface.remove();
           entry.host.classList.remove(HOST_CLASS);
         }

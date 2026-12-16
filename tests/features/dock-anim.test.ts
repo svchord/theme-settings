@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { animateVisibility, stopDock } from '@/features/dock/transition';
+import { springs } from '@/features/motion';
 import { dockAnimFeature } from '@/features/dock-anim';
 import { DisposableStore } from '@/lifecycle';
 
@@ -367,4 +369,32 @@ it.each([true, false])('响应式切换零时长或减少动态时直接完成�
   expect(centerAnimate).not.toHaveBeenCalled();
   expect(leftEl.classList.contains('layout--float')).toBe(true);
   expect(leftEl.style.transition).toBe('width 80ms linear');
+});
+
+it('浮动侧窗打开时位移和透明度分离，打断后从当前帧关闭', () => {
+  const { el, animate } = mountDock();
+  el.classList.add('layout--float');
+  el.style.opacity = '0';
+  animateVisibility(el, 'Left', true, () => {
+    el.style.opacity = '1';
+  });
+  expect(animate).toHaveBeenNthCalledWith(
+    1,
+    [{ translate: expect.any(String) }, { translate: '0 0' }],
+    springs['default-spatial']
+  );
+  expect(animate).toHaveBeenNthCalledWith(2, [{ opacity: 0 }, { opacity: 1 }], springs['fast-effects']);
+  el.style.translate = '-10px';
+  el.style.opacity = '0.62';
+  animateVisibility(el, 'Left', false, () => {
+    el.style.opacity = '0';
+  });
+  expect(animate).toHaveBeenNthCalledWith(
+    3,
+    [{ translate: '-10px' }, { translate: expect.any(String) }],
+    springs['fast-effects']
+  );
+  expect(animate).toHaveBeenNthCalledWith(4, [{ opacity: '0.62' }, { opacity: 0 }], springs['fast-effects']);
+  stopDock(el);
+  for (const { value } of animate.mock.results) expect(value.cancel).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import { motionTiming } from '../motion';
 import { addDisposableListener } from '../../dom';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
@@ -37,28 +38,6 @@ const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
 /** 思源关闭页签写的就是这个内联值；见 common.js 的 removeTabAction。 */
 const CLOSING_MAX_WIDTH = '0px';
-/**
- * 展开和收起的时长、曲线由插件持有，不再读主题的 transition-duration。
- *
- * 两者的约束本来就不同：展开要陪思源创建编辑器的那波重活跑，收起要赶在
- * remove() 之前收完。共用一个 CSS 值意味着改一边必然牵动另一边。
- */
-const OPEN_DURATION = 200;
-/**
- * 展开/收起缓动 = Chromium 的 EASE_OUT，和 Chrome 页签一致。
- *
- * 出处：ui/views/animation/bounds_animator.h 的 tween_type_ 默认就是 EASE_OUT；
- * tab_container.cc 的 AnimateViewTo 用 RichAnimationDuration(200ms) 做时长。
- * 注意 tween.cc 的 EASE_OUT 不是贝塞尔而是二次函数 1-(1-x)²。
- *
- * cubic-bezier(1/3, 2/3, 2/3, 1) 是它的精确等价形式：
- *   x(t) = t，y(t) = 2t(1-t)² + 3t²(1-t) + t³ = 2t-t² = 2x-x² = 1-(1-x)²
- * 实测和 1-(1-x)² 的最大偏差 0.03%，纯浮点误差。
- * （tab.cc 里那个 FAST_OUT_SLOW_IN 是页签标题的bounds 动画，不是页签槽位动画。）
- */
-const OPEN_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
-const CLOSE_DURATION = 200;
-const CLOSE_EASING = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
 /** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
 const CLOSE_BUDGET = 200;
 /**
@@ -75,13 +54,6 @@ const LEFT_FADE_TO = 0.1;
 const RIGHT_FADE_FROM = 0.6;
 const RIGHT_FADE_TO = 0.95;
 
-/**
- * 把页签的编辑器创建推迟到展开动画之后多久。
- *
- * 实测（240Hz）：不推迟时展开动画的帧间隔标准差 1.7ms、单帧最大位移 7.6px；
- * 推迟 250ms 后降到 0.6ms 和 4.4px，动画期零冻结。200ms 不够（动画本身要
- * 200ms 以上），250ms 正好让 Protyle 构造落在动画之后。
- */
 /**
  * 兜底延迟：展开动画没跑起来（不在监听的页签栏、被中断）时也要把模型建出来，
  * 否则页签会永远空着。正常路径不等它，见 openContinuations。
@@ -162,13 +134,14 @@ function deferTabModels(): (() => void) | null {
       tab.callback = function (this: unknown, t: unknown): void {
         const head = (t as { headElement?: HTMLElement } | null)?.headElement;
         /* 减少动效时不会有插件动画，直接建，别等兜底超时。 */
-        if (!head || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        const duration = head ? motionTiming(getComputedStyle(head), 'default-effects').duration : 0;
+        if (!head || !duration) {
           callback.call(this, t);
           return;
         }
         const resume = (): void => callback.call(this, t);
         openContinuations.set(head, resume);
-        window.setTimeout(() => settleOpen(head), OPEN_DURATION + OPEN_FALLBACK_MS);
+        window.setTimeout(() => settleOpen(head), duration + OPEN_FALLBACK_MS);
       };
     }
     return Reflect.apply(original, this, [tab, ...rest]);
@@ -255,8 +228,8 @@ export const tabAnimFeature: ThemeFeature = {
       el.setAttribute(CLOSING_MARK, '');
 
       const gap = gapOf(bar);
-      const duration = CLOSE_DURATION;
-      const easing = CLOSE_EASING;
+      const { duration, easing } = motionTiming(getComputedStyle(el), 'fast-effects');
+      if (!duration) return;
 
       /* 撤掉思源写的 max-width:0，读回真实宽度。等宽几何下页签的真实宽度是 flex
        * 分出来的、远小于 200 的上限，max-width 收 0 的前半程根本没有位移。
@@ -307,8 +280,12 @@ export const tabAnimFeature: ThemeFeature = {
         settleOpen(el);
         return;
       }
-      const duration = OPEN_DURATION;
-      const easing = OPEN_EASING;
+      // 相邻页签共享可用宽度，过冲会挤动其他页签。
+      const { duration, easing } = motionTiming(getComputedStyle(el), 'default-effects');
+      if (!duration) {
+        settleOpen(el);
+        return;
+      }
 
       const gap = gapOf(bar);
       /* 立刻按到 0：不这么做的话，插入到下一帧之间会先按最终宽度画一帧，

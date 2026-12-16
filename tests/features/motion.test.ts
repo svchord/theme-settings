@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { compile } from 'sass';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DisposableStore } from '@/lifecycle';
-import { menuDuration, parseDuration } from '@/features/motion';
+import { rippleFeature } from '@/features/ripple';
+import { menuDuration, parseDuration, springs } from '@/features/motion';
 import { menuAnimFeature } from '@/features/menu-anim';
 import { popupAnimFeature } from '@/features/popup-anim';
 import { submenuAnimFeature } from '@/features/submenu-anim';
@@ -211,17 +212,77 @@ it('连续切换时上一次的回调不会清掉本次浮层，卸载时恢复 
   expect(vi.getTimerCount()).toBe(0);
 });
 
-const tabStyle = resolve(process.cwd(), '../rem-craft-dev/src/components/tab-bar.scss');
-it.skipIf(!existsSync(tabStyle))('指示条 WAAPI 默认时长与曲线匹配配套主题的实际 CSS', () => {
-  const { css } = compile(tabStyle);
-  const value = (name: string) => css.match(new RegExp('--ts-tab-indicator-' + name + ':\\s*([^;]+);'))![1].trim();
+it('快速关闭和同位置重开分别接续屏幕上的缩放和透明度', () => {
+  const menu = mountMenu();
+  menu.popup();
+  // jsdom 不播放 CSS 动画，模拟渲染器在移除类之前返回的中间帧。
+  const computed = window.getComputedStyle;
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+    const style = computed(el);
+    if (el.classList.contains('theme-menu--entering')) {
+      style.scale = '0.827';
+      style.opacity = '0.367';
+    } else if (el.classList.contains('theme-menu--closing')) {
+      style.scale = '0.812';
+      style.opacity = '0.125';
+    }
+    return style;
+  });
+  menu.remove();
+  const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+  expect(clone.style.getPropertyValue('--ts-from-scale')).toBe('0.827');
+  expect(clone.style.getPropertyValue('--ts-from-opacity')).toBe('0.367');
+  expect(clone.style.width).toBe('80px');
+  menu.popup();
+  expect(clone.isConnected).toBe(false);
+  expect(menu.element.style.getPropertyValue('--ts-from-scale')).toBe('0.812');
+  expect(menu.element.style.getPropertyValue('--ts-from-opacity')).toBe('0.125');
+  vi.runAllTimers();
+  expect(menu.element.style.getPropertyValue('--ts-from-scale')).toBe('');
+  expect(menu.element.style.getPropertyValue('--ts-from-opacity')).toBe('');
+});
+
+it.each([false, true])('涟漪圆心和半径各自插值，减少动态时仅保留状态层，reduce=%s', (reduce) => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: reduce && q.includes('reduced-motion') }));
+  const button = document.createElement('button');
+  button.className = 'b3-button';
+  document.body.append(button);
+  rippleFeature.mount(context);
+  button.dispatchEvent(new PointerEvent('pointerenter', { isPrimary: true }));
+  const surface = button.querySelector<HTMLElement>('.theme-ripple-surface')!;
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  Object.defineProperty(surface, 'animate', { value: animate });
+  button.dispatchEvent(new PointerEvent('pointerdown', { buttons: 1, isPrimary: true, clientX: 6, clientY: 12 }));
+  expect(surface.classList.contains('pressed')).toBe(true);
+  if (reduce) {
+    expect(animate).not.toHaveBeenCalled();
+    button.dispatchEvent(new PointerEvent('pointercancel', { buttons: 1, isPrimary: true }));
+    expect(surface.classList.contains('pressed')).toBe(false);
+    return;
+  }
+  expect(animate).toHaveBeenCalledWith(
+    expect.objectContaining({ translate: expect.any(Array) }),
+    expect.objectContaining({ duration: 225, easing: 'linear' })
+  );
+  expect(animate).toHaveBeenCalledWith(
+    expect.objectContaining({ scale: expect.any(Array) }),
+    expect.objectContaining({ duration: 225, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' })
+  );
+  disposables.clear();
+  for (const { value } of animate.mock.results) expect(value.cancel).toHaveBeenCalledOnce();
+});
+
+it('数据库指示条没有主题变量时也使用 DefaultSpatial', () => {
   const { first, animate } = mountViews();
   first.querySelector<HTMLElement>('.item:last-child')!.click();
-  expect(animate).toHaveBeenCalledWith(
-    expect.any(Array),
-    expect.objectContaining({
-      duration: parseDuration(value('duration'), -1),
-      easing: value('easing'),
-    })
-  );
+  expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining(springs['default-spatial']));
+});
+
+const motionStyle = resolve(process.cwd(), '../rem-craft-dev/src/tokens/_motion.scss');
+it.skipIf(!existsSync(motionStyle))('所有 WAAPI 兜底时长和 65 个采样点均与主题 CSS 一致', () => {
+  const { css } = compile(motionStyle);
+  for (const [name, { duration, easing }] of Object.entries(springs)) {
+    expect(css).toContain(`--ts-motion-${name}-duration: ${duration}ms;`);
+    expect(css).toContain(`--ts-motion-${name}-easing: ${easing};`);
+  }
 });

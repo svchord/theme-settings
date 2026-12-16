@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 /* 走相对路径拿替身里的实例表：'siyuan' 在 tsc 眼里只有类型，没有这个导出。 */
 import { dialogInstances } from '../mocks/siyuan';
 import { SettingPanel } from '@/panel/panel';
@@ -26,6 +26,35 @@ describe('SettingPanel 开关状态', () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     })) as unknown as typeof window.matchMedia;
+  });
+
+  it.each([false, true])('移动抽屉等待自身退场结束，减少动态时同步移除，reduce=%s', (reduce) => {
+    document.documentElement.dataset.frontend = 'mobile';
+    vi.stubGlobal('matchMedia', () => ({ matches: reduce }));
+    vi.useFakeTimers();
+    const panel = makePanel();
+    try {
+      panel.open();
+      const drawer = document.querySelector<HTMLElement>('.side-panel--all')!;
+      expect(drawer.style.transition).toContain(reduce ? 'none' : '450ms');
+      const back = drawer.querySelector('.toolbar__icon')!;
+      back.dispatchEvent(new Event('click'));
+      if (!reduce) {
+        expect(drawer.style.transition).toContain('149ms');
+        const end = () => Object.assign(new Event('transitionend', { bubbles: true }), { propertyName: 'transform' });
+        back.dispatchEvent(end());
+        expect(drawer.isConnected).toBe(true);
+        drawer.dispatchEvent(end());
+      }
+      expect(drawer.isConnected).toBe(false);
+      expect(panel.isOpen()).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      panel.destroy();
+      delete document.documentElement.dataset.frontend;
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('宿主移除对话框后 isOpen 为 false，刷新不重建', () => {

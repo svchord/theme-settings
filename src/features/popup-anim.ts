@@ -1,4 +1,4 @@
-import { menuDuration, onFadeOut } from './motion';
+import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import popupAnimCss from './popup-anim.scss?inline';
@@ -172,17 +172,20 @@ function isMenuLike(el: HTMLElement): boolean {
 }
 
 function enter(el: HTMLElement): void {
+  const frame = el.classList.contains(CLOSING_CLASS) ? motionFrame(el) : undefined;
   finishers.get(el)?.();
   const duration = menuDuration(el, 'enter', true);
   if (!duration) return;
   if (!origins.has(el)) origins.set(el, el.style.transformOrigin);
-  placeOrigin(el);
+  if (!frame) placeOrigin(el);
+  startFrom(el, frame);
   restingRects.set(el, el.getBoundingClientRect());
   el.style.setProperty('--ts-popup-enter-time', `${duration}ms`);
   el.classList.add(ENTERING_CLASS);
   const finish = () => {
     window.clearTimeout(timer);
     el.classList.remove(ENTERING_CLASS);
+    startFrom(el);
     el.style.removeProperty('--ts-popup-enter-time');
     finishers.delete(el);
   };
@@ -191,12 +194,14 @@ function enter(el: HTMLElement): void {
 }
 
 function exit(el: HTMLElement): void {
+  const frame = motionFrame(el);
   finishers.get(el)?.();
   const duration = menuDuration(el, 'exit', true);
   if (!duration) {
     states.set(el, 'hidden');
     return;
   }
+  startFrom(el, frame);
   el.style.setProperty('--ts-popup-exit-time', `${duration}ms`);
   el.classList.add(CLOSING_CLASS);
   finishers.set(
@@ -204,6 +209,7 @@ function exit(el: HTMLElement): void {
     onFadeOut(el, duration, () => {
       finishers.delete(el);
       el.classList.remove(CLOSING_CLASS);
+      startFrom(el);
       el.style.removeProperty('--ts-popup-exit-time');
       states.set(el, 'hidden');
     })
@@ -306,6 +312,7 @@ function playCloneExit(menu: HTMLElement): void {
     `transform-origin: ${cs.transformOrigin}`,
     `z-index: ${cs.zIndex === 'auto' ? getComputedStyle(menu.parentElement ?? menu).zIndex : cs.zIndex}`,
   ].join('; ');
+  startFrom(clone, motionFrame(menu));
   appendClone(clone, clone, exitMs);
 }
 
@@ -329,6 +336,7 @@ function playDialogExit(root: HTMLElement, surface: HTMLElement): HTMLElement | 
   clone.querySelector('.b3-dialog__scrim')?.remove();
   const cloneSurface = clone.querySelector<HTMLElement>('.b3-dialog__container');
   if (!cloneSurface) return null;
+  startFrom(cloneSurface, motionFrame(surface));
   appendClone(clone, cloneSurface, exitMs);
   return clone;
 }

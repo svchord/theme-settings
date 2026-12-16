@@ -15,7 +15,7 @@
   cursor: pointer;
   border: 1px solid var(--b3-border-color);
   border-radius: 10px;
-  transition: box-shadow 120ms ease;
+  transition: box-shadow var(--ts-motion-fast-effects);
 }
 
 .theme-settings-color:hover {

@@ -4,6 +4,8 @@ import { loadThemeConfig } from '../config/load';
 import { readEnv, watchEnv } from '../env';
 import { resolveText } from '../config/text';
 import type { ThemeConfig } from '../config/types';
+import { insertStyle } from '../lifecycle';
+import { motionDefaults } from '../features/motion';
 import { FeatureManager } from '../features/manager';
 import { paletteExtensions, themeFeatures } from '../features/registry';
 import { createMessageRow, createSettingRows, type SettingRowsHandle } from '../panel/rows';
@@ -14,6 +16,7 @@ import { currentLang, currentThemeName, watchThemeChange } from './theme-watcher
 import { translate } from './i18n';
 
 export default class ThemeSettingsPlugin extends Plugin {
+  private motionStyle?: ReturnType<typeof insertStyle>;
   private session: ThemeSession | null = null;
   private panel: SettingPanel | null = null;
   private settingRows: SettingRowsHandle[] = [];
@@ -25,6 +28,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   private stopEnvWatch?: () => void;
 
   async onload() {
+    this.motionStyle = insertStyle('theme-settings-motion', motionDefaults);
     this.panel = new SettingPanel({
       title: this.t('settings.title'),
       searchPlaceholder: this.t('settings.search'),
@@ -59,6 +63,8 @@ export default class ThemeSettingsPlugin extends Plugin {
     this.panel?.destroy();
     this.panel = null;
     this.featureManager.dispose();
+    this.motionStyle?.dispose();
+    this.motionStyle = undefined;
     this.stopThemeWatch?.();
     this.stopThemeWatch = undefined;
     this.stopEnvWatch?.();

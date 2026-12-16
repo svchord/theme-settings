@@ -1,27 +1,14 @@
 import { toDisposable } from '../lifecycle';
-import { parseDuration, reducedMotion } from './motion';
+import { motionTiming } from './motion';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.item__preview';
 const FULLSCREEN_CLASS = 'item__preview--fullscreen';
 const PLACEHOLDER_CLASS = 'theme-preview-zoom-placeholder';
-const DURATION = 450;
-
-/* M3 Expressive default spatial 弹簧（ζ0.8 / k380，过冲 1.5%，约 450ms），
-   与主题 tab 指示条、预览 CSS 过渡同一条采样曲线。 */
-const EASING =
-  'linear(0, 0.0214, 0.076, 0.1517, 0.2394, 0.3318, 0.4238, 0.5119, 0.5937, 0.6676, 0.7331, 0.79, 0.8386, 0.8793, 0.9128, 0.94, 0.9615, 0.9782, 0.9908, 1.0001, 1.0066, 1.011, 1.0136, 1.0149, 1.0152, 1.0148, 1.0139, 1.0127, 1.0114, 1.01, 1.0086, 1.0072, 1.006, 1.0049, 1.0039, 1.0031, 1.0024, 1.0018, 1.0013, 1.0009, 1)';
-
-function timing(target: HTMLElement) {
-  const style = getComputedStyle(target);
-  return {
-    duration: parseDuration(style.getPropertyValue('--ts-preview-zoom-duration').trim(), DURATION),
-    easing: style.getPropertyValue('--ts-preview-zoom-easing').trim() || EASING,
-  };
-}
 
 interface Running {
   animation: Animation;
+  background: Animation;
   closing: boolean;
   transition: string;
 }
@@ -49,7 +36,6 @@ function thumbnailFrame(target: HTMLElement, small: DOMRect, large: DOMRect): Ke
     transformOrigin: '0 0',
     transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
     clipPath: `inset(${y + clipped / scale}px ${x}px ${y}px round ${radius / scale}px)`,
-    backgroundColor: 'transparent',
   };
 }
 
@@ -88,8 +74,9 @@ export const previewZoomFeature: ThemeFeature = {
       const entry = running.get(target);
       if (!entry) return;
       running.delete(target);
-      entry.animation.onfinish = null;
+      entry.animation.onfinish = entry.animation.oncancel = entry.background.oncancel = null;
       entry.animation.cancel();
+      entry.background.cancel();
       if (entry.closing) {
         target.classList.remove(FULLSCREEN_CLASS);
         removePlaceholder(target);
@@ -104,8 +91,8 @@ export const previewZoomFeature: ThemeFeature = {
       // 收起时借用了全屏样式。先还原宿主看到的状态，下一次点击才能重新展开。
       if (active?.closing) target.classList.remove(FULLSCREEN_CLASS);
       const closing = target.classList.contains(FULLSCREEN_CLASS);
-      const { duration, easing } = timing(target);
-      if (!active && (reducedMotion() || !duration || typeof target.animate !== 'function')) {
+      const { duration, easing } = motionTiming(getComputedStyle(target), 'default-spatial', '--ts-preview-zoom');
+      if (!active && (!duration || typeof target.animate !== 'function')) {
         removePlaceholder(target);
         return;
       }
@@ -129,6 +116,7 @@ export const previewZoomFeature: ThemeFeature = {
           if (fullscreen !== closing) {
             active.closing = !fullscreen;
             active.animation.reverse();
+            active.background.reverse();
           }
           return;
         }
@@ -157,15 +145,28 @@ export const previewZoomFeature: ThemeFeature = {
           transformOrigin: '0 0',
           transform: 'translate(0px, 0px) scale(1)',
           clipPath: `inset(0px 0px round ${style.borderTopLeftRadius || '0px'})`,
-          backgroundColor: style.backgroundColor,
         };
         const animation = target.animate(closing ? [expanded, thumbnail] : [thumbnail, expanded], {
           duration,
           easing,
           fill: 'both',
         });
-        running.set(target, { animation, transition, closing });
-        animation.onfinish = () => stop(target);
+        // 背景必须单调变化，缩放和裁剪则允许超过终值。
+        const effects = motionTiming(style, 'default-effects');
+        const colors = ['transparent', style.backgroundColor];
+        const background = target.animate(
+          { backgroundColor: closing ? colors.reverse() : colors },
+          {
+            duration: Math.min(duration, effects.duration),
+            easing: effects.easing,
+            fill: 'both',
+          }
+        );
+        running.set(target, { animation, background, transition, closing });
+        const finish = () => {
+          if (running.get(target)?.animation === animation) stop(target);
+        };
+        animation.onfinish = animation.oncancel = background.oncancel = finish;
       });
       pending.set(target, () => {
         cancelAnimationFrame(frame);

@@ -1,4 +1,4 @@
-import { menuDuration, onFadeOut } from './motion';
+import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import submenuAnimCss from './submenu-anim.scss?inline';
@@ -10,6 +10,7 @@ import submenuAnimCss from './submenu-anim.scss?inline';
  * 所以退场直接给原来的子菜单挂 closing 类，让它在原位演完——不能克隆到 body：
  * 克隆脱离 .b3-menu 后主题选择器不命中，padding/items 布局会和原位不一致，底部会多出空白。
  */
+const SUBMENU_ENTERING_CLASS = 'theme-submenu--entering';
 const SUBMENU_CLOSING_CLASS = 'theme-submenu--closing';
 const ROOT_ENTERING_CLASS = 'theme-menu--entering';
 const MEASURING_ATTR = 'data-theme-menu-measuring';
@@ -82,10 +83,17 @@ export const submenuAnimFeature: ThemeFeature = {
         if (wasShown === isShown) continue;
         const submenu = item.querySelector(':scope > .b3-menu__submenu');
         if (!(submenu instanceof HTMLElement)) continue;
+        const frame = !isShown || exits.has(submenu) ? motionFrame(submenu) : undefined;
         exits.get(submenu)?.();
+        submenu.classList.remove(SUBMENU_ENTERING_CLASS);
+        startFrom(submenu);
         if (isShown) {
           finishRootEntry(root);
           placeSubmenuOrigin(item, submenu);
+          if (menuDuration(submenu, 'enter')) {
+            startFrom(submenu, frame);
+            submenu.classList.add(SUBMENU_ENTERING_CLASS);
+          }
           /* showSubMenu 在类变更之后才写 left/top，下一帧再校正一次才能拿到稳定几何。 */
           window.requestAnimationFrame(() => {
             if (context.disposables.disposed || !item.isConnected || !item.classList.contains('b3-menu__item--show'))
@@ -96,11 +104,13 @@ export const submenuAnimFeature: ThemeFeature = {
         } else {
           const duration = menuDuration(submenu, 'exit');
           if (!duration) continue;
+          startFrom(submenu, frame);
           submenu.classList.add(SUBMENU_CLOSING_CLASS);
           exits.set(
             submenu,
             onFadeOut(submenu, duration, () => {
               submenu.classList.remove(SUBMENU_CLOSING_CLASS);
+              startFrom(submenu);
               exits.delete(submenu);
             })
           );
@@ -153,6 +163,8 @@ export const submenuAnimFeature: ThemeFeature = {
         for (const undo of disposables) undo();
         for (const finish of exits.values()) finish();
         for (const submenu of document.querySelectorAll<HTMLElement>('.b3-menu__submenu')) {
+          submenu.classList.remove(SUBMENU_ENTERING_CLASS);
+          startFrom(submenu);
           submenu.style.removeProperty('--ts-submenu-origin');
         }
       })

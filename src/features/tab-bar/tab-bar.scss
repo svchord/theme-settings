@@ -125,13 +125,13 @@
     &:not(.item--focus):not(.item--readonly) {
       &:before {
         @apply pointer-events-none bg-transparent rounded-[10px] absolute
-               transition-colors duration-200 ease-[cubic-bezier(0.333,0,0.667,0.333)];
+               [transition:background-color_var(--ts-motion-fast-effects)];
         content: '';
         inset: 1px 0 4px;
       }
 
       &:hover:before {
-        @apply bg-on-background/8 ease-[cubic-bezier(0.333,0.667,0.667,1)];
+        @apply bg-on-background/8;
       }
 
       &:active:before {

@@ -1,4 +1,4 @@
-import { parseDuration, reducedMotion } from '../motion';
+import { motionTiming } from '../motion';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
@@ -23,8 +23,6 @@ const CSS = '.av__views > .layout-tab-bar[data-ts-av-indicator]::after{opacity:0
 const BAR = '.av__views > .layout-tab-bar';
 const ITEM = '.av__views > .layout-tab-bar .item';
 const HIDE_ATTR = 'data-ts-av-indicator';
-const EASING =
-  'linear(0, 0.0214, 0.076, 0.1517, 0.2394, 0.3318, 0.4238, 0.5119, 0.5937, 0.6676, 0.7331, 0.79, 0.8386, 0.8793, 0.9128, 0.94, 0.9615, 0.9782, 0.9908, 1.0001, 1.0066, 1.011, 1.0136, 1.0149, 1.0152, 1.0148, 1.0139, 1.0127, 1.0114, 1.01, 1.0086, 1.0072, 1.006, 1.0049, 1.0039, 1.0031, 1.0024, 1.0018, 1.0013, 1.0009, 1)';
 
 function metrics(bar: HTMLElement) {
   const style = getComputedStyle(bar);
@@ -34,8 +32,7 @@ function metrics(bar: HTMLElement) {
     return /^\d*\.?\d+px$/.test(value) ? Number.parseFloat(value) : fallback;
   };
   return {
-    duration: parseDuration(read('duration'), 450),
-    easing: read('easing') || EASING,
+    ...motionTiming(style, 'default-spatial', '--ts-tab-indicator'),
     height: px('height', 3),
     inset: px('inset', 16),
     minWidth: px('min-width', 24),
@@ -56,7 +53,6 @@ export const avTabIndicatorFeature: ThemeFeature = {
       if (!bar || !current) return;
 
       stop?.();
-      if (reducedMotion()) return;
       const { duration, easing, height, inset, minWidth } = metrics(bar);
       if (!duration || !height) return;
       const box = (tab: HTMLElement) => {

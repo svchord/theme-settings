@@ -66,6 +66,34 @@ describe('openColorPicker', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(press('Tab')).toBe(true);
   });
+  it('关闭和立即重开取色器时按当前帧衔接并清除旧节点', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    const open = () =>
+      openColorPicker({
+        title: '色板',
+        value: '#0b57d0',
+        defaultValue: '#0b57d0',
+        anchor,
+        t: (key) => key,
+        onChange: vi.fn(),
+      });
+    open();
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    panel.style.scale = '0.88';
+    panel.style.opacity = '0.6';
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel.style.getPropertyValue('--ts-from-scale')).toBe('0.88');
+    expect(panel.style.getPropertyValue('--ts-from-opacity')).toBe('0.6');
+    panel.style.scale = '0.85';
+    panel.style.opacity = '0.3';
+    open();
+    expect(panel.isConnected).toBe(false);
+    const next = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    expect(next.style.getPropertyValue('--ts-from-scale')).toBe('0.85');
+    expect(next.style.getPropertyValue('--ts-from-opacity')).toBe('0.3');
+  });
+
   it('关闭宿主面板立即清除浮层和键盘监听', () => {
     const anchor = document.createElement('button');
     document.documentElement.setAttribute('data-frontend', 'desktop');

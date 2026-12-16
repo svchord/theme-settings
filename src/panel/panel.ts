@@ -1,3 +1,4 @@
+import { motionTiming } from '../features/motion';
 import { Dialog } from 'siyuan';
 import { disposeColorPicker } from './color-panel';
 import { withoutEmptyGroups } from './tabs';
@@ -38,6 +39,7 @@ const DEFAULT_ICON = 'iconTheme';
 export class SettingPanel {
   private tabs: PanelTab[] = [];
   private dialog: Dialog | null = null;
+  private finishDrawer?: () => void;
   private drawer: HTMLElement | null = null;
   private sideList: HTMLElement | null = null;
   private searchInput: HTMLInputElement | null = null;
@@ -85,6 +87,7 @@ export class SettingPanel {
     disposeColorPicker();
     this.dialog?.destroy();
     this.dialog = null;
+    this.finishDrawer?.();
     this.drawer?.remove();
     this.drawer = null;
     this.sideList = null;
@@ -145,7 +148,7 @@ export class SettingPanel {
   private openMobile(): void {
     const drawer = document.createElement('div');
     drawer.className = 'side-panel side-panel--all fn__flex-column';
-    drawer.style.cssText = 'transform:translateX(100%);z-index:12;transition:transform .15s cubic-bezier(0,0,0.2,1)';
+    drawer.style.cssText = 'transform:translateX(100%);z-index:12;transition:none';
 
     const toolbar = document.createElement('div');
     toolbar.className = 'toolbar toolbar--border';
@@ -170,17 +173,36 @@ export class SettingPanel {
     drawer.append(toolbar, main);
     document.body.append(drawer);
     this.drawer = drawer;
-    requestAnimationFrame(() => {
-      drawer.style.transform = 'translateX(0)';
-    });
+    const timing = (open: boolean) => {
+      const { duration, easing } = motionTiming(getComputedStyle(drawer), open ? 'default-spatial' : 'fast-effects');
+      drawer.style.transition = duration ? `transform ${duration}ms ${easing}` : 'none';
+      drawer.style.transform = open ? 'translateX(0)' : 'translateX(100%)';
+      return duration;
+    };
+    // 先提交初始位置，立即返回时就不会被尚未执行的进场帧重新打开。
+    void drawer.offsetWidth;
+    timing(true);
 
     const close = () => {
+      if (this.finishDrawer) return;
       disposeColorPicker();
-      drawer.style.transform = 'translateX(100%)';
-      window.setTimeout(() => {
+      drawer.inert = true;
+      const duration = timing(false);
+      let timer: number;
+      const finish = () => {
+        drawer.removeEventListener('transitionend', onEnd);
+        window.clearTimeout(timer);
         drawer.remove();
         if (this.drawer === drawer) this.drawer = null;
-      }, 160);
+        this.finishDrawer = undefined;
+      };
+      const onEnd = (event: TransitionEvent) => {
+        if (event.target === drawer && event.propertyName === 'transform') finish();
+      };
+      if (!duration) return finish();
+      this.finishDrawer = finish;
+      drawer.addEventListener('transitionend', onEnd);
+      timer = window.setTimeout(finish, duration + 50);
     };
     toolbar.querySelector('.toolbar__icon')?.addEventListener('click', close);
 

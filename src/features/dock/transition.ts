@@ -1,4 +1,4 @@
-import { parseDuration, reducedMotion } from '../motion';
+import { motionTiming } from '../motion';
 import {
   centerOf,
   cssProperty,
@@ -14,46 +14,18 @@ import {
   type DockSnapshot,
 } from './geometry';
 
-const DURATION = 200;
-const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
-
-/**
- * 侧窗开合的三档时序（M3 的 suggested easing/duration pairs）：
- * - resize：固定态开合是屏幕内的宽度补间，起止都在视口内 → Standard 300ms；
- * - enter：浮动态从屏幕边缘飞回 → Emphasized decelerate 400ms；
- * - exit：浮动态飞出屏幕 → Emphasized accelerate 200ms。
- * 固定态跟随布局时序，只有浮动态优先使用单独的进出场时序。
- */
-const DOCK_FALLBACK = {
-  resize: { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
-  enter: { duration: 400, easing: 'cubic-bezier(0.05, 0.7, 0.1, 1)' },
-  exit: { duration: 200, easing: 'cubic-bezier(0.3, 0, 0.8, 0.15)' },
-} as const;
-type DockMode = keyof typeof DOCK_FALLBACK;
-/** 读元素上的时序变量。主题侧改这两个变量就能换曲线和时长。 */
-function timingOf(el: HTMLElement): { duration: number; easing: string } {
-  const cs = getComputedStyle(el);
-  return {
-    duration: reducedMotion() ? 0 : parseDuration(cs.getPropertyValue('--ts-layout-duration'), DURATION),
-    easing: cs.getPropertyValue('--ts-layout-easing').trim() || EASING,
-  };
-}
+type DockMode = 'resize' | 'enter' | 'exit';
 
 /** 固定态和内容页的圆角共用 --ts-layout-*，旧主题只声明 --ts-dock-resize-* 时仍可用。 */
-function dockTiming(el: HTMLElement, mode: DockMode): { duration: number; easing: string } {
+function dockTiming(el: HTMLElement, mode: DockMode) {
   const cs = getComputedStyle(el);
-  const fallback = DOCK_FALLBACK[mode];
-  const dock = '--ts-dock-' + mode;
-  const [first, second] = mode === 'resize' ? ['--ts-layout', dock] : [dock, '--ts-layout'];
-  const read = (prop: string) => cs.getPropertyValue(first + prop).trim() || cs.getPropertyValue(second + prop).trim();
-  return {
-    duration: reducedMotion() ? 0 : parseDuration(read('-duration'), fallback.duration),
-    easing: read('-easing') || fallback.easing,
-  };
+  const prefix = '--ts-dock-' + mode;
+  if (mode === 'resize') return motionTiming(cs, 'default-spatial', '--ts-layout', prefix);
+  return motionTiming(cs, mode === 'enter' ? 'default-spatial' : 'fast-effects', prefix);
 }
 
 /** 固定/浮动切换时补间的属性。top 单独处理，因为定位模型会变。 */
-const PIN_PROPERTIES = ['width', 'height', 'boxShadow', 'borderRadius'] as const;
+const PIN_PROPERTIES = ['width', 'height', 'borderRadius'] as const;
 
 interface DockTransition {
   main: Animation;
@@ -200,7 +172,7 @@ function animateCenter(
 
 /**
  * 固定态是 static、浮动态是 fixed，top 的基准不同，纯 CSS 无法跨定位模型插值，
- * 只能用 WAAPI 补这段差值；其余属性一并放进同一组关键帧，保证同步。
+ * 只能用 WAAPI 补这段差值；其余几何属性放进同一组关键帧，阴影单独补间以免颜色过冲。
  */
 export function animatePin(el: HTMLElement, position: string, original: () => void, isEmpty: () => boolean): void {
   syncRail(position);
@@ -227,7 +199,7 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
   const toStatic = after.position !== 'fixed' && before.position === 'fixed';
   const toFixed = after.position === 'fixed' && before.position !== 'fixed';
 
-  const timing = timingOf(el);
+  const timing = dockTiming(el, 'resize');
   if (timing.duration === 0) {
     if (center) stopCenter(center);
     animateTabPad(el, position, timing, beforeTabPad);
@@ -245,7 +217,7 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
   const empty = isEmpty();
   const frames: Record<string, [string, string]> = {};
   for (const property of PIN_PROPERTIES) {
-    if (empty && (property === 'boxShadow' || property === 'borderRadius')) continue;
+    if (empty && property === 'borderRadius') continue;
     if (before[property] !== after[property]) frames[property] = [before[property], after[property]];
   }
 
@@ -269,6 +241,7 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
     el.style.zIndex = '10';
   }
 
+  const shadow = !empty && before.boxShadow !== after.boxShadow ? [before.boxShadow, after.boxShadow] : null;
   const keys = Object.keys(frames);
   const restore = (): void => {
     el.classList.remove('layout__dock--pinning');
@@ -291,8 +264,13 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
 
   const anim = keys.length ? el.animate([from, to], timing) : null;
   // 固定/浮动切换期间主题不显示固定侧窗开合的上下垫色；分屏自动浮动常和另一侧开合同时发生。
+  const effects = motionTiming(getComputedStyle(el), 'default-effects');
+  const shadowAnim =
+    shadow && effects.duration
+      ? el.animate({ boxShadow: shadow }, { ...effects, duration: Math.min(timing.duration, effects.duration) })
+      : null;
   el.classList.add('layout__dock--pinning');
-  track(el, [anim, tabAnim, centerAnim], restore);
+  track(el, [anim, tabAnim, centerAnim, shadowAnim], restore);
 }
 
 export function animateVisibility(
@@ -304,6 +282,9 @@ export function animateVisibility(
 ): void {
   // 宿主打开弹窗也会对三个 dock 调用 hideDock。浮动态只读内联值，避免无效调用触发布局。
   const beforeInline = el.style.opacity;
+  const interrupted = el.classList.contains('layout--float') && running.has(el) ? getComputedStyle(el) : null;
+  const fromTranslate = interrupted?.translate;
+  const fromOpacity = interrupted?.opacity;
   const sizingProperty = el.classList.contains('layout--float') ? null : sizeProperty(position);
   const beforeInlineSize = snapshot ? snapshot.size : sizingProperty ? el.style[sizingProperty] : '';
   const beforeTabPad = sizingProperty ? currentTabPad(el, position) : 0;
@@ -373,9 +354,19 @@ export function animateVisibility(
   })();
 
   // 显隐的终点由 shown 决定，尺寸始终从当前值到宿主写入的目标。
-  const from: Keyframe = offset ? { translate: offset, opacity: 0 } : { opacity: 0 };
-  const to: Keyframe = offset ? { translate: '0 0', opacity: 1 } : { opacity: 1 };
-  const anim = fade && timing.duration > 0 ? el.animate(shown ? [from, to] : [to, from], timing) : null;
+  let anim: Animation | undefined;
+  let fadeAnim: Animation | undefined;
+  if (fade && timing.duration > 0) {
+    const effects = motionTiming(getComputedStyle(el), 'fast-effects');
+    const start = fromTranslate && fromTranslate !== 'none' ? fromTranslate : shown ? offset : '0 0';
+    anim = el.animate([{ translate: start }, { translate: shown ? '0 0' : offset }], timing);
+    if (effects.duration) {
+      fadeAnim = el.animate([{ opacity: fromOpacity || (shown ? 0 : 1) }, { opacity: shown ? 1 : 0 }], {
+        ...effects,
+        duration: Math.min(timing.duration, effects.duration),
+      });
+    }
+  }
   const sizeAnim = sizeFrames && timing.duration > 0 ? el.animate(sizeFrames, timing) : null;
 
   // 宿主收起时立即隐藏面板。动画期间先恢复可见并冻结尺寸，避免文字逐帧换行。
@@ -410,7 +401,7 @@ export function animateVisibility(
      直接清掉内联值，让面板保持不透明直到宽度归零。 */
   if (!fade) el.style.opacity = '';
 
-  track(el, [anim, sizeAnim, tabAnim], () => {
+  track(el, [anim, sizeAnim, tabAnim, fadeAnim], () => {
     el.classList.remove('layout__dock--resizing');
     el.style.transition = transition;
     for (const panel of frozenPanels) panel.classList.remove('layout__dock-panel--kept');

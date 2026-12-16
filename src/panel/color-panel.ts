@@ -1,5 +1,5 @@
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
-import { reducedMotion } from '../features/motion';
+import { motionFrame, motionTiming, reducedMotion, startFrom } from '../features/motion';
 import { isHexColor } from '../config/util';
 
 export interface ColorPickerOptions {
@@ -18,7 +18,7 @@ const STYLE_ID = 'theme-settings-color-style';
 const STYLE_TEXT = `
 @keyframes theme-settings-panel-scale {
   from {
-    scale: 0.8;
+    scale: var(--ts-from-scale, 0.8);
   }
   to {
     scale: 1;
@@ -26,7 +26,7 @@ const STYLE_TEXT = `
 }
 @keyframes theme-settings-panel-fade {
   from {
-    opacity: 0;
+    opacity: var(--ts-from-opacity, 0);
   }
   to {
     opacity: 1;
@@ -61,10 +61,9 @@ const STYLE_TEXT = `
   box-shadow: var(--ts-color-panel-shadow, 0 1px 2px 0 color-mix(in oklab, black 30%, transparent), 0 2px 6px 2px color-mix(in oklab, black 15%, transparent));
   font-size: 13px;
   color: var(--b3-theme-on-background);
-  /* M3 Expressive 弹簧进场：spatial 管缩放（可过冲）420ms，effects 管淡入 149ms。 */
   animation:
-    theme-settings-panel-scale 420ms linear(0, 0.0425, 0.137, 0.2759, 0.4154, 0.5675, 0.695, 0.8163, 0.9065, 0.983, 1.033, 1.0688, 1.0867, 1.0937, 1.0916, 1.0828, 1.0713, 1.0569, 1.0437, 1.0301, 1.0193, 1.0094, 1.0023, 0.9971, 0.9933, 0.9911, 0.9903, 0.9903, 0.991, 0.9921, 0.9933, 0.9947, 0.9959, 0.9971, 0.998, 0.9987, 0.9993, 0.9997, 0.9999, 1, 1),
-    theme-settings-panel-fade 149ms linear(0, 0.0259, 0.0703, 0.1484, 0.2368, 0.3273, 0.3934, 0.4765, 0.5523, 0.62, 0.6654, 0.719, 0.7653, 0.7955, 0.8304, 0.8599, 0.8846, 0.9005, 0.9185, 0.9334, 0.9458, 0.9536, 0.9624, 0.9696, 0.9741, 0.9792, 0.9834, 0.9867, 0.9889, 0.9912, 0.9931, 0.9943, 0.9956, 0.9967, 0.9975, 0.9981, 0.9986, 0.9991, 0.9995, 0.9997, 1);
+    theme-settings-panel-scale var(--ts-motion-fast-spatial),
+    theme-settings-panel-fade var(--ts-motion-fast-effects);
   transform-origin: top left;
 }
 /* 对齐 material-web theme-changer 的 #hex：标签 + 48px 圆形取色器。 */
@@ -168,7 +167,7 @@ const STYLE_TEXT = `
 
 @keyframes theme-settings-panel-exit-scale {
   from {
-    scale: 1;
+    scale: var(--ts-from-scale, 1);
   }
   to {
     scale: 0.8;
@@ -176,7 +175,7 @@ const STYLE_TEXT = `
 }
 @keyframes theme-settings-panel-exit-fade {
   from {
-    opacity: 1;
+    opacity: var(--ts-from-opacity, 1);
   }
   to {
     opacity: 0;
@@ -184,11 +183,9 @@ const STYLE_TEXT = `
 }
 .${PANEL_CLASS}--closing {
   pointer-events: none;
-  /* 退场用 accelerate（0.3, 0, 0.8, 0.15）：弹簧曲线是为进场设计的，
-     反向播放会「先快后慢」，看起来像卡住；M3 退场本来就该加速离开。 */
   animation:
-    theme-settings-panel-exit-scale 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both,
-    theme-settings-panel-exit-fade 149ms cubic-bezier(0.3, 0, 0.8, 0.15) both;
+    theme-settings-panel-exit-scale var(--ts-motion-fast-spatial) both,
+    theme-settings-panel-exit-fade var(--ts-motion-fast-effects) both;
 }
 /* 按钮行也作为列表的第三项：和上面两块同样的卡片、同样的内距，组尾 20dp 外角。 */
 .${PANEL_CLASS}__actions {
@@ -325,19 +322,22 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
  * - 同一个锚点：直接返回，不重开（重开等于把面板连动画一起重放一遍，看着像闪一下）；
  * - 不同锚点：先关旧的，避免两个面板叠在同一位置、两层 box-shadow 叠出更深的阴影。
  */
-let active: { anchor: HTMLElement | null; dispose(): void } | undefined;
+let active: { anchor: HTMLElement; panel: HTMLElement; dispose(): void } | undefined;
 
 export function disposeColorPicker(): void {
   active?.dispose();
 }
 
 export function openColorPicker(options: ColorPickerOptions): void {
-  if (active?.anchor === options.anchor) return;
+  const previous = active?.anchor === options.anchor ? active.panel : undefined;
+  if (previous && !previous.inert) return;
+  const frame = previous && motionFrame(previous);
   disposeColorPicker();
   ensureStyle();
 
   const panel = document.createElement('div');
   panel.className = PANEL_CLASS;
+  if (frame) startFrom(panel, frame);
   panel.setAttribute('role', 'dialog');
   panel.tabIndex = -1;
   if (reducedMotion()) panel.style.animation = 'none';
@@ -472,20 +472,21 @@ export function openColorPicker(options: ColorPickerOptions): void {
       document.getElementById(STYLE_ID)?.remove();
     }
   };
-  active = { anchor: options.anchor, dispose };
+  active = { anchor: options.anchor, panel, dispose };
 
   const close = (returnFocus: boolean) => {
     if (events.signal.aborted) return;
     events.abort();
-    if (active) active.anchor = null;
     if (returnFocus) options.anchor.focus({ preventScroll: true });
-    if (reducedMotion()) return dispose();
+    const { duration } = motionTiming(getComputedStyle(panel), 'fast-effects');
+    if (!duration) return dispose();
+    startFrom(panel, motionFrame(panel));
     panel.inert = true;
     panel.classList.add(PANEL_CLASS + '--closing');
     panel.addEventListener('animationend', (event) => {
       if (event.target === panel && event.animationName === 'theme-settings-panel-exit-fade') dispose();
     });
-    timer = window.setTimeout(dispose, 200);
+    timer = window.setTimeout(dispose, duration + 50);
   };
 
   const capture = { capture: true, signal: events.signal };

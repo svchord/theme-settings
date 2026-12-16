@@ -15,13 +15,13 @@
 /* 复用 motion 的 mixin，只把时长来源换成浮层自己的变量：
  * 曲线和关键帧必须与菜单完全一致，能单独调的只有时长。 */
 .theme-popup--entering {
-  --ts-menu-enter-duration: var(--ts-popup-enter-time, 420ms);
+  --ts-menu-enter-duration: var(--ts-popup-enter-time, var(--ts-motion-fast-spatial-duration));
 
   @include motion.menu-enter-motion;
 }
 
 .theme-popup--closing {
-  --ts-menu-exit-duration: var(--ts-popup-exit-time, 149ms);
+  --ts-menu-exit-duration: var(--ts-popup-exit-time, var(--ts-motion-fast-effects-duration));
 
   pointer-events: none;
   @include motion.menu-exit-motion;
@@ -31,11 +31,15 @@
  * 宿主用 display:none / visibility 瞬间隐藏，退场期间必须自己把盒子撑开，否则第一帧就没了。
  * 选择器带上原类名，特异性才压得住 .fn__none 的 !important。
  */
+.protyle-hint.theme-popup--entering,
+.av__calendar-undated-panel.theme-popup--entering,
 .protyle-hint.theme-popup--closing,
 .av__calendar-undated-panel.theme-popup--closing {
   display: flex !important;
 }
 
+.protyle-util.theme-popup--entering,
+.av__select-dropdown.theme-popup--entering,
 .protyle-util.theme-popup--closing,
 .av__select-dropdown.theme-popup--closing {
   display: block !important;
