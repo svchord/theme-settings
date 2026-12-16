@@ -10,17 +10,23 @@ export function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
-/** CSS linear() 的横坐标是归一化时间，采样必须和对应的时长成对。 */
+/* CSS linear() 的横坐标是归一化时间，采样必须和对应的时长成对。
+   末点不能直接写成 1：窗口结束时弹簧往往还没走到 1（临界阻尼 450ms 只有 0.9985），
+   硬补 1 会让最后 1/64 段速度突增数倍，收尾出现可见的小跳。先取窗口末端的真实值，
+   再把整条曲线按它归一化，这样末点连续为 1，形状只差一个常数倍。 */
 function spring(damping: number, stiffness: number, duration: number) {
   const ratio = Math.sqrt(1 - damping ** 2);
   const intervals = 64;
   const step = (duration * Math.sqrt(stiffness)) / (intervals * 1000);
-  const points = Array.from({ length: intervals + 1 }, (_, i) => {
-    if (i === intervals) return 1;
+  const values = Array.from({ length: intervals + 1 }, (_, i) => {
     const t = i * step;
     const response = ratio ? Math.cos(t * ratio) + (damping / ratio) * Math.sin(t * ratio) : 1 + t;
-    return Number((1 - Math.exp(-damping * t) * response).toFixed(5));
+    return 1 - Math.exp(-damping * t) * response;
   });
+  const end = values[values.length - 1]!;
+  const points = values.map((value) => Number((value / end).toFixed(5)));
+  points[0] = 0;
+  points[intervals] = 1;
   return { duration, easing: `linear(${points.join(', ')})` };
 }
 
@@ -28,6 +34,9 @@ export const springs = {
   'fast-spatial': spring(0.6, 800, 420),
   'default-spatial': spring(0.8, 380, 450),
   'slow-spatial': spring(0.8, 200, 610),
+  /* 自定义档：官方 spatial 档都会过冲，而布局几何的过冲会把中心区压窄、闪出滚动条。
+     刚度和时间窗沿用 default-spatial，只把阻尼提到 1（临界阻尼，零过冲）。 */
+  'layout-spatial': spring(1, 380, 450),
   'fast-effects': spring(1, 3800, 149),
   'default-effects': spring(1, 1600, 190),
   'slow-effects': spring(1, 800, 326),

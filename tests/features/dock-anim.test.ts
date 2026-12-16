@@ -150,6 +150,31 @@ it('固定侧窗优先使用布局时序', () => {
   });
 });
 
+it('没有主题布局变量时，固定态尺寸补间回落到无过冲的 layout-spatial', () => {
+  const el = document.createElement('div');
+  document.body.append(el);
+  el.style.cssText = 'width: 400px';
+  const animate = vi.fn(() => ({ playState: 'running', cancel: vi.fn() }));
+  Object.defineProperty(el, 'animate', { value: animate });
+  const dock = {
+    position: 'Left',
+    layout: { element: el },
+    hideDock() {
+      el.style.width = '0px';
+    },
+    showDock() {
+      el.style.width = '400px';
+    },
+  };
+  vi.stubGlobal('siyuan', { layout: { leftDock: dock } });
+  dockAnimFeature.mount({ root: document.documentElement, options: {}, disposables });
+  dock.hideDock();
+  expect(animate).toHaveBeenCalledWith(
+    [{ width: '400px' }, { width: '0px' }],
+    expect.objectContaining(springs['layout-spatial'])
+  );
+});
+
 it.each([true, false])('零时长或减少动态时同步清理侧窗，reduce=%s', (reduce) => {
   vi.stubGlobal('matchMedia', () => ({ matches: reduce }));
   const { el, dock, animate } = mountDock();

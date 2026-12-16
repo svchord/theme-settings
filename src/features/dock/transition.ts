@@ -16,11 +16,13 @@ import {
 
 type DockMode = 'resize' | 'enter' | 'exit';
 
-/** 固定态和内容页的圆角共用 --ts-layout-*，旧主题只声明 --ts-dock-resize-* 时仍可用。 */
+/* 固定态和内容页的圆角共用 --ts-layout-*，旧主题只声明 --ts-dock-resize-* 时仍可用。
+   尺寸补间会改 flex 布局，必须用无过冲的 layout-spatial；过冲会把中心区压窄，
+   让刚好铺满的内容多折一行、闪出纵向滚动条。进入动效的位移是视觉运动，仍可用官方 spatial 档。 */
 function dockTiming(el: HTMLElement, mode: DockMode) {
   const cs = getComputedStyle(el);
   const prefix = '--ts-dock-' + mode;
-  if (mode === 'resize') return motionTiming(cs, 'default-spatial', '--ts-layout', prefix);
+  if (mode === 'resize') return motionTiming(cs, 'layout-spatial', '--ts-layout', prefix);
   return motionTiming(cs, mode === 'enter' ? 'default-spatial' : 'fast-effects', prefix);
 }
 
