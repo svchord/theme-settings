@@ -4,7 +4,7 @@
 
 ## 依赖
 
-`siyuan-devtools` / `vite-plugin-siyuan` 用 npm 版本；改它们源码时才临时 `link:../<repo>`，改完 `pnpm build`，用完切回。
+`vite-plugin-siyuan` 用 npm 版本；改它源码时才临时 `link:../<repo>`，改完 `pnpm build`，用完切回。`siyuan-devtools` 走全局 skill（MCP），不作为项目依赖。
 
 ## 代码
 
@@ -37,7 +37,7 @@
 
 ## 验证
 
-- 改面板/交互后用 `siyuan-devtools` 读实际计算样式对照原生设置页，默认、hover、active、focus 都测，弹出层打开后测。
+- 改面板/交互后用全局 `siyuan-devtools` skill（`get_css_styles`）读实际计算样式对照原生设置页，默认、hover、active、focus 都测，弹出层打开后测。
 - 页签栏改版要验 `data-ts-tab-style` 缺失（chrome）与 `=classic` 两种状态，以及在默认主题下正常。
 
 ## 提交
