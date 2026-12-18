@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild package.zip for
+        required: false
+        type: string
+
+# 顶层清空，权限按 job 显式授予。
+permissions: {}
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # 建 release commit / tag / GitHub Release
+      pull-requests: write # 开 Release PR
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+
+    steps:
+      # 由 GitHub App 生成 token：默认 GITHUB_TOKEN 创建的 Release PR 不会触发 CI。
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+
+      # 每次 push 到 main 都会跑：有已合并的 Release PR 就建 tag + Release，
+      # 否则开或更新 Release PR。Release PR 只改版本号与 CHANGELOG。
+      - name: Release Please
+        id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # Release PR 创建或更新后开启 auto-merge，等待 required checks 通过自动合并。
+      - name: Enable auto-merge for release PR
+        if: steps.release.outputs.prs_created == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh pr list --label "autorelease: pending" --state open --json url --jq '.[].url' | while read -r url; do
+            [ -z "$url" ] && continue
+            if [ "$(gh pr view "$url" --json autoMergeRequest --jq '.autoMergeRequest')" = "null" ]; then
+              gh pr merge "$url" --auto --squash
+            fi
+          done
+
+  # 打包与上传必须发生在 tag 之后，所以独立成 job 依赖上面的输出。
+  # 只在「这次 push 刚好合并了 Release PR」或手动指定 tag 时执行。
+  package:
+    name: Package
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # 上传 package.zip 到 Release
+    env:
+      TAG_NAME: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+    steps:
+      # 按该版本的 tag 检出，而不是检出触发分支：产物必须由这个版本的源码构建。
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG_NAME }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 发布前再跑一遍完整校验，避免把红着的代码发出去。
+      - name: Check (format + lint + type + test)
+        run: pnpm run check
+
+      # 生产构建会校验清单并把 package.zip 写到项目根。
+      - name: Build package.zip
+        run: pnpm run build
+
+      # Release 由 release-please 以 draft 建好，先补资产再转正：
+      # 集市按 Release 拉 package.zip，先公开会短暂暴露一个没有产物的版本。
+      - name: Upload package.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG_NAME" package.zip --clobber
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$TAG_NAME" --draft=false
