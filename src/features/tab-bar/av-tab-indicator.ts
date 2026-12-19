@@ -1,4 +1,4 @@
-import { motionTiming } from '../motion';
+import { motionTiming, spatialTrack } from '../motion';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
@@ -43,7 +43,10 @@ export const avTabIndicatorFeature: ThemeFeature = {
   id: 'av-tab-indicator',
   mount({ disposables }) {
     disposables.add(insertStyle(STYLE_ID, CSS));
-    let stop: (() => void) | undefined;
+    const running = new Map<
+      Element,
+      { el: HTMLElement; velocity: () => { left?: number; width?: number }; finish: () => void }
+    >();
     const start = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return;
       const item = event.target.closest<HTMLElement>(ITEM);
@@ -52,12 +55,24 @@ export const avTabIndicatorFeature: ThemeFeature = {
       const current = bar?.querySelector<HTMLElement>('.item--focus');
       if (!bar || !current) return;
 
-      stop?.();
+      // 视图切换会替换整个头部，用外层数据库区分同页的多个指示条。
+      const owner =
+        bar.closest('[data-type="NodeAttributeView"]') ??
+        bar.closest('.av') ??
+        bar.closest('.av__header')?.parentElement ??
+        bar.parentElement?.parentElement ??
+        bar;
+      for (const [block, entry] of running) if (!block.isConnected) entry.finish();
+      const previous = running.get(owner);
+      // cancel 后浮层会失去当前的 left 和 width，不能从选中项的终点重新起步。
+      const frame = previous?.el.getBoundingClientRect();
+      const speed = previous?.velocity();
+      previous?.finish();
       const { duration, easing, height, inset, minWidth } = metrics(bar);
       if (!duration || !height) return;
       const box = (tab: HTMLElement) => {
         const rect = tab.getBoundingClientRect();
-        return { left: `${rect.left + inset}px`, width: `${Math.max(minWidth, rect.width - inset * 2)}px` };
+        return { left: rect.left + inset, width: Math.max(minWidth, rect.width - inset * 2) };
       };
       // ::after 对齐 padding box，1px 分隔线在它下方。像素取整避免细线模糊。
       const top = Math.round(bar.getBoundingClientRect().bottom - 1 - height);
@@ -65,16 +80,22 @@ export const avTabIndicatorFeature: ThemeFeature = {
       el.className = 'theme-av-indicator';
       el.setAttribute('aria-hidden', 'true');
       el.style.cssText = `position:fixed;top:${top}px;height:${height}px;border-radius:${height}px;background:var(--b3-theme-primary);pointer-events:none;z-index:10`;
-      const frames = [box(current), box(item)];
+      const from = frame ?? box(current);
+      const to = box(item);
+      // 变向时位置和宽度的速度不同，只有此时需要分开补间。
+      const left = spatialTrack({ duration, easing }, from.left, to.left, speed?.left);
+      const width = spatialTrack({ duration, easing }, from.width, to.width, speed?.width);
+      const split = left.easing !== width.easing;
+      const frames = [from, to].map((rect) =>
+        split ? { left: rect.left + 'px' } : { left: rect.left + 'px', width: rect.width + 'px' }
+      );
       document.body.append(el);
-      const anim = el.animate(frames, { duration, easing, fill: 'both' });
+      const anim = el.animate(frames, { duration, easing: left.easing, fill: 'both' });
+      const resize = split
+        ? el.animate({ width: [from.width + 'px', to.width + 'px'] }, { duration, easing: width.easing, fill: 'both' })
+        : undefined;
+      const velocity = () => ({ left: left.sample(anim)?.velocity, width: width.sample(resize ?? anim)?.velocity });
 
-      // 同一文档里可以有多个数据库，只有原视图所在块新插入的页签栏需要隐藏。
-      const owner =
-        bar.closest('[data-type="NodeAttributeView"]') ??
-        bar.closest('.av') ??
-        bar.closest('.av__header')?.parentElement ??
-        bar.parentElement?.parentElement;
       let hidden = bar;
       hidden.setAttribute(HIDE_ATTR, '');
       const observer = new MutationObserver((records) => {
@@ -91,19 +112,20 @@ export const avTabIndicatorFeature: ThemeFeature = {
           }
         }
       });
-      if (owner) observer.observe(owner, { childList: true, subtree: true });
+      observer.observe(owner, { childList: true, subtree: true });
 
       const finish = () => {
-        if (stop !== finish) return;
-        stop = undefined;
+        if (running.get(owner)?.el !== el) return;
+        running.delete(owner);
         observer.disconnect();
         window.clearTimeout(timer);
         anim.onfinish = anim.oncancel = null;
         anim.cancel();
+        resize?.cancel();
         el.remove();
         hidden.removeAttribute(HIDE_ATTR);
       };
-      stop = finish;
+      running.set(owner, { el, velocity, finish });
       anim.onfinish = anim.oncancel = finish;
       const timer = window.setTimeout(finish, duration + 350);
     };
@@ -112,7 +134,7 @@ export const avTabIndicatorFeature: ThemeFeature = {
     disposables.add(
       toDisposable(() => {
         document.removeEventListener('click', start, true);
-        stop?.();
+        for (const { finish } of running.values()) finish();
       })
     );
   },

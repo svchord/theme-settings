@@ -348,6 +348,83 @@ it('响应式恢复固定时复用浮动到固定的补间', () => {
   });
 });
 
+it('固定与浮动连续反向时从同一帧续接侧窗、中心区与页签让位，卸载后恢复定位', () => {
+  const { left, leftEl, center, leftAnimate, centerAnimate, state, control } = mountResponsive();
+  const drag = document.createElement('div');
+  drag.id = 'drag';
+  document.body.append(drag);
+  vi.spyOn(drag, 'getBoundingClientRect').mockReturnValue(makeRect(144, 0, 100, 32));
+  center.innerHTML = '<div><div class="layout-tab-bar"></div></div>';
+  const tabs = center.firstElementChild as HTMLElement;
+  const tabsAnimate = vi.fn(() => ({ playState: 'running', cancel: vi.fn() }));
+  Object.defineProperty(tabs, 'animate', { value: tabsAnimate });
+  control.centerRect = () => {
+    const x = (state.left.floating ? 44 : 397) + (parseFloat(center.style.marginLeft) || 0);
+    return makeRect(x, 0, 1556 - x, 968);
+  };
+  leftEl.style.transition = 'width 80ms linear';
+  // jsdom 没有时间轴，取消时让屏幕上的插值回落到宿主目标值。
+  const frame = (top: number, height: number, margin: number, pad: number, duration: number, progress: number) => {
+    const side = leftAnimate.mock.results.at(-1)!.value;
+    side.effect = { getComputedTiming: () => ({ duration, progress }) };
+    const target = state.left.floating ? state.left.floatingRect : state.left.fixed;
+    const rect = vi.mocked(leftEl.getBoundingClientRect);
+    rect.mockReturnValue(makeRect(44, top, 351, height));
+    leftEl.style.height = height + 'px';
+    side.cancel.mockImplementation(() => {
+      rect.mockImplementation(() => (state.left.floating ? state.left.floatingRect : state.left.fixed));
+      leftEl.style.height = target.height + 'px';
+    });
+    center.style.marginLeft = margin + 'px';
+    centerAnimate.mock.results
+      .at(-1)!
+      .value.cancel.mockImplementation(() => center.style.removeProperty('margin-left'));
+    tabs.style.paddingLeft = pad + 'px';
+    tabsAnimate.mock.results.at(-1)!.value.cancel.mockImplementation(() => tabs.style.removeProperty('padding-left'));
+  };
+
+  left.setResponsiveFloating(true);
+  frame(59.5, 896, 264.75, 36, 400, 0.25);
+  left.setResponsiveFloating(false);
+  expect(leftAnimate).toHaveBeenLastCalledWith(
+    [
+      { height: '896px', top: '17.5px' },
+      { height: '926px', top: '0px' },
+    ],
+    { duration: 100, easing: 'linear' }
+  );
+  expect(centerAnimate).toHaveBeenLastCalledWith([{ marginLeft: '-88.25px' }, { marginLeft: '0px' }], {
+    duration: 100,
+    easing: 'linear',
+  });
+  expect(tabsAnimate).toHaveBeenLastCalledWith([{ paddingLeft: '36px' }, { paddingLeft: '0px' }], {
+    duration: 100,
+    easing: 'linear',
+  });
+  expect(leftEl.style.position).toBe('relative');
+
+  frame(49, 914, -35.3, 14.4, 100, 0.6);
+  left.setResponsiveFloating(true);
+  expect(leftAnimate).toHaveBeenLastCalledWith(
+    [
+      { height: '914px', top: '49px' },
+      { height: '806px', top: '112px' },
+    ],
+    { duration: 360, easing: 'linear' }
+  );
+  expect(tabsAnimate).toHaveBeenLastCalledWith([{ paddingLeft: '14.4px' }, { paddingLeft: '144px' }], {
+    duration: 360,
+    easing: 'linear',
+  });
+  disposables.clear();
+  expect(leftEl.style.position).toBe('fixed');
+  expect(leftEl.style.left).toBe('');
+  expect(leftEl.style.top).toBe('');
+  expect(leftEl.style.zIndex).toBe('');
+  expect(leftEl.style.transition).toBe('width 80ms linear');
+  expect(leftEl.classList.contains('layout__dock--pinning')).toBe(false);
+});
+
 it('响应式同时改两侧时中间区一起补间左右边距', () => {
   const { left, right, leftAnimate, rightAnimate, centerAnimate, control } = mountResponsive({
     leftFloating: false,

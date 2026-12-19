@@ -16,7 +16,6 @@ function nextFrame() {
 }
 
 interface FakeAnimation {
-  reverse: ReturnType<typeof vi.fn>;
   cancel: ReturnType<typeof vi.fn>;
   onfinish: (() => void) | null;
 }
@@ -24,7 +23,7 @@ interface FakeAnimation {
 function stubAnimate() {
   const animations: FakeAnimation[] = [];
   const animate = vi.fn(() => {
-    const animation: FakeAnimation = { reverse: vi.fn(), cancel: vi.fn(), onfinish: null };
+    const animation: FakeAnimation = { cancel: vi.fn(), onfinish: null };
     animations.push(animation);
     return animation;
   });
@@ -169,22 +168,65 @@ it('宽图以 cover 比例等比缩放，左右居中裁切', async () => {
   expect(dy + 425 * scale).toBeCloseTo(28 + 393 / 2);
 });
 
-it('连续点击沿原动画反向播放，收起后清理占位与临时样式', async () => {
-  const { animations } = stubAnimate();
+it('连续切换从当前变换、裁剪和底色出发，始终使用最初量到的两端', async () => {
+  const { animate, animations } = stubAnimate();
   const element = setupPreview();
   element.style.transition = 'height 1s';
-  for (let i = 0; i < 4; i++) {
+  element.style.backgroundColor = 'rgb(10, 20, 30)';
+  element.click();
+  await nextFrame();
+  const [ends] = animate.mock.calls[0] as unknown as [Keyframe[]];
+  const stale = animations[0].onfinish!;
+
+  for (let i = 1; i <= 3; i++) {
+    // jsdom 不执行 WAAPI 插值，用不同的中间帧模拟已播放的画面。
+    element.style.transform = `matrix(0.8, 0, 0, 0.8, ${i}, 80)`;
+    element.style.clipPath = `inset(${i}px 0px round 4px)`;
+    element.style.backgroundColor = `rgba(10, 20, 30, 0.${i})`;
     element.click();
+    if (i === 2) animations[2].onfinish?.();
     await nextFrame();
+
+    const index = 2 * i;
+    expect(animations[index - 2].cancel).toHaveBeenCalledOnce();
+    expect(animations[index - 1].cancel).toHaveBeenCalledOnce();
+    expect(animate.mock.calls[index]).toEqual([
+      [
+        { transformOrigin: '0 0', transform: element.style.transform, clipPath: element.style.clipPath },
+        ends[(i + 1) % 2],
+      ],
+      expect.objectContaining({ duration: 450 }),
+    ]);
+    expect(animate.mock.calls[index + 1]).toEqual([
+      { backgroundColor: [element.style.backgroundColor, i % 2 ? 'transparent' : 'rgb(10, 20, 30)'] },
+      expect.objectContaining({ duration: 190 }),
+    ]);
     expect(document.querySelectorAll('.theme-preview-zoom-placeholder')).toHaveLength(1);
   }
 
-  expect(animations).toHaveLength(2);
-  expect(animations[1].reverse).toHaveBeenCalledTimes(3);
-  expect(animations[0].reverse).toHaveBeenCalledTimes(3);
-  animations[0].onfinish?.();
+  stale();
+  expect(element.style.transition).toBe('none');
+  expect(element.classList.contains('item__preview--fullscreen')).toBe(true);
+  animations[6].onfinish?.();
   expect(element.classList.contains('item__preview--fullscreen')).toBe(false);
   expect(element.style.transition).toBe('height 1s');
+  expect(element.previousElementSibling).toBeNull();
+});
+
+it('中途切换为减少动态时，下一次点击直接结束动画并还原占位', async () => {
+  const { animate, animations } = stubAnimate();
+  const element = setupPreview();
+  element.click();
+  await nextFrame();
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  element.click();
+  await nextFrame();
+
+  expect(animate).toHaveBeenCalledTimes(2);
+  expect(animations[0].cancel).toHaveBeenCalledOnce();
+  expect(animations[1].cancel).toHaveBeenCalledOnce();
+  expect(element.classList.contains('item__preview--fullscreen')).toBe(false);
+  expect(element.style.transition).toBe('');
   expect(element.previousElementSibling).toBeNull();
 });
 

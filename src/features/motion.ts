@@ -14,25 +14,37 @@ export function reducedMotion(): boolean {
    末点不能直接写成 1：窗口结束时弹簧往往还没走到 1（临界阻尼 450ms 只有 0.9985），
    硬补 1 会让最后 1/64 段速度突增数倍，收尾出现可见的小跳。先取窗口末端的真实值，
    再把整条曲线按它归一化，这样末点连续为 1，形状只差一个常数倍。 */
-function spring(damping: number, stiffness: number, duration: number) {
+function springPoints(damping: number, stiffness: number, duration: number, velocity = 0) {
   const ratio = Math.sqrt(1 - damping ** 2);
   const intervals = 64;
-  const step = (duration * Math.sqrt(stiffness)) / (intervals * 1000);
+  const frequency = Math.sqrt(stiffness);
+  const step = (duration * frequency) / (intervals * 1000);
+  const coefficient = damping - velocity / frequency;
   const values = Array.from({ length: intervals + 1 }, (_, i) => {
     const t = i * step;
-    const response = ratio ? Math.cos(t * ratio) + (damping / ratio) * Math.sin(t * ratio) : 1 + t;
+    const response = ratio ? Math.cos(t * ratio) + (coefficient / ratio) * Math.sin(t * ratio) : 1 + coefficient * t;
     return 1 - Math.exp(-damping * t) * response;
   });
   const end = values[values.length - 1]!;
   const points = values.map((value) => Number((value / end).toFixed(5)));
   points[0] = 0;
   points[intervals] = 1;
-  return { duration, easing: `linear(${points.join(', ')})` };
+  return points;
+}
+
+const FAST_SPATIAL = [0.6, 800, 420] as const;
+const fastPoints = springPoints(...FAST_SPATIAL);
+const DEFAULT_SPATIAL = [0.8, 380, 450] as const;
+const defaultPoints = springPoints(...DEFAULT_SPATIAL);
+const linear = (points: number[]) => `linear(${points.join(', ')})`;
+
+function spring(damping: number, stiffness: number, duration: number) {
+  return { duration, easing: linear(springPoints(damping, stiffness, duration)) };
 }
 
 export const springs = {
-  'fast-spatial': spring(0.6, 800, 420),
-  'default-spatial': spring(0.8, 380, 450),
+  'fast-spatial': { duration: FAST_SPATIAL[2], easing: linear(fastPoints) },
+  'default-spatial': { duration: DEFAULT_SPATIAL[2], easing: linear(defaultPoints) },
   'slow-spatial': spring(0.8, 200, 610),
   /* 自定义档：官方 spatial 档都会过冲，而布局几何的过冲会把中心区压窄、闪出滚动条。
      刚度和时间窗沿用 default-spatial，只把阻尼提到 1（临界阻尼，零过冲）。 */
@@ -41,6 +53,42 @@ export const springs = {
   'default-effects': spring(1, 1600, 190),
   'slow-effects': spring(1, 800, 326),
 };
+
+function sameCurve(easing: string, points: number[]) {
+  if (!easing.startsWith('linear(')) return false;
+  const samples = easing.slice(7, -1).split(',');
+  return samples.length === points.length && samples.every((value, i) => Number(value) === points[i]);
+}
+
+// 用实际播放区间的斜率估计速度，单位与属性一致，时间按秒。
+function sample(points: number[], animation: Animation, duration: number, from: number, to: number) {
+  const time = animation.currentTime;
+  if (typeof time !== 'number' || time < 0 || time >= duration) return;
+  const step = duration / (points.length - 1);
+  const index = Math.min(points.length - 2, Math.floor(time / step));
+  const delta = points[index + 1] - points[index];
+  return {
+    position: from + (to - from) * (points[index] + delta * (time / step - index)),
+    velocity: time ? ((to - from) * delta * 1000) / step : 0,
+  };
+}
+
+// 剩余位移不足当前速度下的 10ms 行程时，避免近零除法放大误差。
+function initialVelocity(distance: number, velocity: number) {
+  return Math.abs(distance) > Math.abs(velocity) / 100 ? velocity / distance : 0;
+}
+
+export function spatialTrack(timing: { duration: number; easing: string }, from: number, to: number, velocity = 0) {
+  const { duration, easing } = timing;
+  const preset = springs['default-spatial'];
+  const matches = duration === preset.duration && (easing === preset.easing || sameCurve(easing, defaultPoints));
+  const initial = matches ? initialVelocity(to - from, velocity) : 0;
+  const points = initial ? springPoints(...DEFAULT_SPATIAL, initial) : defaultPoints;
+  return {
+    easing: initial ? linear(points) : easing,
+    sample: (animation: Animation) => (matches ? sample(points, animation, duration, from, to) : undefined),
+  };
+}
 
 /** 低特异性让主题可以覆盖所有档位，也让插件在其他主题下独立运行。 */
 export const motionDefaults = `:where(:root) {
@@ -71,13 +119,40 @@ export function motionTiming(style: CSSStyleDeclaration, name: keyof typeof spri
   };
 }
 
+// CSS 缩放用关键帧缓动，effect.progress 只有时间进度。只接续本插件按 FastSpatial 采样的曲线。
+function reversedScale(el: HTMLElement, scale: number) {
+  const anim = el
+    .getAnimations?.()
+    .find(
+      (a) => 'animationName' in a && /^(ts-menu|theme-settings-panel)(-exit)?-scale$/.test(String(a.animationName))
+    );
+  const effect = anim?.effect;
+  if (!anim || !(effect instanceof KeyframeEffect) || effect.getTiming().duration !== FAST_SPATIAL[2]) return;
+  const [first, last] = effect.getKeyframes();
+  if (!first || !last) return;
+  const from = Number(first.scale),
+    to = Number(last.scale);
+  // 浏览器会将 linear() 的横坐标展开为百分比。内联的重定向曲线保留原始等距采样。
+  const previous = el.style.getPropertyValue('--ts-from-scale-easing');
+  const points = previous ? previous.slice(7, -1).split(',').map(Number) : fastPoints;
+  const easing = first.easing.replace(/\s+[\d.]+%/g, '');
+  if (!sameCurve(easing, points)) return;
+  const speed = sample(points, anim, FAST_SPATIAL[2], from, to)?.velocity;
+  if (!speed) return;
+  const initial = initialVelocity((to === 1 ? 0.8 : 1) - scale, speed);
+  if (initial) return linear(springPoints(...FAST_SPATIAL, initial));
+}
+
 /** CSSAnimation 被移除时计算值会回到终点，先拷贝数值，不能保存活的 CSSStyleDeclaration。 */
 export function motionFrame(el: HTMLElement) {
   const { scale, opacity, transformOrigin } = getComputedStyle(el);
-  return { scale: scale && scale !== 'none' ? scale : '1', opacity: opacity || '1', transformOrigin };
+  const current = scale && scale !== 'none' ? scale : '1';
+  return { scale: current, opacity: opacity || '1', transformOrigin, scaleEasing: reversedScale(el, Number(current)) };
 }
 
 export function startFrom(el: HTMLElement, frame?: ReturnType<typeof motionFrame>) {
+  if (frame?.scaleEasing) el.style.setProperty('--ts-from-scale-easing', frame.scaleEasing);
+  else el.style.removeProperty('--ts-from-scale-easing');
   if (frame) {
     el.style.setProperty('--ts-from-scale', frame.scale);
     el.style.setProperty('--ts-from-opacity', frame.opacity);

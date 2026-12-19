@@ -4,7 +4,7 @@ import { compile } from 'sass';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DisposableStore } from '@/lifecycle';
 import { rippleFeature } from '@/features/ripple';
-import { menuDuration, parseDuration, springs } from '@/features/motion';
+import { menuDuration, parseDuration, spatialTrack, springs } from '@/features/motion';
 import { menuAnimFeature } from '@/features/menu-anim';
 import { popupAnimFeature } from '@/features/popup-anim';
 import { submenuAnimFeature } from '@/features/submenu-anim';
@@ -39,6 +39,26 @@ it.each([
   expect(parseDuration(value, 99)).toBe(expected);
 });
 
+it('空间弹簧重定向时接续当前位置和速度，自定义曲线保持原样', () => {
+  const timing = springs['default-spatial'];
+  const original = spatialTrack(timing, 0, 100);
+  const at = (time: number) => ({ currentTime: time }) as Animation;
+  const current = original.sample(at(60))!;
+  expect(current.position).toBeGreaterThan(0);
+  expect(current.velocity).toBeGreaterThan(0);
+  const next = spatialTrack(timing, current.position, 200, current.velocity);
+  expect(next.sample(at(0))!.position).toBe(current.position);
+  expect(next.sample(at(1))!.velocity).toBeGreaterThan(current.velocity * 0.9);
+  const reverse = spatialTrack(timing, current.position, 0, current.velocity);
+  expect(reverse.sample(at(1))!.velocity).toBeGreaterThan(0);
+  expect(reverse.sample(at(125))!.velocity).toBeLessThan(0);
+  expect(reverse.sample(at(450))).toBeUndefined();
+  const custom = spatialTrack({ duration: 450, easing: 'ease' }, 20, 70, 40);
+  expect(custom.easing).toBe('ease');
+  expect(custom.sample(at(60))).toBeUndefined();
+  expect(spatialTrack(timing, 1, 1, 30).easing).toBe(timing.easing);
+});
+
 function mountMenu() {
   const element = document.createElement('div');
   element.className = 'b3-menu';
@@ -54,6 +74,40 @@ function mountMenu() {
   menuAnimFeature.mount(context);
   return menu;
 }
+
+it.each([true, false])('菜单反向只继承 FastSpatial 的速度，内置曲线 %s', (builtin) => {
+  const menu = mountMenu();
+  const preset = springs['fast-spatial'];
+  class Effect {
+    getTiming() {
+      return { duration: preset.duration };
+    }
+    getKeyframes() {
+      const values = preset.easing
+        .slice(7, -1)
+        .split(',')
+        .map((v, i) => v.trim() + ' ' + (100 * i) / 64 + '%');
+      const easing = builtin ? 'linear(' + values.join(', ') + ')' : 'ease-in';
+      return [{ scale: '0.8', easing }, { scale: '1' }];
+    }
+  }
+  vi.stubGlobal('KeyframeEffect', Effect);
+  menu.popup();
+  menu.element.style.scale = '0.9';
+  Object.defineProperty(menu.element, 'getAnimations', {
+    value: () => [{ animationName: 'ts-menu-scale', currentTime: 48, effect: new Effect() }],
+  });
+  menu.remove();
+  const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+  const curve = clone.style.getPropertyValue('--ts-from-scale-easing');
+  if (builtin) {
+    const values = curve.slice(7, -1).split(',').map(Number);
+    expect(values).toHaveLength(65);
+    expect(values[1]).toBeLessThan(0);
+    expect(values.at(-1)).toBe(1);
+  } else expect(curve).toBe('');
+  expect(menu.element.style.getPropertyValue('--ts-from-scale-easing')).toBe('');
+});
 
 function animationEnd(el: Element, name = 'ts-menu-exit-fade') {
   el.dispatchEvent(Object.assign(new Event('animationend', { bubbles: true }), { animationName: name }));
@@ -197,14 +251,33 @@ it('多数据库仅接管点击所在块的页签栏，沿用主题时序和尺�
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('连续切换时上一次的回调不会清掉本次浮层，卸载时恢复 CSS 指示条', () => {
-  const { first, second, animations } = mountViews();
+it('同库快速切换从旧指示条的实时位置和宽度起步，旧回调不会清掉新动画', async () => {
+  const { first, animate, animations } = mountViews();
   first.querySelector<HTMLElement>('.item:last-child')!.click();
   const stale = animations[0].onfinish!;
-  second.querySelector<HTMLElement>('.item:last-child')!.click();
+  const indicator = document.querySelector<HTMLElement>('.theme-av-indicator')!;
+  vi.spyOn(indicator, 'getBoundingClientRect').mockReturnValue(new DOMRect(39.25, 0, 52.5, 3));
+  first.innerHTML = views;
+  await Promise.resolve();
+  first.querySelector<HTMLElement>('.item:last-child')!.click();
   stale();
+  expect(animate).toHaveBeenLastCalledWith(
+    [{ left: '39.25px', width: '52.5px' }, expect.anything()],
+    expect.objectContaining(springs['default-spatial'])
+  );
   expect(animations[0].cancel).toHaveBeenCalledOnce();
   expect(document.querySelectorAll('.theme-av-indicator')).toHaveLength(1);
+  expect(first.querySelector('[data-ts-av-indicator]')).not.toBeNull();
+});
+
+it('不同数据库的页签动画独立运行，卸载时恢复所有 CSS 指示条', () => {
+  const { first, second, animations } = mountViews();
+  first.querySelector<HTMLElement>('.item:last-child')!.click();
+  second.querySelector<HTMLElement>('.item:last-child')!.click();
+  expect(animations[0].cancel).not.toHaveBeenCalled();
+  expect(document.querySelectorAll('.theme-av-indicator')).toHaveLength(2);
+  expect(document.querySelectorAll('[data-ts-av-indicator]')).toHaveLength(2);
+  animations[0].onfinish!();
   expect(first.querySelector('[data-ts-av-indicator]')).toBeNull();
   expect(second.querySelector('[data-ts-av-indicator]')).not.toBeNull();
   disposables.clear();

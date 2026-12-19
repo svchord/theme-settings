@@ -12,7 +12,6 @@ const CLASS_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 // FastOutSlowIn、淡入 75ms。圆是实心的，不用渐变——渐变软边在小按钮上会把
 // 圆环糊成一块纯色，看不出扩散。
 const PRESS_GROW_MS = 225;
-const MINIMUM_PRESS_MS = 225;
 /** 起始半径占最长边的比例（Compose: getRippleStartRadius）。 */
 const INITIAL_ORIGIN_SCALE = 0.3;
 /** 有界 ripple 超出边界的余量（Compose: BoundedRippleExtraRadius = 10dp）。 */
@@ -65,6 +64,10 @@ const STYLE_TEXT = `
   /* Compose: FadeInDuration = 75ms。 */
   transition-duration: 75ms;
 }
+/* 提前松手要立刻到达目标透明度，已有的 CSS 过渡需要撤销。 */
+.${SURFACE_CLASS}.pressed.released::after {
+  transition: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .${SURFACE_CLASS}::before, .${SURFACE_CLASS}::after, .${SURFACE_CLASS}.pressed::after {
     transition: none;
@@ -83,6 +86,7 @@ interface HostRipple {
   surface: HTMLElement;
   state: RippleState;
   startEvent?: PointerEvent;
+  touchTimer?: number;
   growAnimation?: Animation;
   centerAnimation?: Animation;
   initialSize: number;
@@ -214,6 +218,7 @@ export const rippleFeature: ThemeFeature = {
     };
 
     const startPress = (entry: HostRipple, positionEvent?: Event): void => {
+      entry.surface.classList.remove('released');
       entry.surface.classList.add('pressed');
       entry.growAnimation?.cancel();
       entry.centerAnimation?.cancel();
@@ -249,24 +254,25 @@ export const rippleFeature: ThemeFeature = {
     };
 
     const endPress = (entry: HostRipple): void => {
+      window.clearTimeout(entry.touchTimer);
       entry.startEvent = undefined;
       entry.state = 'inactive';
       const animation = entry.growAnimation;
-      const playState = typeof animation?.currentTime === 'number' ? animation.currentTime : Number.POSITIVE_INFINITY;
-
-      if (playState >= MINIMUM_PRESS_MS) {
-        entry.surface.classList.remove('pressed');
+      const fade = () => entry.surface.classList.remove('pressed', 'released');
+      if (!animation || animation.playState === 'finished' || animation.playState === 'idle') {
+        fade();
         return;
       }
 
-      window.setTimeout(() => {
-        // 期间又开始了新的按压：旧的这次不再收尾。
-        if (entry.growAnimation !== animation) return;
-        entry.surface.classList.remove('pressed');
-      }, MINIMUM_PRESS_MS - playState);
+      // Compose 在扩张结束前保持完整的按压反馈。直接跟随扩张动画，避免另一个计时器与帧不同步。
+      entry.surface.classList.add('released');
+      animation.onfinish = () => {
+        if (entry.growAnimation === animation) fade();
+      };
     };
 
     const handlePointerdown = (entry: HostRipple, event: PointerEvent): void => {
+      window.clearTimeout(entry.touchTimer);
       entry.startEvent = event;
       if (!isTouch(event)) {
         entry.state = 'waiting-for-click';
@@ -274,7 +280,7 @@ export const rippleFeature: ThemeFeature = {
         return;
       }
       entry.state = 'touch-delay';
-      window.setTimeout(() => {
+      entry.touchTimer = window.setTimeout(() => {
         if (entry.state !== 'touch-delay') return;
         entry.state = 'holding';
         startPress(entry, event);
@@ -287,6 +293,7 @@ export const rippleFeature: ThemeFeature = {
         return;
       }
       if (entry.state === 'touch-delay') {
+        window.clearTimeout(entry.touchTimer);
         entry.state = 'waiting-for-click';
         startPress(entry, entry.startEvent ?? event);
       }
@@ -363,6 +370,7 @@ export const rippleFeature: ThemeFeature = {
     disposables.add(
       toDisposable(() => {
         for (const entry of hosts.values()) {
+          window.clearTimeout(entry.touchTimer);
           entry.growAnimation?.cancel();
           entry.centerAnimation?.cancel();
           entry.surface.remove();

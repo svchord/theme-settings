@@ -20,6 +20,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 /* M3 indicatorAmplitude：10% 以下和 95% 以上不出波形，避免起止端出现半个波。 */
 const WAVE_MIN = 0.1;
 const WAVE_MAX = 0.95;
+const AMPLITUDE_MS = 500;
 
 const STYLE_TEXT = `
 .${INDICATOR_CLASS} {
@@ -47,23 +48,35 @@ const STYLE_TEXT = `
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/**
- * 沿圆周采样正弦波，画成一条开放路径。
- * amplitude 为 0 时退化成圆弧，端点收在起始角度上。
- */
-function wavePath(ratio: number, amplitude: number): string {
+// Compose WavyProgressIndicator 的振幅增减分别用 Standard 和 EmphasizedAccelerate。
+// SVG 路径逐帧采样，先按时间反解贝塞尔横坐标才能得到实际振幅。
+function amplitudeProgress(time: number, growing: boolean): number {
+  if (time <= 0 || time >= 1) return Math.max(0, Math.min(1, time));
+  const cubic = (t: number, a: number, b: number) => 3 * (1 - t) * t * ((1 - t) * a + t * b) + t ** 3;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 12; i++) {
+    const t = (low + high) / 2;
+    if (cubic(t, growing ? 0.2 : 0.3, growing ? 0 : 0.8) < time) low = t;
+    else high = t;
+  }
+  return cubic((low + high) / 2, 0, growing ? 1 : 0.15);
+}
+
+function wavePath(ratio: number, amplitude: number, phase: number): string {
   const length = CIRCUMFERENCE * ratio;
   if (length <= 0) return '';
   const steps = Math.max(32, Math.round(length / 0.6));
-  const points: Array<[number, number]> = [];
-  for (let index = 0; index <= steps; index += 1) {
-    const progress = index / steps;
-    const angle = -Math.PI / 2 + (progress * length) / RADIUS;
-    const offset = amplitude === 0 ? 0 : Math.sin(((progress * length) / WAVELENGTH) * Math.PI * 2) * amplitude;
-    const radius = RADIUS + offset;
-    points.push([SIZE / 2 + Math.cos(angle) * radius, SIZE / 2 + Math.sin(angle) * radius]);
+  let d = '';
+  for (let index = 0; index <= steps; index++) {
+    const distance = (index / steps) * length;
+    const angle = -Math.PI / 2 + distance / RADIUS;
+    const radius = RADIUS + Math.sin((distance / WAVELENGTH - phase) * Math.PI * 2) * amplitude;
+    const x = SIZE / 2 + Math.cos(angle) * radius;
+    const y = SIZE / 2 + Math.sin(angle) * radius;
+    d += (index ? ' L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
   }
-  return points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ');
+  return d;
 }
 
 /** 从按钮文本「取消 42%」或内联 --b3-progress 里取进度，取不到按 0 处理。 */
@@ -105,18 +118,46 @@ function mountIndicator(button: HTMLElement): IDisposable {
   svg.append(track, path);
   indicator.append(svg);
 
-  // 宿主每次推送进度都会覆盖 textContent。微任务内补回同一节点，首帧绘制前就能恢复。
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const amplitudeFor = (ratio: number) => (ratio > WAVE_MIN && ratio < WAVE_MAX ? AMPLITUDE : 0);
+  let ratio = readRatio(button);
+  let target = amplitudeFor(ratio);
+  let amplitude = target;
+  let from = target;
+  let start = 0;
+  let frame = 0;
+
+  const draw = (now: number) => {
+    const progress = amplitudeProgress((now - start) / AMPLITUDE_MS, target > from);
+    amplitude = progress === 1 ? target : from + (target - from) * progress;
+    // 默认每秒移动一个波长。宿主可能频繁重写进度，不能在每次上报时重置相位。
+    path.setAttribute('d', wavePath(ratio, amplitude, reduce?.matches ? 0 : (now % 1000) / 1000));
+    frame = !reduce?.matches && (amplitude || target) ? requestAnimationFrame(draw) : 0;
+  };
+
   const update = () => {
+    // 宿主推送进度会覆盖 textContent。微任务内补回同一节点，避免首帧闪烁。
     if (indicator.parentNode !== button) button.prepend(indicator);
-    const ratio = readRatio(button);
-    const amplitude = ratio > WAVE_MIN && ratio < WAVE_MAX ? AMPLITUDE : 0;
-    path.setAttribute('d', wavePath(ratio, amplitude));
+    ratio = readRatio(button);
+    const next = amplitudeFor(ratio);
+    const now = performance.now();
+    if (next !== target) {
+      from = amplitude;
+      target = next;
+      start = now;
+    }
+    if (reduce?.matches) from = target;
+    if (frame) cancelAnimationFrame(frame);
+    draw(now);
   };
   update();
+  reduce?.addEventListener('change', update);
   const observer = new MutationObserver(update);
   observer.observe(button, { childList: true, attributeFilter: ['style'] });
   return toDisposable(() => {
     observer.disconnect();
+    reduce?.removeEventListener('change', update);
+    if (frame) cancelAnimationFrame(frame);
     indicator.remove();
   });
 }

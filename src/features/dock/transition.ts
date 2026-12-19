@@ -40,7 +40,7 @@ export function stopDock(el: HTMLElement): void {
   running.get(el)?.stop();
 }
 
-// WAAPI 取消时不触发 finish。反向、切固定、卸载都要在下一次测量之前同步释放冻结与过渡锁。
+// WAAPI 取消时不触发 finish，必须同步释放冻结与过渡锁。
 function track(el: HTMLElement, animations: (Animation | null | undefined)[], restore: () => void): void {
   const main = animations.find((animation) => animation != null);
   if (!main) {
@@ -102,11 +102,10 @@ function animateTabPad(
     if (value > 0) target.slot.el.style[target.slot.property] = value + 'px';
     else target.slot.el.style.removeProperty(cssProperty(target.slot.property));
   };
-  if (timing.duration === 0) {
+  if (timing.duration === 0 || Math.abs(value - current) < 1) {
     commit();
     return null;
   }
-  if (Math.abs(value - current) < 1) return null;
 
   const anim = target.slot.el.animate(
     [{ [target.slot.property]: current + 'px' }, { [target.slot.property]: value + 'px' }],
@@ -178,14 +177,16 @@ function animateCenter(
  */
 export function animatePin(el: HTMLElement, position: string, original: () => void, isEmpty: () => boolean): void {
   syncRail(position);
-  stopDock(el);
-  el.style.removeProperty('pointer-events');
+  // stopDock 会同时撤掉临时定位、中心区和页签补间，必须在它之前复制同一帧的几何。
+  const interrupted = el.classList.contains('layout__dock--pinning')
+    ? running.get(el)?.main.effect?.getComputedTiming()
+    : undefined;
   const before = snapshot(el);
   const center = centerOf(el);
   const beforeCenter = center?.getBoundingClientRect();
-  /* 页签容器的 padding 由宿主按 #drag 位置算，切换时只算一次、不跟着中间区动。
-     快照前后值，下面和中间区一起补间。 */
   const beforeTabPad = currentTabPad(el, position);
+  stopDock(el);
+  el.style.removeProperty('pointer-events');
   /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
      抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
   const transition = el.style.transition;
@@ -202,6 +203,10 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
   const toFixed = after.position === 'fixed' && before.position !== 'fixed';
 
   const timing = dockTiming(el, 'resize');
+  // 与中心区圆角的 CSS 反向过渡一致。二次反向时，上段本身可能已缩短。
+  if ((toStatic || toFixed) && interrupted?.progress != null && typeof interrupted.duration === 'number') {
+    timing.duration -= Math.min(timing.duration, interrupted.duration) * (1 - interrupted.progress);
+  }
   if (timing.duration === 0) {
     if (center) stopCenter(center);
     animateTabPad(el, position, timing, beforeTabPad);

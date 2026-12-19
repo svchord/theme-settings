@@ -2,12 +2,13 @@
  * 菜单与子菜单动画共享的运动原语：曲线、关键帧、mixin。
  * 两者是独立 feature，但必须复用同一套时序，避免各自动画各的。
  */
-$enter-easing: var(--ts-motion-fast-spatial-easing);
+$enter-easing: var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing));
 $fade-easing: var(--ts-motion-fast-effects-easing);
 
 @mixin reset-frame {
   /* 子菜单不能继承父菜单被打断时的起点。 */
   --ts-from-scale: initial;
+  --ts-from-scale-easing: initial;
   --ts-from-opacity: initial;
 }
 

@@ -62,7 +62,7 @@ const STYLE_TEXT = `
   font-size: 13px;
   color: var(--b3-theme-on-background);
   animation:
-    theme-settings-panel-scale var(--ts-motion-fast-spatial),
+    theme-settings-panel-scale var(--ts-motion-fast-spatial-duration) var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)),
     theme-settings-panel-fade var(--ts-motion-fast-effects);
   transform-origin: top left;
 }
@@ -184,7 +184,7 @@ const STYLE_TEXT = `
 .${PANEL_CLASS}--closing {
   pointer-events: none;
   animation:
-    theme-settings-panel-exit-scale var(--ts-motion-fast-spatial) both,
+    theme-settings-panel-exit-scale var(--ts-motion-fast-spatial-duration) var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)) both,
     theme-settings-panel-exit-fade var(--ts-motion-fast-effects) both;
 }
 /* 按钮行也作为列表的第三项：和上面两块同样的卡片、同样的内距，组尾 20dp 外角。 */
