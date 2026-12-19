@@ -29,6 +29,7 @@
 
 - 弹簧六档沿用 Expressive 档，另加自定义 `layout-spatial`（ζ1 / k380 / 450ms，零过冲）；参数与采样时间窗见主题仓库 `AGENTS.md`。Standard 过冲只有 0.15%，不用。官方 spatial 档都会过冲，effects 档语义属于颜色和透明度，所以布局几何的补间单独走 `layout-spatial`。
 - 曲线由 `src/features/motion.ts` 按档位生成。插件以 `:where(:root)` 低特异性注入默认值，主题可覆盖；CSS 通过 `--ts-motion-*` 读取，WAAPI 通过 `motionTiming` 读取。页签指示条优先读取主题 `--ts-tab-indicator-*`。
+- Chrome 文档页签自身开合（`src/features/tab-bar/tab-anim.ts`）遵循 Chromium 页签槽位的 `EASE_OUT`（`1 - (1 - t)²`），双向 200ms。仅收起受思源移除期限约束。禁止将开合改为 M3 弹簧或读取 `--ts-layout-*`。侧窗带动整栏让位仍用 `layout-spatial`，页签选中指示条用 `default-spatial`。回归测试见 `tests/features/tab-anim.test.ts`。
 - 菜单、侧窗仍保留 `--ts-menu-*` / `--ts-layout-*` / `--ts-dock-*` 覆盖入口，读不到时回落到对应档位。插件 WAAPI 与主题 CSS 必须同曲线同时长。
 
 ## UnoCSS 配置改动必须重启 watcher

@@ -1,4 +1,3 @@
-import { motionTiming } from '../motion';
 import { addDisposableListener } from '../../dom';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
@@ -10,22 +9,12 @@ import type { ThemeFeature } from '../types';
  * 能只要 Chrome 几何、把开合交还给宿主（关掉开关时观察器、addTab 补丁和
  * transition-property: none 那张表一起回收，宿主的 max-width 过渡重新生效）。
  * 挂载条件同时要求 tabStyle=chrome 与 tabAnim 打开，见 baseConfig。
- *
- * 动画的时长、曲线由插件常量持有，不读主题侧变量：展开要陪思源创建编辑器的
- * 那波重活跑，收起要赶在 remove() 的 200ms 定时器之前收完，两者约束不同。
  */
 
 const STYLE_ID = 'theme-tab-anim';
 /**
- * 关掉宿主自己的 max-width 过渡，让 WAAPI 独占 width。
- *
- * 这张表跟着 feature 挂载/卸载：开关关掉时它一起被回收，宿主那条
- * transition: all 0.2s 就恢复生效——「关」等于回到原生过渡，不是瞬断。
- *
- * 关掉是必须的：宿主的过渡会和自己写内联 width 的 WAAPI 抢同一个属性，
- * 表现为动画跑到一半被 CSS 拉回去。宿主过渡只认 max-width（思源关闭页签
- * 时写的就是它），而等宽几何下 max-width 恒为 200，收窄的前半程没有位移，
- * 正是要绕开的那段空转。
+ * 宿主的 transition: all 会与 WAAPI 争用宽度。仅在插件接管开合时禁用它，
+ * 关闭优化后由思源继续处理 max-width 过渡。
  */
 const STYLE_CSS = '#layouts .layout__center .layout-tab-bar:not(.protyle *) .item{transition-property:none}';
 
@@ -38,8 +27,13 @@ const READONLY_ITEM = 'item--readonly';
 const CLOSING_MARK = 'data-theme-tab-closing';
 /** 思源关闭页签写的就是这个内联值；见 common.js 的 removeTabAction。 */
 const CLOSING_MAX_WIDTH = '0px';
-/** 思源 remove() 的定时器就是 200ms，收起动画必须在这之前收完。 */
-const CLOSE_BUDGET = 200;
+
+// Chromium 页签槽位用 BoundsAnimator 的 EASE_OUT，1 - (1 - t)²。侧窗让位的布局弹簧不适用于此处。
+const TAB_DURATION = 200;
+const TAB_EASING = `cubic-bezier(${1 / 3}, ${2 / 3}, ${2 / 3}, 1)`;
+// 思源 remove() 的期限独立于 Chromium 的动画时长。
+const REMOVE_DELAY = 200;
+
 /**
  * 页签左右两侧内容的渐显窗口（按动画进度）。
  *
@@ -83,14 +77,15 @@ function markUserOpen(): void {
 }
 
 /** 等展开动画结束后立刻建模型的挂起点，按页签头元素索引。 */
-const openContinuations = new WeakMap<HTMLElement, () => void>();
+const openContinuations = new Map<HTMLElement, { resume: () => void; timer: number }>();
 
-/** 动画结束（或决定不animate）时唤醒等着的模型创建。 */
 function settleOpen(el: HTMLElement): void {
-  const resume = openContinuations.get(el);
-  if (!resume) return;
+  const pending = openContinuations.get(el);
+  if (!pending) return;
   openContinuations.delete(el);
-  resume();
+  window.clearTimeout(pending.timer);
+  // 关闭时宿主已经销毁内容区，迟到的回调不可再创建编辑器。
+  if (el.isConnected && !el.hasAttribute(CLOSING_MARK) && el.style.maxWidth !== CLOSING_MAX_WIDTH) pending.resume();
 }
 
 /** 思源 Tab 实例里这里用得到的部分。 */
@@ -109,7 +104,7 @@ interface DeferrableTab {
  * 这里包住 Wnd 原型上的 addTab，只把 tab.callback 推后：页签头仍立刻插入、
  * 动画照常开始，内容晚一点出现。原型被所有 window 共用，打一次就够。
  */
-function deferTabModels(): (() => void) | null {
+function deferTabModels(reducedMotion: MediaQueryList | undefined): (() => void) | null {
   const center = (window as unknown as { siyuan?: { layout?: { centerLayout?: { children?: unknown[] } } } }).siyuan
     ?.layout?.centerLayout;
   const first = center?.children?.[0];
@@ -134,14 +129,13 @@ function deferTabModels(): (() => void) | null {
       tab.callback = function (this: unknown, t: unknown): void {
         const head = (t as { headElement?: HTMLElement } | null)?.headElement;
         /* 减少动效时不会有插件动画，直接建，别等兜底超时。 */
-        const duration = head ? motionTiming(getComputedStyle(head), 'default-effects').duration : 0;
-        if (!head || !duration) {
+        if (!head || reducedMotion?.matches) {
           callback.call(this, t);
           return;
         }
         const resume = (): void => callback.call(this, t);
-        openContinuations.set(head, resume);
-        window.setTimeout(() => settleOpen(head), duration + OPEN_FALLBACK_MS);
+        const timer = window.setTimeout(() => settleOpen(head), TAB_DURATION + OPEN_FALLBACK_MS);
+        openContinuations.set(head, { resume, timer });
       };
     }
     return Reflect.apply(original, this, [tab, ...rest]);
@@ -169,8 +163,6 @@ function ramp(progress: number, from: number, to: number): number {
  *
  * 打开侧同理：思源插入元素时不写内联尺寸，新页签会直接以最终宽度出现、邻居瞬移。
  * 这里把它按到 0 再放回去，邻居因为 flex-shrink 会跟着连续伸缩，不需要额外补间。
- *
- * 时长和曲线一律读页签上的计算样式，主题仍是唯一真源，插件不内置任何数值。
  */
 export const tabAnimFeature: ThemeFeature = {
   id: 'tab-anim',
@@ -182,7 +174,8 @@ export const tabAnimFeature: ThemeFeature = {
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_BAR_SELECTOR;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const observers = new Map<HTMLElement, MutationObserver>();
-    let scheduled = false;
+    const running = new Map<HTMLElement, () => void>();
+    let scheduled = 0;
     const gapOf = (bar: HTMLElement): number => {
       const gap = Number.parseFloat(getComputedStyle(bar).columnGap);
       return Number.isFinite(gap) ? gap : 0;
@@ -201,135 +194,98 @@ export const tabAnimFeature: ThemeFeature = {
      * 而且 rAF 采样点会漏掉中间帧，算出来的 alpha 是阶梯状的。
      */
     const fadeSides = (el: HTMLElement, anim: Animation, closing: boolean): (() => void) => {
+      // 展开中提前关闭时，肩部可能只显示了一部分。
+      const left = Number(el.style.getPropertyValue('--ts-left-alpha') || 1);
+      const right = Number(el.style.getPropertyValue('--ts-right-alpha') || 1);
       const write = (progress: number): void => {
         const early = ramp(progress, LEFT_FADE_FROM, LEFT_FADE_TO);
         const late = ramp(progress, RIGHT_FADE_FROM, RIGHT_FADE_TO);
-        el.style.setProperty('--ts-left-alpha', (closing ? 1 - late : early).toFixed(3));
-        el.style.setProperty('--ts-right-alpha', (closing ? 1 - early : late).toFixed(3));
+        el.style.setProperty('--ts-left-alpha', (closing ? left * (1 - late) : early).toFixed(3));
+        el.style.setProperty('--ts-right-alpha', (closing ? right * (1 - early) : late).toFixed(3));
       };
-      let running = true;
+      let frame = 0;
       const step = (): void => {
-        if (!running || !el.isConnected) return;
+        if (!el.isConnected) return;
         const progress = anim.effect?.getComputedTiming().progress;
         /* progress 在动画结束或被取消后可能是 null，按终点算。 */
         write(typeof progress !== 'number' || !Number.isFinite(progress) ? 1 : progress);
-        if (anim.playState === 'running') requestAnimationFrame(step);
+        if (anim.playState === 'running') frame = requestAnimationFrame(step);
       };
-      requestAnimationFrame(step);
-      /* 返回停止函数，由调用方在自己的收尾里调用，避免覆盖 onfinish。 */
-      return (): void => {
-        running = false;
-      };
+      frame = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(frame);
     };
 
-    /** 思源已经写过 max-width:0 了，先还原出真实宽度再接管。 */
-    const animateClose = (bar: HTMLElement, el: HTMLElement): void => {
-      if (el.hasAttribute(CLOSING_MARK)) return;
-      el.setAttribute(CLOSING_MARK, '');
+    // 包含还没进入首帧的页签，避免关闭或卸载后再启动旧动画。
+    const animateTab = (bar: HTMLElement, el: HTMLElement, closing: boolean): void => {
+      if (el.parentElement !== bar || el.hasAttribute(CLOSING_MARK)) return;
+      if (!closing && (running.has(el) || el.style.maxWidth === CLOSING_MAX_WIDTH)) return;
+      const deadline = performance.now() + REMOVE_DELAY;
+      if (closing) {
+        el.setAttribute(CLOSING_MARK, '');
+        settleOpen(el);
+      }
 
-      const gap = gapOf(bar);
-      const { duration, easing } = motionTiming(getComputedStyle(el), 'fast-effects');
-      if (!duration) return;
-
-      /* 撤掉思源写的 max-width:0，读回真实宽度。等宽几何下页签的真实宽度是 flex
-       * 分出来的、远小于 200 的上限，max-width 收 0 的前半程根本没有位移。
-       * 这一次读是整条路径上唯一一次强制布局。 */
-      el.style.maxWidth = 'none';
+      // 思源先写 max-width:0，再等 200ms 移除。放开约束，读取被中断的展开帧。
+      if (closing) el.style.maxWidth = 'none';
       const width = el.getBoundingClientRect().width;
-      if (!(width > 0)) return;
-
-      el.style.flex = '0 0 auto';
-      el.style.width = width + 'px';
-      el.style.marginRight = '0px';
-      /* 起点必须先写成 1：收起时两侧内容本来是可见的，等第一帧 rAF 再写
-       * 会先闪一下。 */
-      el.style.setProperty('--ts-left-alpha', '1');
-      el.style.setProperty('--ts-right-alpha', '1');
-
-      /* 动画必须等到下一帧再启动。思源移除页签前的同步工作（销毁编辑器、重排
-       * 布局）会把主线程占住十几毫秒，此时启动的话第一帧画出来就已经走了约 10%
-       * 的进度，看起来是先顿一下、再猛地收掉一截。推迟到 rAF 后，第一帧的进度
-       * 必然是 0，收起的起点才和点击接得上。
-       * 等待时间要从时长里扣掉，否则动画会越过思源 200ms 的移除时刻被截断。 */
-      const deadline = performance.now() + CLOSE_BUDGET;
-      requestAnimationFrame(() => {
-        if (!el.isConnected) return;
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) {
-          el.style.width = '0px';
-          el.style.marginRight = -gap + 'px';
-          return;
-        }
-        const anim = el.animate(
-          [
-            { width: width + 'px', marginRight: '0px' },
-            { width: '0px', marginRight: -gap + 'px' },
-          ],
-          { duration: Math.min(duration, remaining), easing, fill: 'forwards' }
-        );
-        /* 和展开对称：两侧内容跟着收窄一起淡出。 */
-        const stopFade = fadeSides(el, anim, true);
-        anim.onfinish = stopFade;
-      });
-    };
-
-    /** 新插入的页签此刻已经是最终宽度，先记下来，再按到 0 放回去。 */
-    const animateOpen = (bar: HTMLElement, el: HTMLElement): void => {
-      const target = el.getBoundingClientRect().width;
-      if (!(target > 0)) {
-        settleOpen(el);
-        return;
-      }
-      // 相邻页签共享可用宽度，过冲会挤动其他页签。
-      const { duration, easing } = motionTiming(getComputedStyle(el), 'default-effects');
-      if (!duration) {
-        settleOpen(el);
-        return;
-      }
-
+      const marginRight = getComputedStyle(el).marginRight || '0px';
       const gap = gapOf(bar);
-      /* 立刻按到 0：不这么做的话，插入到下一帧之间会先按最终宽度画一帧，
-       * 看起来是「先弹出来再收回去」。 */
-      el.style.flex = '0 0 auto';
-      el.style.width = '0px';
-      el.style.marginRight = -gap + 'px';
-      el.style.setProperty('--ts-left-alpha', '0');
-      el.style.setProperty('--ts-right-alpha', '0');
+      running.get(el)?.();
+      const compact = { width: '0px', marginRight: -gap + 'px' };
+      const expanded = { width: width + 'px', marginRight };
+      // 思源可能在展开途中增加顶栏按钮的占位。用实测宽度作上限，让 flex 随时收窄，避免结束时跳宽。
+      const frames = closing
+        ? [expanded, compact]
+        : [
+            { maxWidth: compact.width, marginRight: compact.marginRight },
+            { maxWidth: expanded.width, marginRight },
+          ];
 
-      const restore = (): void => {
-        el.style.flex = '';
-        el.style.width = '';
-        el.style.marginRight = '';
-        el.style.removeProperty('--ts-left-alpha');
-        el.style.removeProperty('--ts-right-alpha');
-      };
-      /* 等一帧再启动：插入到下一帧之间会先按最终宽度画一帧。
-       * 主线程此时是空的——Protyle 创建被 deferTabModels 推迟到了动画之后。 */
-      requestAnimationFrame(() => {
-        if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) {
-          settleOpen(el);
-          return;
-        }
-        const anim = el.animate(
-          [
-            { width: '0px', marginRight: -gap + 'px' },
-            { width: target + 'px', marginRight: '0px' },
-          ],
-          { duration, easing, fill: 'forwards' }
-        );
-        const stopFade = fadeSides(el, anim, false);
-        anim.onfinish = () => {
-          /* 展开没结束就被关掉时，收尾会把收起用的内联样式一起清掉。 */
-          stopFade();
-          if (!el.isConnected || el.hasAttribute(CLOSING_MARK)) {
-            settleOpen(el);
-            return;
-          }
+      let anim: Animation | undefined;
+      let stopFade: (() => void) | undefined;
+      let frame = 0;
+      const finish = () => {
+        if (running.get(el) !== finish) return;
+        running.delete(el);
+        if (frame) cancelAnimationFrame(frame);
+        stopFade?.();
+        if (anim) {
+          anim.onfinish = anim.oncancel = null;
           anim.cancel();
-          restore();
-          /* 动画真正结束的这一帧才开始建编辑器。 */
-          settleOpen(el);
-        };
+        }
+        if (closing) {
+          // 可能早于宿主的 remove() 完成，不能让 flex 再分给它空间。
+          Object.assign(el.style, compact);
+          el.style.setProperty('--ts-left-alpha', '0');
+          el.style.setProperty('--ts-right-alpha', '0');
+        } else if (!el.hasAttribute(CLOSING_MARK)) {
+          el.style.flex = '';
+          el.style.width = '';
+          el.style.marginRight = '';
+          el.style.removeProperty('--ts-left-alpha');
+          el.style.removeProperty('--ts-right-alpha');
+        }
+        settleOpen(el);
+      };
+      running.set(el, finish);
+      // 首帧前用 width 占位，内联 max-width:0 是宿主的关闭信号。
+      if (closing) el.style.flex = '0 0 auto';
+      Object.assign(el.style, closing ? expanded : compact);
+      if (!closing) {
+        el.style.setProperty('--ts-left-alpha', '0');
+        el.style.setProperty('--ts-right-alpha', '0');
+      }
+      if (!(width > 0)) return finish();
+
+      // 宿主同步销毁编辑器会占用主线程。延后一帧起跑，但必须从关闭预算里扣掉等待。
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const duration = closing ? Math.min(TAB_DURATION, deadline - performance.now()) : TAB_DURATION;
+        if (!el.isConnected || duration <= 0 || reducedMotion?.matches) return finish();
+        if (!closing) el.style.width = '';
+        anim = el.animate(frames, { duration, easing: TAB_EASING, fill: 'forwards' });
+        stopFade = fadeSides(el, anim, closing);
+        anim.onfinish = anim.oncancel = finish;
       });
     };
 
@@ -355,8 +311,8 @@ export const tabAnimFeature: ThemeFeature = {
           opening.push(node);
         }
       }
-      for (const el of closing) animateClose(bar, el);
-      for (const el of opening) animateOpen(bar, el);
+      for (const el of closing) animateTab(bar, el, true);
+      for (const el of opening) animateTab(bar, el, false);
     };
 
     const observe = (bar: HTMLElement): void => {
@@ -385,7 +341,7 @@ export const tabAnimFeature: ThemeFeature = {
     let restoreDefer: (() => void) | null = null;
     const ensureDefer = (): void => {
       if (restoreDefer) return;
-      restoreDefer = deferTabModels();
+      restoreDefer = deferTabModels(reducedMotion);
       if (restoreDefer) disposables.add(toDisposable(restoreDefer));
     };
 
@@ -406,13 +362,28 @@ export const tabAnimFeature: ThemeFeature = {
      * 每敲一个字都在改 DOM，代价太大——改为在下一次用户操作时补扫。 */
     const scheduleScan = (): void => {
       if (scheduled) return;
-      scheduled = true;
-      requestAnimationFrame(() => {
-        scheduled = false;
+      scheduled = requestAnimationFrame(() => {
+        scheduled = 0;
         scan();
       });
     };
 
+    const finishAll = () => {
+      for (const finish of running.values()) finish();
+      for (const el of openContinuations.keys()) settleOpen(el);
+    };
+    const onPreference = () => {
+      if (reducedMotion?.matches) finishAll();
+    };
+    reducedMotion?.addEventListener?.('change', onPreference);
+    disposables.add(
+      toDisposable(() => {
+        reducedMotion?.removeEventListener?.('change', onPreference);
+        if (scheduled) cancelAnimationFrame(scheduled);
+        userOpenDeadline = 0;
+        finishAll();
+      })
+    );
     scan();
     scheduleScan();
     disposables.add(addDisposableListener(document, 'pointerdown', scheduleScan, { capture: true, passive: true }));
