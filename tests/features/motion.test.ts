@@ -145,6 +145,114 @@ it('菜单只等自身的淡出，并在重开或卸载时同步清理旧动画'
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('通用浮层协议接管入场，关闭事件先克隆退场再执行真实关闭', async () => {
+  menuAnimFeature.mount(context);
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+  const popup = document.createElement('div');
+  popup.setAttribute('data-ts-popup', 'menu');
+  popup.style.cssText = '--popup-width: 320px; visibility: hidden';
+  popup.innerHTML = '<button>day</button>';
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+  document.body.append(popup);
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(false);
+
+  popup.style.visibility = 'visible';
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(true);
+  expect(popup.style.transformOrigin).toBe('90px 60px');
+
+  const close = vi.fn(() => {
+    popup.replaceChildren();
+    popup.remove();
+  });
+  const event = new CustomEvent('ts-popup-close', { bubbles: true, cancelable: true, detail: { close } });
+  expect(popup.dispatchEvent(event)).toBe(false);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(popup.isConnected).toBe(false);
+  const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+  expect(clone).toBeTruthy();
+  expect(clone.style.getPropertyValue('--popup-width')).toBe('320px');
+  expect(clone.style.transformOrigin).toBe('90px 60px');
+  expect(clone.classList.contains('theme-menu--closing')).toBe(true);
+  animationEnd(clone);
+  expect(clone.isConnected).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('通用浮层关闭后源节点延迟卸载不会重新触发入场', async () => {
+  menuAnimFeature.mount(context);
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+  const popup = document.createElement('div');
+  popup.setAttribute('data-ts-popup', 'menu');
+  popup.innerHTML = '<button>day</button>';
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+  document.body.append(popup);
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(true);
+
+  const close = vi.fn(() => {
+    popup.style.visibility = 'hidden';
+  });
+  const event = new CustomEvent('ts-popup-close', { bubbles: true, cancelable: true, detail: { close } });
+  expect(popup.dispatchEvent(event)).toBe(false);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[data-theme-menu-clone]')).toBeTruthy();
+
+  popup.setAttribute('data-closed', '');
+  popup.style.opacity = '0.5';
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(false);
+  popup.remove();
+  await Promise.resolve();
+  const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+  animationEnd(clone);
+  expect(clone.isConnected).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('通用浮层退场克隆沿用祖先层叠上下文的 z-index', async () => {
+  menuAnimFeature.mount(context);
+  const layer = document.createElement('div');
+  layer.style.cssText = 'position: fixed; isolation: isolate; z-index: 100000';
+  const popup = document.createElement('div');
+  popup.setAttribute('data-ts-popup', 'menu');
+  popup.style.cssText = 'z-index: 50';
+  popup.innerHTML = '<button>day</button>';
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+  layer.append(popup);
+  document.body.append(layer);
+  await Promise.resolve();
+
+  const close = vi.fn(() => popup.remove());
+  popup.dispatchEvent(new CustomEvent('ts-popup-close', { bubbles: true, cancelable: true, detail: { close } }));
+  const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+  expect(clone.style.zIndex).toBe('100000');
+  animationEnd(clone);
+  layer.remove();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('通用浮层没有监听器或时长为零时不拦截关闭事件', async () => {
+  const popup = document.createElement('div');
+  popup.setAttribute('data-ts-popup', 'menu');
+  popup.innerHTML = '<button>day</button>';
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+  document.body.append(popup);
+  const close = vi.fn();
+  const dispatch = () =>
+    popup.dispatchEvent(new CustomEvent('ts-popup-close', { bubbles: true, cancelable: true, detail: { close } }));
+  expect(dispatch()).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+
+  popup.style.cssText = '--ts-menu-enter-duration: 0ms; --ts-menu-exit-duration: 0s';
+  menuAnimFeature.mount(context);
+  await Promise.resolve();
+  expect(dispatch()).toBe(true);
+  expect(document.querySelector('[data-theme-menu-clone]')).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('子菜单重开后旧的退场计时器不会清掉下一次退场', async () => {
   document.body.innerHTML =
     '<div class="b3-menu"><div class="b3-menu__item b3-menu__item--show"><div class="b3-menu__submenu"></div></div></div>';

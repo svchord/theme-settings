@@ -103,8 +103,9 @@ export const baseConfig: ThemeConfig = {
               type: 'switch',
               title: { default: 'Smoother menu animation', 'zh-CN': '菜单动画优化' },
               description: {
-                default: 'Menus fade and grow in from the pointer, and animate out on close.',
-                'zh-CN': '菜单从指针位置缩放进场、关闭时演退场动画。',
+                default:
+                  'Menus and declared menu-style plugin popups fade and grow in from the pointer, and animate out on close.',
+                'zh-CN': '菜单及声明为菜单式浮层的插件弹窗从指针位置缩放进场、关闭时演退场动画。',
               },
               default: true,
             },

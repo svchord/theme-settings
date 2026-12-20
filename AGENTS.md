@@ -31,6 +31,7 @@
 - 曲线由 `src/features/motion.ts` 按档位生成。插件以 `:where(:root)` 低特异性注入默认值，主题可覆盖；CSS 通过 `--ts-motion-*` 读取，WAAPI 通过 `motionTiming` 读取。页签指示条优先读取主题 `--ts-tab-indicator-*`。
 - Chrome 文档页签自身开合（`src/features/tab-bar/tab-anim.ts`）遵循 Chromium 页签槽位的 `EASE_OUT`（`1 - (1 - t)²`），双向 200ms。仅收起受思源移除期限约束。禁止将开合改为 M3 弹簧或读取 `--ts-layout-*`。侧窗带动整栏让位仍用 `layout-spatial`，页签选中指示条用 `default-spatial`。回归测试见 `tests/features/tab-anim.test.ts`。
 - 菜单、侧窗仍保留 `--ts-menu-*` / `--ts-layout-*` / `--ts-dock-*` 覆盖入口，读不到时回落到对应档位。插件 WAAPI 与主题 CSS 必须同曲线同时长。
+- 插件自定义浮层走通用协议（`src/features/menu-popup.ts`）：根节点加 `data-ts-popup="menu"`，先定位再显示（或 `visibility:hidden` 后在 rAF 中定位并显示）；关闭时在销毁内容前对根节点派发可取消的 `ts-popup-close` 事件，`detail.close` 里做真正的卸载/移除。监听器会把 `dispatchEvent` 拦下并先克隆退场，再调用 `detail.close()`；未装 theme-settings 或动效关闭时 `dispatchEvent` 返回 `true`，插件自行执行关闭。该协议归 `menuAnim` 开关，不进 `popupAnim`。若框架关闭时会延迟卸载或复用节点，`detail.close` 里要立即隐藏源节点（并暂停自身 transition），避免源节点叠在退场克隆下面，复用时在打开流程里清理内联样式。
 
 ## UnoCSS 配置改动必须重启 watcher
 

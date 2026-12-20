@@ -1,10 +1,19 @@
-import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
+import { menuDuration, startFrom } from './motion';
+import {
+  ENTERING_CLASS,
+  MEASURING_ATTR,
+  placeMenuOrigin,
+  playMenuExit,
+  trackMenuPointer,
+  type MenuExit,
+} from './menu-motion';
+import { mountMenuPopups } from './menu-popup';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import menuAnimCss from './menu-anim.scss?inline';
 
 /**
- * 根菜单 / select 下拉动画（内置功能，和主题解耦）。子菜单是独立的 submenu-anim feature。
+ * 宿主共享菜单的进出场动画（内置功能，和主题解耦）。子菜单是独立的 submenu-anim feature。
  *
  * 宿主这几处拿不到样式钩子，只能劫持 menus.menu 这个单例的方法：
  *
@@ -17,104 +26,27 @@ import menuAnimCss from './menu-anim.scss?inline';
  *   transform。测量那一下把 scale 钉成 1（data-theme-menu-measuring），否则菜单会被摆偏、
  *   items 的 max-height 会被写成 0.8×内容高。
  *
+ * 插件自定义浮层走 menu-popup 的通用协议，共用 menu-motion 的运动原语。
  * 时长/曲线从菜单元素上读 --ts-menu-*（主题声明），读不到用 motion.ts 的兜底，
  * 换主题照样有动画。
  */
-const ENTERING_CLASS = 'theme-menu--entering';
-const CLOSING_CLASS = 'theme-menu--closing';
-const MEASURING_ATTR = 'data-theme-menu-measuring';
-const CLONE_ATTR = 'data-theme-menu-clone';
 const STYLE_ID = 'theme-settings-menu-anim';
-const MIN_SIZE = 8;
-
-let pointerX = 0;
-let pointerY = 0;
 
 function setEntering(menu: HTMLElement, on: boolean): void {
   menu.classList.toggle(ENTERING_CLASS, on);
-}
-
-/**
- * 缩放中心就是指针落点（相对菜单左上角的像素），不是四选一的角。
- */
-function placeOrigin(menu: HTMLElement, closing?: HTMLElement): boolean {
-  const rect = menu.getBoundingClientRect();
-  if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return false;
-  const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
-  const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
-  menu.style.transformOrigin = `${x}px ${y}px`;
-  if (
-    closing?.isConnected &&
-    Math.abs(parseFloat(closing.style.left) - rect.left) < 1 &&
-    Math.abs(parseFloat(closing.style.top) - rect.top) < 1
-  ) {
-    const frame = motionFrame(closing);
-    startFrom(menu, frame);
-    menu.style.transformOrigin = frame.transformOrigin;
-  }
-  setEntering(menu, true);
-  return true;
-}
-
-/** 宿主 remove 会同步清空内容，退场只能保留当时的快照。 */
-function playExit(menu: HTMLElement) {
-  const exitMs = menuDuration(menu, 'exit');
-  if (!exitMs || menu.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) return;
-  const frame = motionFrame(menu);
-  // 只在撤掉入场后量布局盒，否则复制出来的宽高还会被缩放一次。
-  setEntering(menu, false);
-  const rect = menu.getBoundingClientRect();
-  if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return;
-
-  const clone = menu.cloneNode(true) as HTMLElement;
-  clone.removeAttribute('id');
-  clone.removeAttribute('style');
-  clone.classList.remove(ENTERING_CLASS, 'fn__none');
-  clone.classList.add(CLOSING_CLASS);
-  /* 子菜单可能正处在自己的退场里；克隆里再演一次会在根菜单退场上叠一层动效。 */
-  for (const submenu of clone.querySelectorAll<HTMLElement>('.theme-submenu--closing, .theme-submenu--entering')) {
-    submenu.classList.remove('theme-submenu--closing', 'theme-submenu--entering');
-    startFrom(submenu);
-    submenu.style.removeProperty('--ts-menu-exit-duration');
-  }
-  clone.setAttribute(CLONE_ATTR, '');
-  clone.setAttribute('aria-hidden', 'true');
-  clone.style.cssText = [
-    'position: fixed',
-    `--ts-menu-exit-duration: ${exitMs}ms`,
-    `left: ${rect.left}px`,
-    `top: ${rect.top}px`,
-    `width: ${rect.width}px`,
-    `height: ${rect.height}px`,
-    `z-index: ${menu.style.zIndex || 1}`,
-    `transform-origin: ${frame.transformOrigin}`,
-    'margin: 0',
-    'pointer-events: none',
-  ].join('; ');
-
-  startFrom(clone, frame);
-  document.body.append(clone);
-  return { clone, finish: onFadeOut(clone, exitMs, () => clone.remove()) };
 }
 
 export const menuAnimFeature: ThemeFeature = {
   id: 'menu-anim',
   mount(context) {
     context.disposables.add(insertStyle(STYLE_ID, menuAnimCss));
-
-    const listener = (event: Event) => {
-      const pointer = event as PointerEvent;
-      if (typeof pointer.clientX !== 'number') return;
-      pointerX = pointer.clientX;
-      pointerY = pointer.clientY;
-    };
-    document.addEventListener('pointermove', listener, true);
-    document.addEventListener('pointerdown', listener, true);
+    const stopPointer = trackMenuPointer();
+    context.disposables.add(mountMenuPopups());
 
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
     const disposables: (() => void)[] = [];
     let endEntry: (() => void) | undefined;
-    let exit: ReturnType<typeof playExit>;
+    let exit: MenuExit | undefined;
     if (menu) {
       const patch = (
         name: string,
@@ -141,7 +73,7 @@ export const menuAnimFeature: ThemeFeature = {
             if (el && !el.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) {
               const duration = menuDuration(el, 'enter');
               const origin = el.style.transformOrigin;
-              if (duration && placeOrigin(el, exit?.clone)) {
+              if (duration && placeMenuOrigin(el, exit?.clone)) {
                 const finish = () => {
                   setEntering(el, false);
                   startFrom(el);
@@ -169,7 +101,7 @@ export const menuAnimFeature: ThemeFeature = {
             const el = elementOf(this);
             if (el && !el.classList.contains('fn__none')) {
               exit?.finish();
-              exit = playExit(el);
+              exit = playMenuExit(el);
             }
             endEntry?.();
             return original.apply(this, args);
@@ -197,8 +129,7 @@ export const menuAnimFeature: ThemeFeature = {
 
     context.disposables.add(
       toDisposable(() => {
-        document.removeEventListener('pointermove', listener, true);
-        document.removeEventListener('pointerdown', listener, true);
+        stopPointer();
         for (const undo of disposables) undo();
         endEntry?.();
         exit?.finish();

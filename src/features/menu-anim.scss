@@ -1,8 +1,14 @@
 /* 宿主按 getBoundingClientRect 测量菜单位置和可用高度，不能让缩放改变测量结果。 */
 @use './motion' as motion;
 
-.b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet) {
+.b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet),
+[data-ts-popup='menu'] {
   transform-origin: top left;
+
+  /* 标记为菜单式浮层后由协议接管根节点动画，避免与插件框架自带的入场/退场动画叠加。 */
+  &:not(.theme-menu--entering):not(.theme-menu--closing) {
+    animation: none;
+  }
 
   &.theme-menu--entering {
     @include motion.menu-enter-motion;
