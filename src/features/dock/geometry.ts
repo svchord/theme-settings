@@ -1,15 +1,85 @@
 /*
- * 一次 dock 交互（pointerdown → toggleModel → showDock/hideDock）只取一份快照：
- * 切换前的内联尺寸和还开着的面板。宿主在 toggleModel 里会先把内联 width 改掉、
- * 把面板打成 fn__none，晚一步读就拿不到原状态。
+ * dock 的稳定快照。状态观察器在每轮 DOM 修改落定后比较 before/after 两份快照，
+ * 过渡引擎只负责把差异播成动画，不再关心是谁调的宿主方法。
+ *
+ * size 保留内联原值（宿主把目标尺寸写在内联 width/height 上）；sizeValue 是
+ * 用于补间与阈值判断的数值。renderedSize 是布局算出来的实际尺寸，宿主用 CSS
+ * 控尺寸（内联为空）时作为回退。
  */
+export interface CenterMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface DockSnapshot {
   size: string;
+  sizeValue: number;
+  renderedSize: number;
+  float: boolean;
+  fixed: boolean;
+  opacity: string;
+  visible: boolean;
   panels: HTMLElement[];
+  panelSize: number;
+  tabPad: number;
+  look: DockLook;
+  center: DOMRect | null;
+  centerMargins: CenterMargins | null;
+  transition: string;
+}
+
+export interface DockLook {
+  top: number;
+  position: string;
+  width: string;
+  height: string;
+  boxShadow: string;
+  borderRadius: string;
 }
 
 export function captureDock(el: HTMLElement, position: string): DockSnapshot {
-  return { size: el.style[sizeProperty(position)], panels: visiblePanels(el) };
+  const property = sizeProperty(position);
+  const size = el.style[property];
+  const renderedSize = el.getBoundingClientRect()[property];
+  const parsed = Number.parseFloat(size);
+  const sizeValue = Number.isFinite(parsed) ? parsed : renderedSize;
+  const float = el.classList.contains('layout--float');
+  const look = snapshot(el);
+  const panels = visiblePanels(el);
+  let panelSize = 0;
+  for (const panel of panels) {
+    const value = panel.getBoundingClientRect()[property];
+    if (value > panelSize) panelSize = value;
+  }
+  const opacity = el.style.opacity;
+  const centerEl = centerOf(el);
+  const centerStyle = centerEl ? getComputedStyle(centerEl) : null;
+  return {
+    size,
+    sizeValue,
+    renderedSize,
+    float,
+    fixed: look.position === 'fixed',
+    opacity,
+    /* 浮动态靠透明度显隐；固定态靠内联尺寸收成 0。 */
+    visible: float ? opacity !== '0' : sizeValue > 0.5,
+    panels,
+    panelSize,
+    tabPad: currentTabPad(el, position),
+    look,
+    center: centerEl?.getBoundingClientRect() ?? null,
+    centerMargins: centerStyle
+      ? {
+          top: Number.parseFloat(centerStyle.marginTop) || 0,
+          right: Number.parseFloat(centerStyle.marginRight) || 0,
+          bottom: Number.parseFloat(centerStyle.marginBottom) || 0,
+          left: Number.parseFloat(centerStyle.marginLeft) || 0,
+        }
+      : null,
+    transition: el.style.transition,
+  };
 }
 
 export function visiblePanels(el: HTMLElement): HTMLElement[] {
@@ -57,16 +127,7 @@ export function targetTabPad(
   return { slot, value: Math.max(0, Math.round(dragRect.left - hostLeft)) };
 }
 
-interface Snapshot {
-  top: number;
-  position: string;
-  width: string;
-  height: string;
-  boxShadow: string;
-  borderRadius: string;
-}
-
-export function snapshot(el: HTMLElement): Snapshot {
+export function snapshot(el: HTMLElement): DockLook {
   const cs = getComputedStyle(el);
   return {
     top: el.getBoundingClientRect().top,

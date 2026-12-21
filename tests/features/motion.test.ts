@@ -459,7 +459,7 @@ it('数据库指示条没有主题变量时也使用 DefaultSpatial', () => {
   expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining(springs['default-spatial']));
 });
 
-const motionStyle = resolve(process.cwd(), '../rem-craft-dev/src/tokens/_motion.scss');
+const motionStyle = resolve(process.cwd(), '../rem-craft-dev/src/tokens/m3/_motion.scss');
 it.skipIf(!existsSync(motionStyle))('所有 WAAPI 兜底时长和 65 个采样点均与主题 CSS 一致', () => {
   const { css } = compile(motionStyle);
   for (const [name, { duration, easing }] of Object.entries(springs)) {

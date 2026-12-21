@@ -192,7 +192,7 @@ describe('公开 JSON 配置与运行时', () => {
     const generator = paletteExtensions.get(seed.apply!.generator!)!;
     expect(seed.apply!.schemeFrom).toBe('colorScheme');
     const css = generator.generate(String(seed.default), seed.apply!, 'neutral');
-    const roles = readFileSync(resolve(remCraft, 'src/tokens/material/_sys-color.scss'), 'utf8');
+    const roles = readFileSync(resolve(remCraft, 'src/tokens/m3/_sys-color.scss'), 'utf8');
     const refs = new Set([...roles.matchAll(/'([a-z-]+)':/g)].map((m) => m[1]));
     expect(refs.size).toBe(48);
     for (const ref of refs) expect(css).toContain('--md-sys-color-' + ref + ':');

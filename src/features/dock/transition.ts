@@ -10,7 +10,7 @@ import {
   tabPadHost,
   tabPadSlot,
   targetTabPad,
-  visiblePanels,
+  type DockLook,
   type DockSnapshot,
 } from './geometry';
 
@@ -36,8 +36,48 @@ interface DockTransition {
 
 const running = new WeakMap<HTMLElement, DockTransition>();
 
+export interface DockInterruption {
+  kind: 'pin' | 'visibility';
+  duration?: number;
+  progress?: number | null;
+  look: DockLook;
+  center: DOMRect | null;
+  tabPad: number;
+  size?: number;
+  translate: string;
+  opacity: string;
+}
+
+/** 反向/连续切换时，在取消上一条 WAAPI 前记录当前画面，供下一条从这里续播。 */
+export function captureDockInterruption(el: HTMLElement, position: string): DockInterruption | undefined {
+  const transition = running.get(el);
+  if (!transition) return undefined;
+  const timing = transition.main.effect?.getComputedTiming();
+  const cs = getComputedStyle(el);
+  const rect = el.getBoundingClientRect();
+  const baseLook = snapshot(el);
+  const size = Number.parseFloat(cs[sizeProperty(position)]);
+  return {
+    kind: el.classList.contains('layout__dock--pinning') ? 'pin' : 'visibility',
+    duration: typeof timing?.duration === 'number' ? timing.duration : undefined,
+    progress: timing?.progress ?? undefined,
+    /* WAAPI 补间的尺寸/位置以画面几何为准，getBoundingClientRect 在真实浏览器里
+       也包含正在播放的动画值。 */
+    look: { ...baseLook, top: rect.top, width: rect.width + 'px', height: rect.height + 'px' },
+    center: centerOf(el)?.getBoundingClientRect() ?? null,
+    tabPad: currentTabPad(el, position),
+    size: Number.isFinite(size) ? size : undefined,
+    translate: cs.translate,
+    opacity: cs.opacity,
+  };
+}
+
 export function stopDock(el: HTMLElement): void {
   running.get(el)?.stop();
+}
+
+export function isDockAnimating(el: HTMLElement): boolean {
+  return running.has(el);
 }
 
 // WAAPI 取消时不触发 finish，必须同步释放冻结与过渡锁。
@@ -71,14 +111,19 @@ function track(el: HTMLElement, animations: (Animation | null | undefined)[], re
   };
 }
 
+interface TabPadAnimation {
+  animation: Animation | null;
+  tabPad: number;
+}
+
 function animateTabPad(
   dockEl: HTMLElement,
   position: string,
   timing: { duration: number; easing: string },
-  /* 起点必须在切换前取好：宿主在 original() 里会同步改掉 padding，
-     之后再读「当前值」拿到的已经是终值，补间会被判定成没变化而跳过。 */
+  /* 起点必须在切换前取好：宿主会同步/异步更新 padding，
+     之后读「当前值」拿到的可能已经是终值，补间会被判定成没变化而跳过。 */
   fromValue: number
-): Animation | null {
+): TabPadAnimation {
   const finalSize = dockEl.classList.contains('layout--float')
     ? 0
     : Number.parseFloat(dockEl.style[sizeProperty(position)]) || 0;
@@ -89,7 +134,7 @@ function animateTabPad(
     const host = tabPadHost(dockEl, position);
     const slot = host ? tabPadSlot(host, position) : null;
     if (slot) slot.el.style.removeProperty(cssProperty(slot.property));
-    return null;
+    return { animation: null, tabPad: 0 };
   }
 
   /* 目标值一律用几何推算，不信宿主的当前内联值：它是上一个状态留下的
@@ -104,7 +149,7 @@ function animateTabPad(
   };
   if (timing.duration === 0 || Math.abs(value - current) < 1) {
     commit();
-    return null;
+    return { animation: null, tabPad: value };
   }
 
   const anim = target.slot.el.animate(
@@ -112,7 +157,7 @@ function animateTabPad(
     timing
   );
   anim.onfinish = commit;
-  return anim;
+  return { animation: anim, tabPad: value };
 }
 
 /* 固定/浮动切换时，停靠栏让出的那块空间由中间区补上，宿主是硬跳变
@@ -174,73 +219,89 @@ function animateCenter(
 /**
  * 固定态是 static、浮动态是 fixed，top 的基准不同，纯 CSS 无法跨定位模型插值，
  * 只能用 WAAPI 补这段差值；其余几何属性放进同一组关键帧，阴影单独补间以免颜色过冲。
+ *
+ * 宿主已经先把目标态写进 DOM；这里用 before/after 两份稳定快照补回过渡起点。
  */
-export function animatePin(el: HTMLElement, position: string, original: () => void, isEmpty: () => boolean): void {
+export function animatePin(
+  el: HTMLElement,
+  position: string,
+  before: DockSnapshot,
+  after: DockSnapshot,
+  interruption?: DockInterruption
+): void {
   syncRail(position);
-  // stopDock 会同时撤掉临时定位、中心区和页签补间，必须在它之前复制同一帧的几何。
-  const interrupted = el.classList.contains('layout__dock--pinning')
-    ? running.get(el)?.main.effect?.getComputedTiming()
-    : undefined;
-  const before = snapshot(el);
-  const center = centerOf(el);
-  const beforeCenter = center?.getBoundingClientRect();
-  const beforeTabPad = currentTabPad(el, position);
-  stopDock(el);
-  el.style.removeProperty('pointer-events');
-  /* 固定态会命中宿主 .layout__dockl 的 width/margin 过渡，那条过渡和下面的 WAAPI
-     抢同一批属性，起始帧会先跳一下。切换期间临时关掉，动画结束再恢复。 */
-  const transition = el.style.transition;
-  el.style.transition = 'none';
-  try {
-    original();
-  } catch (error) {
-    el.style.transition = transition;
-    throw error;
+  // 取消动画前已经由观察器记录当前画面；这里用那份画面作为下一段起点。
+  if (interruption?.kind === 'pin') {
+    before = {
+      ...before,
+      look: interruption.look,
+      center: interruption.center ?? before.center,
+      tabPad: interruption.tabPad,
+    };
   }
-  const after = snapshot(el);
+  const center = centerOf(el);
+  const beforeCenter = before.center;
+  const beforeTabPad = before.tabPad;
+  stopDock(el);
+  el.style.transition = 'none';
+  if (after.visible) el.style.removeProperty('pointer-events');
+  else el.style.pointerEvents = 'none';
 
-  const toStatic = after.position !== 'fixed' && before.position === 'fixed';
-  const toFixed = after.position === 'fixed' && before.position !== 'fixed';
+  const toStatic = !after.float && before.float;
+  const toFixed = after.float && !before.float;
 
   const timing = dockTiming(el, 'resize');
   // 与中心区圆角的 CSS 反向过渡一致。二次反向时，上段本身可能已缩短。
-  if ((toStatic || toFixed) && interrupted?.progress != null && typeof interrupted.duration === 'number') {
-    timing.duration -= Math.min(timing.duration, interrupted.duration) * (1 - interrupted.progress);
+  if (
+    (toStatic || toFixed) &&
+    interruption?.kind === 'pin' &&
+    interruption.progress != null &&
+    typeof interruption.duration === 'number'
+  ) {
+    timing.duration -= Math.min(timing.duration, interruption.duration) * (1 - interruption.progress);
   }
   if (timing.duration === 0) {
     if (center) stopCenter(center);
-    animateTabPad(el, position, timing, beforeTabPad);
-    el.style.transition = transition;
+    after.tabPad = animateTabPad(el, position, timing, beforeTabPad).tabPad;
+    el.style.transition = after.transition;
     return;
   }
   let centerAnim: Animation | undefined;
   if (center && beforeCenter) {
     centerAnim = animateCenter(center, beforeCenter, timing);
   }
-  const tabAnim = animateTabPad(el, position, timing, beforeTabPad);
+  const tab = animateTabPad(el, position, timing, beforeTabPad);
+  after.tabPad = tab.tabPad;
+  const tabAnim = tab.animation;
 
   /* 空面板不补外观：0 宽度的盒子上补 box-shadow，看到的就只有一条阴影带——
      固定 → 浮动、浮动 → 固定两个方向都一样。尺寸和位置照补，它们本来就看不见。 */
-  const empty = isEmpty();
+  const empty = after.panels.length === 0;
+  const beforeLook = before.look;
+  const afterLook = after.look;
   const frames: Record<string, [string, string]> = {};
   for (const property of PIN_PROPERTIES) {
     if (empty && property === 'borderRadius') continue;
-    if (before[property] !== after[property]) frames[property] = [before[property], after[property]];
+    if (beforeLook[property] !== afterLook[property]) frames[property] = [beforeLook[property], afterLook[property]];
   }
 
-  const topDelta = after.top - before.top;
+  const topDelta = afterLook.top - beforeLook.top;
+  let tempTop: string | null = null;
+  const hostStyle = { position: el.style.position, left: el.style.left, top: el.style.top, zIndex: el.style.zIndex };
 
   if (toFixed) {
-    el.style.top = before.top + 'px';
-    if (Math.abs(topDelta) >= 1) frames['top'] = [before.top + 'px', after.top + 'px'];
+    tempTop = beforeLook.top + 'px';
+    el.style.top = tempTop;
+    if (Math.abs(topDelta) >= 1) frames['top'] = [beforeLook.top + 'px', afterLook.top + 'px'];
   } else if (toStatic) {
     /* 固定态是 static：用 position:relative + top 补差值。left:auto 防止 base.css
        的 left:0 在 relative 下被激活，把面板整体左移。 */
+    tempTop = beforeLook.top - afterLook.top + 'px';
     el.style.position = 'relative';
     el.style.left = 'auto';
-    el.style.top = before.top - after.top + 'px';
-    if (Math.abs(topDelta) >= 1) frames['top'] = [before.top - after.top + 'px', '0px'];
-    /* 浮动态的 z-index 在 original() 里被清成 auto，dock 回到文档流后
+    el.style.top = tempTop;
+    if (Math.abs(topDelta) >= 1) frames['top'] = [tempTop, '0px'];
+    /* 浮动态的 z-index 在宿主切回固定态时被清成 auto，dock 回到文档流后
        变成中间区的前一个兄弟节点——同层级、后出现的 center 画在上面，
        于是滑回去的整段路上都被内容页盖住（实测 56 帧里 18 帧）。
        临时层级与浮动态的 z-10 对齐，否则编辑区内的面包屑（5）、
@@ -248,17 +309,24 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
     el.style.zIndex = '10';
   }
 
-  const shadow = !empty && before.boxShadow !== after.boxShadow ? [before.boxShadow, after.boxShadow] : null;
+  const shadow =
+    !empty && beforeLook.boxShadow !== afterLook.boxShadow ? [beforeLook.boxShadow, afterLook.boxShadow] : null;
   const keys = Object.keys(frames);
+  /* 观察器模式下宿主目标态已经先写进 DOM；只撤销仍是本段动画写入的临时值，
+     反向切换时不能把宿主刚写好的目标定位一并抹掉。 */
+  const restoreStyle = (property: 'position' | 'left' | 'top' | 'zIndex', temp: string, host: string): void => {
+    if (el.style[property] !== temp) return;
+    el.style[property] = host;
+  };
   const restore = (): void => {
     el.classList.remove('layout__dock--pinning');
-    el.style.transition = transition;
-    if (toFixed) el.style.removeProperty('top');
-    if (toStatic) {
-      el.style.removeProperty('position');
-      el.style.removeProperty('left');
-      el.style.removeProperty('top');
-      el.style.removeProperty('z-index');
+    el.style.transition = after.transition;
+    if (toFixed && tempTop) restoreStyle('top', tempTop, hostStyle.top);
+    if (toStatic && tempTop) {
+      restoreStyle('position', 'relative', hostStyle.position);
+      restoreStyle('left', 'auto', hostStyle.left);
+      restoreStyle('top', tempTop, hostStyle.top);
+      restoreStyle('zIndex', '10', hostStyle.zIndex);
     }
   };
 
@@ -283,20 +351,23 @@ export function animatePin(el: HTMLElement, position: string, original: () => vo
 export function animateVisibility(
   el: HTMLElement,
   position: string,
-  shown: boolean,
-  original: () => void,
-  snapshot?: DockSnapshot
+  before: DockSnapshot,
+  after: DockSnapshot,
+  interruption?: DockInterruption
 ): void {
-  // 宿主打开弹窗也会对三个 dock 调用 hideDock。浮动态只读内联值，避免无效调用触发布局。
-  const beforeInline = el.style.opacity;
-  const interrupted = el.classList.contains('layout--float') && running.has(el) ? getComputedStyle(el) : null;
-  const fromTranslate = interrupted?.translate;
-  const fromOpacity = interrupted?.opacity;
-  const sizingProperty = el.classList.contains('layout--float') ? null : sizeProperty(position);
-  const beforeInlineSize = snapshot ? snapshot.size : sizingProperty ? el.style[sizingProperty] : '';
-  const beforeTabPad = sizingProperty ? currentTabPad(el, position) : 0;
-  const panelsBefore = shown ? [] : (snapshot?.panels ?? visiblePanels(el));
-  /* 收起要在 original() 改内联宽度之前量：改完侧窗就塌成 0，量到的是 0。
+  const shown = after.visible;
+  const sizingProperty = after.float ? null : sizeProperty(position);
+  const sizeChanged = sizingProperty ? Math.abs(after.sizeValue - before.sizeValue) >= 1 : false;
+  if (!sizeChanged && before.visible === after.visible) return;
+
+  // 浮动态被中断时，当前画面上的位移和透明度只能从 computed style 读。
+  const fromTranslate = after.float && interruption ? interruption.translate : undefined;
+  const fromOpacity = after.float && interruption ? interruption.opacity : undefined;
+  const beforeSize = before.sizeValue;
+  const target = after.sizeValue;
+  const beforeTabPad = interruption?.tabPad ?? before.tabPad;
+  const panelsBefore = shown ? [] : before.panels;
+  /* 收起要在宿主改内联宽度之前量：改完侧窗就塌成 0，量到的是 0。
      打开反过来，此时面板还藏在 fn__none 里量不到，用宿主刚写的目标宽度。 */
   const panelSizes = new Map<HTMLElement, number>();
   if (sizingProperty && !shown) {
@@ -304,63 +375,43 @@ export function animateVisibility(
       if (panel.isConnected) panelSizes.set(panel, panel.getBoundingClientRect()[sizingProperty]);
     }
   }
-  original();
-  /* 宿主的守卫会让它在很多情况下直接 return（没打开的页签、弹层已开、已在目标态）。
-     固定态开合改的是内联 width/height，opacity 全程不变，所以尺寸变了也算它做了事。 */
-  const opacityChanged = el.style.opacity !== beforeInline;
-  const sizeChanged = sizingProperty ? el.style[sizingProperty] !== beforeInlineSize : false;
-  if (!opacityChanged && !sizeChanged) return;
-  /* 已经在目标可见度时不要补间：固定/浮动切换会顺带触发一次 showDock，
-     面板本来就可见，再从 0 淡入就是一次没来由的闪烁。
-     只看 opacity：固定态开合不改 opacity，那条路径要走到尺寸补间。 */
-  if (opacityChanged && shown === (beforeInline !== '0')) {
-    stopDock(el);
-    el.style.pointerEvents = shown ? '' : 'none';
-    return;
-  }
-  if (el.classList.contains('layout--float')) syncRail(position);
 
   /* 反向时内联尺寸是上次的目标值，取消动画前才能读到当前画面上的尺寸。 */
-  const previous = running.get(el)?.main;
   const interruptedSize =
-    sizingProperty &&
-    sizeChanged &&
-    previous?.playState === 'running' &&
-    el.classList.contains('layout__dock--resizing')
-      ? Number.parseFloat(getComputedStyle(el)[sizingProperty])
+    sizingProperty && sizeChanged && interruption?.kind === 'visibility' && interruption.size !== undefined
+      ? interruption.size
       : null;
   stopDock(el);
+  if (after.float) syncRail(position);
+
   /* 固定态开合时面板内容都比侧窗宽，列表会在底部闪横向滚动条；整段尺寸动画期间裁掉。 */
   el.classList.toggle('layout__dock--resizing', sizingProperty !== null);
   el.style.pointerEvents = shown ? '' : 'none';
   /* 宿主 .layout--float 自带 opacity 过渡，会和这里的动画抢：动画结束时 cancel
      回落到内联值，CSS 过渡还在半路，观感上是一帧回吐。只在动画期间关掉它，
      结束后恢复，别动 dock 上其他的过渡（固定态的开合宽度动画就靠 transition）。 */
-  const transition = el.style.transition;
   el.style.transition = 'none';
 
   /* 固定态只补尺寸，不做淡入淡出：面板是被压窄收起来的，不是"消失"，
      中途变透明反而不像收起。浮动才是飞出屏幕，那才需要配淡出。
      收起态不写进内联：动画结束 cancel 后 translate 回落到 0，但那时 opacity
      已经是 0，跳回看不见。这样固定/浮动切换就不用额外清位移。 */
-  const offset = el.classList.contains('layout--float') ? slideOffset(position) : '';
-  const fade = el.classList.contains('layout--float');
+  const offset = after.float ? slideOffset(position) : '';
+  const fade = after.float;
 
   const timing = dockTiming(el, fade ? (shown ? 'enter' : 'exit') : 'resize');
   const sizeFrames: Keyframe[] | null = (() => {
     if (!sizingProperty) return null;
-    const before = Number.parseFloat(beforeInlineSize) || 0;
-    const current = interruptedSize ?? before;
-    const target = Number.parseFloat(el.style[sizingProperty]) || 0;
-    if (Math.abs(target - before) < 1) return null;
+    const current = interruptedSize ?? beforeSize;
+    if (Math.abs(target - beforeSize) < 1) return null;
     /* CSS 反向过渡按剩余距离缩短时长，宽度与页签让位也要一起缩短。 */
-    if (interruptedSize !== null) {
-      timing.duration *= Math.min(1, Math.abs(target - current) / Math.abs(target - before));
+    if (interruptedSize !== null && Math.abs(target - beforeSize) > 0) {
+      timing.duration *= Math.min(1, Math.abs(target - current) / Math.abs(target - beforeSize));
     }
     return [{ [sizingProperty]: current + 'px' }, { [sizingProperty]: target + 'px' }];
   })();
 
-  // 显隐的终点由 shown 决定，尺寸始终从当前值到宿主写入的目标。
+  // 显隐的终点由 after.visible 决定，尺寸始终从当前值到宿主写入的目标。
   let anim: Animation | undefined;
   let fadeAnim: Animation | undefined;
   if (fade && timing.duration > 0) {
@@ -379,13 +430,12 @@ export function animateVisibility(
   // 宿主收起时立即隐藏面板。动画期间先恢复可见并冻结尺寸，避免文字逐帧换行。
   const frozenPanels: HTMLElement[] = [];
   if (sizingProperty && sizeAnim) {
-    const targetSize = Number.parseFloat(el.style[sizingProperty]) || 0;
     /* 打开时面板还带着 fn__none（宿主稍后才摘），visiblePanels 会一个都取不到；
        直接按 class 取，尺寸写在 display:none 的元素上不产生副作用。 */
     const panels = shown
       ? (Array.from(el.children) as HTMLElement[]).filter((c) => c.classList.contains('fn__flex-1'))
       : panelsBefore;
-    const size = shown ? targetSize : Math.max(0, ...panels.map((panel) => panelSizes.get(panel) ?? 0));
+    const size = shown ? target : before.panelSize || Math.max(0, ...panels.map((panel) => panelSizes.get(panel) ?? 0));
     if (size >= 1) {
       /* 写内联会被宿主随后的整条 style 覆盖（它开合时会重写面板的 style 属性），
          所以尺寸走侧窗上的自定义属性 + 样式表 !important，宿主碰不到。 */
@@ -402,15 +452,20 @@ export function animateVisibility(
   }
 
   /* 和固定/浮动切换共用同一个补间入口，两个场景的观感才一致。 */
-  const tabAnim = sizingProperty ? animateTabPad(el, position, timing, beforeTabPad) : null;
+  const tab = sizingProperty ? animateTabPad(el, position, timing, beforeTabPad) : null;
+  if (tab) after.tabPad = tab.tabPad;
+  const tabAnim = tab?.animation ?? null;
 
   /* 固定态宿主写的是 opacity: 0，但面板宽度收完就看不见了，不需要它。
      直接清掉内联值，让面板保持不透明直到宽度归零。 */
-  if (!fade) el.style.opacity = '';
+  if (!fade) {
+    el.style.opacity = '';
+    after.opacity = '';
+  }
 
   track(el, [anim, sizeAnim, tabAnim, fadeAnim], () => {
     el.classList.remove('layout__dock--resizing');
-    el.style.transition = transition;
+    el.style.transition = after.transition;
     for (const panel of frozenPanels) panel.classList.remove('layout__dock-panel--kept');
     delete el.dataset.tsDockFreeze;
     el.style.removeProperty('--ts-dock-panel-size');
