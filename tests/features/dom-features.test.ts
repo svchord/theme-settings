@@ -3,6 +3,7 @@ import { dialogIdFeature } from '@/features/dialog-id';
 import { installProgressFeature } from '@/features/install-progress';
 import { layoutCornersFeature } from '@/features/layout-corners';
 import { scrollCapsuleFeature } from '@/features/scroll-capsule';
+import { topbarLogoFeature } from '@/features/topbar-logo';
 import type { ThemeFeature } from '@/features/types';
 import { DisposableStore } from '@/lifecycle';
 
@@ -195,4 +196,34 @@ it('桌面热区关闭时移动端收起和操作保留仍然生效', async () =
   expect(capsule.classList.contains('theme-scroll--hidden')).toBe(true);
   disposables.clear();
   expect(capsule.classList.contains('theme-scroll--hidden')).toBe(false);
+});
+
+it('顶栏思源图标独占工具栏首位，宿主清空或重建工具栏后补回，关闭时移除', async () => {
+  document.body.innerHTML =
+    '<div id="toolbar" class="toolbar"><div id="barMainMenu" class="toolbar__item"></div></div>';
+  mount(topbarLogoFeature);
+  const toolbar = document.getElementById('toolbar')!;
+  const slot = toolbar.firstElementChild!;
+  expect(slot.className).toBe('theme-topbar-logo');
+  expect(slot.getAttribute('aria-hidden')).toBe('true');
+  const use = slot.querySelector('use')!;
+  expect(use.getAttribute('href')).toBe('#iconSiYuan');
+  expect(use.getAttributeNS('http://www.w3.org/1999/xlink', 'href')).toBe('#iconSiYuan');
+  expect(toolbar.querySelectorAll('.theme-topbar-logo')).toHaveLength(1);
+
+  toolbar.innerHTML = '<div id="barMainMenu" class="toolbar__item"></div>';
+  await nextFrame();
+  expect(toolbar.firstElementChild?.classList.contains('theme-topbar-logo')).toBe(true);
+  expect(toolbar.querySelectorAll('.theme-topbar-logo')).toHaveLength(1);
+
+  toolbar.remove();
+  const next = document.createElement('div');
+  next.id = 'toolbar';
+  next.innerHTML = '<div id="barMainMenu" class="toolbar__item"></div>';
+  document.body.append(next);
+  await nextFrame();
+  expect(next.firstElementChild?.classList.contains('theme-topbar-logo')).toBe(true);
+
+  disposables.clear();
+  expect(document.querySelector('.theme-topbar-logo')).toBeNull();
 });

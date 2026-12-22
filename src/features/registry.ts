@@ -13,6 +13,7 @@ import { submenuAnimFeature } from './submenu-anim';
 import { avTabIndicatorFeature } from './tab-bar/av-tab-indicator';
 import { tabAnimFeature } from './tab-bar/tab-anim';
 import { tabBarFeature } from './tab-bar/tab-bar';
+import { topbarLogoFeature } from './topbar-logo';
 import type { PaletteExtension } from '../apply/types';
 import type { ThemeFeature } from './types';
 
@@ -35,4 +36,5 @@ export const themeFeatures: ReadonlyMap<string, ThemeFeature> = new Map([
   [submenuAnimFeature.id, submenuAnimFeature],
   [popupAnimFeature.id, popupAnimFeature],
   [previewZoomFeature.id, previewZoomFeature],
+  [topbarLogoFeature.id, topbarLogoFeature],
 ]);

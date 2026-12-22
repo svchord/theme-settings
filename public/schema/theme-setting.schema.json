@@ -78,7 +78,8 @@
             "menu-anim",
             "submenu-anim",
             "popup-anim",
-            "preview-zoom"
+            "preview-zoom",
+            "topbar-logo"
           ]
         },
         "when": {

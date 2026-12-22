@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { baseConfig, mergeConfigs } from '@/config/merge';
-import { effectiveValue, isDisabled, matchesWhen } from '@/apply/values';
+import { effectiveValue, isDisabled, isVisible, matchesWhen } from '@/apply/values';
 import { migrateColorScheme, themeValues, type Store } from '@/store';
 import { createSettingRows } from '@/panel/rows';
 import { ThemeApplier } from '@/apply/applier';
@@ -115,6 +115,18 @@ describe('公开 JSON 配置与运行时', () => {
       expect(active('layout-corners', { sideMerge: false })).toBe(false);
       expect(active('layout-corners', { style: 'fluent' })).toBe(false);
       expect(active('tab-bar')).toBe(toolbar);
+    }
+  });
+
+  it.skipIf(!existsSync(themeConfig))('顶栏思源图标暂仅 Windows 可见和挂载', () => {
+    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')));
+    const merged = mergeConfigs(config);
+    const item = allItems(merged).find((entry) => entry.id === 'topbarLogo')!;
+    const feature = merged.features!.find((entry) => entry.id === 'topbar-logo')!;
+    for (const platform of ['windows', 'mac', 'linux', 'harmony']) {
+      const env = { 'env.platform': platform };
+      expect(isVisible(item, merged, {}, env)).toBe(platform === 'windows');
+      expect(matchesWhen(feature.when!, merged, { topbarLogo: true }, env)).toBe(platform === 'windows');
     }
   });
 
