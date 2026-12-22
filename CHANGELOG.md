@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/svchord/theme-settings/compare/v0.2.0...v0.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **dock:** 观察 DOM 状态并统一 dock 切换动画 ([7783af2](https://github.com/svchord/theme-settings/commit/7783af29b95cb45256f351b7197701e0cfc0816a))
+
 ## [0.2.0](https://github.com/svchord/theme-settings/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 
