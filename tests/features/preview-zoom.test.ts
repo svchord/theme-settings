@@ -147,6 +147,19 @@ it('selector 选项只接管匹配的预览元素', async () => {
   expect(animate).not.toHaveBeenCalled();
 });
 
+it('主几何关键帧携带非等值非合成属性插值，锁定同一主线程时间轴', async () => {
+  const { animate } = stubAnimate();
+  const element = setupPreview();
+  element.click();
+  await nextFrame();
+
+  const [frames] = animate.mock.calls[0] as unknown as [Record<string, string>[]];
+  expect(frames).toHaveLength(2);
+  expect(frames[0].letterSpacing).toBeDefined();
+  expect(frames[1].letterSpacing).toBeDefined();
+  expect(frames[0].letterSpacing).not.toBe(frames[1].letterSpacing);
+});
+
 it('宽图以 cover 比例等比缩放，左右居中裁切', async () => {
   const { animate } = stubAnimate();
   const element = setupPreview();
@@ -192,7 +205,12 @@ it('连续切换从当前变换、裁剪和底色出发，始终使用最初量�
     expect(animations[index - 1].cancel).toHaveBeenCalledOnce();
     expect(animate.mock.calls[index]).toEqual([
       [
-        { transformOrigin: '0 0', transform: element.style.transform, clipPath: element.style.clipPath },
+        {
+          transformOrigin: '0 0',
+          transform: element.style.transform,
+          clipPath: element.style.clipPath,
+          letterSpacing: '0.0005px',
+        },
         ends[(i + 1) % 2],
       ],
       expect.objectContaining({ duration: 450 }),
@@ -238,5 +256,90 @@ it('首帧前卸载不会重新启动动画或留下占位', async () => {
   await nextFrame();
   expect(animate).not.toHaveBeenCalled();
   expect(element.style.transition).toBe('');
+  expect(element.previousElementSibling).toBeNull();
+});
+
+function stubDeferredImage() {
+  const instances: Array<{
+    src: string;
+    complete: boolean;
+    naturalWidth: number;
+    naturalHeight: number;
+    onload: (() => void) | null;
+    onerror: (() => void) | null;
+  }> = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      src = '';
+      complete = false;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        instances.push(this);
+      }
+    }
+  );
+  return instances;
+}
+
+it('尺寸未同步命中缓存时等加载拿到原图宽高比，并按 URL 复用缓存', async () => {
+  const { animate, animations } = stubAnimate();
+  const images = stubDeferredImage();
+  const element = setupPreview();
+  element.style.backgroundImage = 'url("https://example.test/cold-preview.png")';
+
+  element.dispatchEvent(new Event('pointerover', { bubbles: true }));
+  expect(images).toHaveLength(1);
+
+  element.click();
+  await nextFrame();
+  expect(animate).not.toHaveBeenCalled();
+  expect(images).toHaveLength(1);
+
+  images[0].naturalWidth = 2040;
+  images[0].naturalHeight = 1024;
+  images[0].complete = true;
+  images[0].onload?.();
+  await nextFrame();
+
+  expect(animate).toHaveBeenCalledTimes(2);
+  const [frames] = animate.mock.calls[0] as unknown as [Record<string, string>[]];
+  const scale = Number(frames[0].transform.match(/scale\((.*)\)/)?.[1]);
+  expect(scale).toBeCloseTo(393 / 1024 / (1100 / 2040), 4);
+  expect(scale).not.toBeCloseTo(701 / 1100, 3);
+
+  animations[0].onfinish?.();
+  element.click();
+  await nextFrame();
+  expect(animate).toHaveBeenCalledTimes(4);
+  expect(images).toHaveLength(1);
+  animations[2].onfinish?.();
+});
+
+it('等待图片尺寸期间卸载会恢复 transition，加载完成后不再创建动画', async () => {
+  const { animate } = stubAnimate();
+  const images = stubDeferredImage();
+  const element = setupPreview();
+  element.style.backgroundImage = 'url("https://example.test/slow-preview.png")';
+
+  element.click();
+  await nextFrame();
+  expect(animate).not.toHaveBeenCalled();
+  expect(element.style.transition).toBe('none');
+  expect(images).toHaveLength(1);
+
+  disposables.clear();
+  expect(element.style.transition).toBe('');
+  expect(element.previousElementSibling).toBeNull();
+
+  images[0].naturalWidth = 2040;
+  images[0].naturalHeight = 1024;
+  images[0].complete = true;
+  images[0].onload?.();
+  await nextFrame();
+  expect(animate).not.toHaveBeenCalled();
   expect(element.previousElementSibling).toBeNull();
 });
