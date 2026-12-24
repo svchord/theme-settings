@@ -90,6 +90,10 @@ interface HostRipple {
   growAnimation?: Animation;
   centerAnimation?: Animation;
   initialSize: number;
+  originalPosition: string;
+  originalOverflow: string;
+  wrotePosition: boolean;
+  wroteOverflow: boolean;
 }
 
 const EVENTS = ['click', 'contextmenu', 'pointercancel', 'pointerdown', 'pointerenter', 'pointerleave', 'pointerup'];
@@ -143,27 +147,38 @@ export const rippleFeature: ThemeFeature = {
      * 整个视口都被 hover 层盖住（表现为"移到一个按钮上，整片区域一起变灰"）。
      * 所以不能只在创建时检查一次，每次要显示之前都重新确认。
      */
-    const ensurePositioned = (host: HTMLElement): void => {
-      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    const ensurePositioned = (entry: HostRipple): void => {
+      if (getComputedStyle(entry.host).position === 'static') {
+        entry.host.style.position = 'relative';
+        entry.wrotePosition = true;
+      }
     };
 
-    const createSurface = (host: HTMLElement): HTMLElement => {
+    const mountSurface = (entry: HostRipple): void => {
+      const { host, surface } = entry;
       const style = getComputedStyle(host);
-      if (style.position === 'static') host.style.position = 'relative';
-      if (style.overflow !== 'hidden') host.style.overflow = 'hidden';
-      const surface = document.createElement('span');
+      ensurePositioned(entry);
+      if (style.overflow !== 'hidden') {
+        host.style.overflow = 'hidden';
+        entry.wroteOverflow = true;
+      }
       surface.className = `${SURFACE_CLASS} ${className}`;
       host.append(surface);
-      /*
-       * 只打标记，不清宿主底色。
-       * 曾经尝试在这里内联写 background-color: transparent 来"一劳永逸"地消除
-       * 宿主 hover 层与 ripple 的双层叠加，但插件无法可靠区分"可清除的 hover 底色"
-       * 和"必须保留的状态底色"——例如 --focus 的选中项一被 hover 就被清空，
-       * 且要 hover 之后才能发现，属于静默破坏。
-       * 改由主题侧逐组件清底：漏了只是视觉偏重，不会丢功能。
-       */
+      /* 宿主底色由主题按 .theme-ripple-host 逐组件处理，避免误清选中态背景。 */
       host.classList.add(HOST_CLASS);
-      return surface;
+    };
+
+    const releaseHost = (entry: HostRipple): void => {
+      const { host } = entry;
+      window.clearTimeout(entry.touchTimer);
+      entry.growAnimation?.cancel();
+      entry.centerAnimation?.cancel();
+      entry.surface.remove();
+      host.classList.remove(HOST_CLASS);
+      /* 宿主在挂载期间改过内联值时不回写，避免覆盖宿主的新状态。 */
+      if (entry.wrotePosition && host.style.position === 'relative') host.style.position = entry.originalPosition;
+      if (entry.wroteOverflow && host.style.overflow === 'hidden') host.style.overflow = entry.originalOverflow;
+      hosts.delete(host);
     };
 
     const getHostRipple = (host: HTMLElement): HostRipple => {
@@ -171,10 +186,15 @@ export const rippleFeature: ThemeFeature = {
       if (existing) return existing;
       const entry: HostRipple = {
         host,
-        surface: createSurface(host),
+        surface: document.createElement('span'),
         state: 'inactive',
         initialSize: 0,
+        originalPosition: host.style.position,
+        originalOverflow: host.style.overflow,
+        wrotePosition: false,
+        wroteOverflow: false,
       };
+      mountSurface(entry);
       hosts.set(host, entry);
       return entry;
     };
@@ -330,7 +350,7 @@ export const rippleFeature: ThemeFeature = {
       }
 
       const entry = getHostRipple(host);
-      ensurePositioned(host);
+      ensurePositioned(entry);
 
       switch (event.type) {
         case 'pointerenter':
@@ -367,16 +387,17 @@ export const rippleFeature: ThemeFeature = {
 
     for (const type of EVENTS) disposables.add(addDisposableListener(root, type, onEvent, { capture: true }));
 
+    /* 菜单项这类宿主节点移除后不会再触发指针事件，需主动回收，不能靠 Map 强引用留住。 */
+    const structureObserver = new MutationObserver((records) => {
+      if (!records.some((record) => record.removedNodes.length > 0)) return;
+      for (const entry of [...hosts.values()]) if (!entry.host.isConnected) releaseHost(entry);
+    });
+    structureObserver.observe(root, { childList: true, subtree: true });
+
     disposables.add(
       toDisposable(() => {
-        for (const entry of hosts.values()) {
-          window.clearTimeout(entry.touchTimer);
-          entry.growAnimation?.cancel();
-          entry.centerAnimation?.cancel();
-          entry.surface.remove();
-          entry.host.classList.remove(HOST_CLASS);
-        }
-        hosts.clear();
+        structureObserver.disconnect();
+        for (const entry of [...hosts.values()]) releaseHost(entry);
       })
     );
   },

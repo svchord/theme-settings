@@ -21,7 +21,7 @@ export const paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map(
   [m3PaletteExtension.id, m3PaletteExtension],
 ]);
 
-export const themeFeatures: ReadonlyMap<string, ThemeFeature> = new Map([
+export const featureRegistry: ReadonlyMap<string, ThemeFeature> = new Map([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
   [scrollCapsuleFeature.id, scrollCapsuleFeature],

@@ -4,12 +4,12 @@ import { allItems, parseThemeConfig } from '@/config/parse';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { baseConfig, mergeConfigs } from '@/config/merge';
+import { baseConfig, baseItemIds, mergeConfigs } from '@/config/merge';
 import { effectiveValue, isDisabled, isVisible, matchesWhen } from '@/apply/values';
 import { migrateColorScheme, themeValues, type Store } from '@/store';
 import { createSettingRows } from '@/panel/rows';
 import { ThemeApplier } from '@/apply/applier';
-import { paletteExtensions, themeFeatures } from '@/features/registry';
+import { paletteExtensions, featureRegistry } from '@/features/registry';
 
 const schemaPath = resolve(process.cwd(), 'public/schema/theme-setting.schema.json');
 
@@ -17,6 +17,9 @@ type Schema = {
   definitions: {
     feature: {
       properties: { id: { enum: string[] } };
+    };
+    item: {
+      properties: { id: { not: { enum: string[] } } };
     };
   };
 };
@@ -29,10 +32,11 @@ describe('theme-setting schema', () => {
    * 这条断言防的是「加了 feature 忘了改 schema」——主题作者会在编辑器里
    * 看到合法 id 被标红，而插件其实是支持的。
    */
-  it('公开功能与注册表一致，包含全部内置功能', () => {
+  it('公开功能与注册表一致，保留内置 item id 与 baseConfig 一致', () => {
     const declared = schema.definitions.feature.properties.id.enum;
-    expect([...declared].sort()).toEqual([...themeFeatures.keys()].sort());
+    expect([...declared].sort()).toEqual([...featureRegistry.keys()].sort());
     for (const feature of baseConfig.features ?? []) expect(declared).toContain(feature.id);
+    expect([...schema.definitions.item.properties.id.not.enum].sort()).toEqual([...baseItemIds()].sort());
   });
 });
 
@@ -63,8 +67,23 @@ describe('公开 JSON 配置与运行时', () => {
     expect(parseThemeConfig(data).warnings).toEqual([]);
   });
 
+  it('纯条件开关和下拉可以省略 apply，但 color 必须带 palette apply', () => {
+    const switchOnly = { id: 'motionOnly', type: 'switch', title: 'Motion', default: true };
+    const selectOnly = { id: 'selectOnly', type: 'select', title: 'Select', default: 'a', options: [{ value: 'a' }] };
+    const data = wrap([switchOnly, selectOnly]);
+    expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseThemeConfig(data);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.config?.tabs[0].groups[0].items.every((item) => !item.apply)).toBe(true);
+
+    const { apply: _apply, ...colorNoApply } = color;
+    expect(validate(wrap([colorNoApply]))).toBe(false);
+    const badColor = parseThemeConfig(wrap([colorNoApply]));
+    expect(badColor.config).toBeNull();
+    expect(badColor.warnings[0]).toContain('apply');
+  });
+
   it.each([
-    [{ id: 'motion', type: 'switch', title: 'Motion', default: true }, 'apply'],
     [{ ...color, apply: select.apply }, 'palette'],
     [{ ...color, default: 'blue' }, 'default'],
     [select, 'options'],
@@ -78,6 +97,32 @@ describe('公开 JSON 配置与运行时', () => {
     const { config, warnings } = parseThemeConfig(data);
     expect(config).toBeNull();
     expect(warnings[0]).toContain(reason);
+  });
+
+  it('schema 与解析器在可选项与保留规则上保持一致', () => {
+    const validSwitch = { id: 'motionOnly', type: 'switch', title: 'M', default: true };
+    const validCases = [
+      { ...wrap([validSwitch]), features: [{ id: 'ripple', when: null }] },
+      wrap([{ id: 's', type: 'select', title: 'S', default: 'a', options: [{ value: 'a' }] }]),
+      { tabs: [{ id: 't', title: 'T', icon: 'iconTheme', groups: [{ id: 'g', items: [validSwitch] }] }] },
+    ];
+    for (const data of validCases) {
+      expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+      expect(parseThemeConfig(data).warnings).toEqual([]);
+    }
+
+    const invalidCases = [
+      wrap([{ ...validSwitch, id: 'menuAnim' }]),
+      { tabs: [{ id: '__base__', title: 'T', groups: [{ items: [validSwitch] }] }] },
+      { tabs: [{ id: 't', title: 'T', icon: '1bad', groups: [{ items: [validSwitch] }] }] },
+      { tabs: [{ id: 't', title: 'T', groups: [{ id: 'bad id', items: [validSwitch] }] }] },
+      wrap([{ id: 's', type: 'select', title: 'S', default: 'a', options: [{ value: '' }] }]),
+      { ...wrap([validSwitch]), features: [{ id: 'ripple', when: {} }] },
+    ];
+    for (const data of invalidCases) {
+      expect(validate(data)).toBe(false);
+      expect(parseThemeConfig(data).warnings.length).toBeGreaterThan(0);
+    }
   });
 
   it('滑块支持自定义 selector，旧的 place 不再写入新配置', () => {
@@ -199,11 +244,12 @@ describe('公开 JSON 配置与运行时', () => {
     const { config, warnings } = parseThemeConfig(raw);
     expect(warnings).toEqual([]);
     expect(config).not.toBeNull();
-    for (const feature of config!.features ?? []) expect(themeFeatures.has(feature.id), feature.id).toBe(true);
+    for (const feature of config!.features ?? []) expect(featureRegistry.has(feature.id), feature.id).toBe(true);
     const seed = allItems(config!).find((item) => item.apply?.kind === 'palette')!;
-    const generator = paletteExtensions.get(seed.apply!.generator!)!;
-    expect(seed.apply!.schemeFrom).toBe('colorScheme');
-    const css = generator.generate(String(seed.default), seed.apply!, 'neutral');
+    if (seed.apply?.kind !== 'palette') throw new Error('seed 必须是 palette apply');
+    const generator = paletteExtensions.get(seed.apply.generator)!;
+    expect(seed.apply.schemeFrom).toBe('colorScheme');
+    const css = generator.generate(String(seed.default), seed.apply, 'neutral');
     const roles = readFileSync(resolve(remCraft, 'src/tokens/m3/_sys-color.scss'), 'utf8');
     const refs = new Set([...roles.matchAll(/'([a-z-]+)':/g)].map((m) => m[1]));
     expect(refs.size).toBe(48);
@@ -227,8 +273,8 @@ describe('公开 JSON 配置与运行时', () => {
     expect(style()).not.toContain('--md-sys-color');
     applier.reset();
     const scroll = config!.features!.find((feature) => feature.id === 'scroll-capsule')!;
-    expect(scroll.options?.hoverAttribute).toBe(
-      allItems(config!).find((item) => item.id === 'scrollHide')!.apply?.name
-    );
+    const scrollApply = allItems(config!).find((item) => item.id === 'scrollHide')!.apply;
+    expect(scrollApply?.kind).toBe('attribute');
+    expect(scroll.options?.hoverAttribute).toBe(scrollApply?.kind === 'attribute' ? scrollApply.name : undefined);
   });
 });

@@ -63,14 +63,29 @@ describe('DisposableStore', () => {
 });
 
 describe('insertStyle', () => {
-  it('多个使用方共享同一份样式，全部释放后才移除', () => {
+  it('只移除自己创建的节点，重复释放互不影响', () => {
     document.head.innerHTML = '';
     const a = insertStyle('test-style', '.x{color:red}');
-    const b = insertStyle('test-style', '.x{color:red}');
-    expect(document.querySelectorAll('#test-style')).toHaveLength(1);
+    const b = insertStyle('test-style', '.y{color:blue}');
+    expect(document.querySelectorAll('#test-style')).toHaveLength(2);
+    a.dispose();
     a.dispose();
     expect(document.querySelectorAll('#test-style')).toHaveLength(1);
+    expect(document.querySelector('#test-style')?.textContent).toBe('.y{color:blue}');
     b.dispose();
     expect(document.querySelectorAll('#test-style')).toHaveLength(0);
+  });
+
+  it('不覆盖也不删除页面已有的同 id 样式', () => {
+    document.head.innerHTML = '';
+    const existing = document.createElement('style');
+    existing.id = 'foreign-style';
+    existing.textContent = '.host{color:green}';
+    document.head.append(existing);
+    const handle = insertStyle('foreign-style', '.plugin{color:red}');
+    expect(existing.textContent).toBe('.host{color:green}');
+    handle.dispose();
+    expect(existing.isConnected).toBe(true);
+    expect(existing.textContent).toBe('.host{color:green}');
   });
 });

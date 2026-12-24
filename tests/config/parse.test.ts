@@ -134,6 +134,95 @@ describe('parseThemeConfig', () => {
     expect(config?.tabs.map((tab) => tab.title)).toEqual(['A']);
     expect(warnings.some((w) => w.includes('重复'))).toBe(true);
   });
+
+  it('非法 showWhen、拼错环境值与未知依赖都给出告警，非法 force.value 被忽略', () => {
+    const { config, warnings } = parseThemeConfig({
+      ...wrap([
+        {
+          id: 'a',
+          type: 'switch',
+          title: 'A',
+          default: true,
+          apply: { kind: 'attribute', name: 'data-a' },
+          showWhen: { a: 123 },
+        },
+        {
+          id: 'b',
+          type: 'select',
+          title: 'B',
+          default: 'x',
+          options: [{ value: 'x' }],
+          apply: { kind: 'attribute', name: 'data-b' },
+          force: { value: 'not-option', when: { 'env.platfrom': 'windows' } },
+          disabledWhen: { when: { missingDep: true }, reason: 'r' },
+          showWhen: { 'env.toolbarMerge': 'yes' },
+        },
+      ]),
+      features: [{ id: 'ripple', when: { alsoMissing: true } }],
+    });
+    expect(config).not.toBeNull();
+    const joined = warnings.join('\n');
+    expect(joined).toContain('showWhen 条件无效');
+    expect(joined).toContain('引用了未知环境值 "env.platfrom"');
+    expect(joined).toContain('条件值无效');
+    expect(joined).toContain('force.value 不在 options');
+    expect(joined).toContain('"missingDep"');
+    expect(joined).toContain('"alsoMissing"');
+    expect(allItems(config!)[0].showWhen).toBeUndefined();
+    expect(allItems(config!)[1].force).toBeUndefined();
+  });
+
+  it('合法的 env 条件不产生告警；feature when 支持 null 显式清空', () => {
+    const { config, warnings } = parseThemeConfig({
+      ...wrap([ITEMS[0]]),
+      features: [
+        {
+          id: 'ripple',
+          when: { 'env.platform': 'windows', 'env.themeMode': ['light', 'dark'], 'env.toolbarMerge': false },
+        },
+      ],
+    });
+    expect(warnings).toEqual([]);
+    expect(config?.features).toHaveLength(1);
+
+    const cleared = parseThemeConfig({ ...wrap([ITEMS[0]]), features: [{ id: 'ripple', when: null }] });
+    expect(cleared.config?.features).toEqual([{ id: 'ripple', when: null }]);
+  });
+
+  it('拒绝占用 __base__ 与内置 item id，非法分组 id 和 icon 给出告警', () => {
+    const { config, warnings } = parseThemeConfig({
+      tabs: [
+        { id: '__base__', title: 'Fake', groups: [{ items: [ITEMS[0]] }] },
+        {
+          id: 'mine',
+          title: 'Mine',
+          icon: 'bad icon',
+          groups: [
+            {
+              id: 'bad id',
+              items: [{ id: 'menuAnim', type: 'switch', title: 'Fake', default: false }, ITEMS[0]],
+            },
+          ],
+        },
+      ],
+    });
+    expect(config?.tabs.map((tab) => tab.id)).toEqual(['mine']);
+    expect(config?.tabs[0].icon).toBeUndefined();
+    expect(config?.tabs[0].groups[0].id).toBeUndefined();
+    expect(allItems(config!).map((item) => item.id)).toEqual(['density']);
+    expect(warnings.join('\n')).toContain('内置保留页签');
+    expect(warnings.join('\n')).toContain('内置保留配置项');
+    expect(warnings.some((w) => w.includes('分组 id 非法'))).toBe(true);
+    expect(warnings.some((w) => w.includes('icon 非法'))).toBe(true);
+  });
+
+  it('option 省略 label 时回退到 value', () => {
+    const { config, warnings } = parseThemeConfig(
+      wrap([{ id: 's', type: 'select', title: 'S', default: 'a', options: [{ value: 'a' }] }])
+    );
+    expect(warnings).toEqual([]);
+    expect(allItems(config!)[0].options?.[0]).toEqual({ value: 'a', label: 'a' });
+  });
 });
 
 describe('resolveText', () => {

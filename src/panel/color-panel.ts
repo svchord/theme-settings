@@ -1,6 +1,7 @@
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { motionFrame, motionTiming, reducedMotion, startFrom } from '../features/motion';
 import { isHexColor } from '../config/util';
+import { insertStyle } from '../lifecycle';
 
 export interface ColorPickerOptions {
   title: string;
@@ -201,14 +202,6 @@ const STYLE_TEXT = `
 }
 `;
 
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = STYLE_TEXT;
-  document.head.append(style);
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -310,30 +303,23 @@ function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
   }
 }
 
-/**
- * 种子色取色面板。
- *
- * 结构照 material-web theme-changer：Hex 行（圆形取色器）+ HCT 滑杆卡片。
- * 滑杆本身用宿主的 .b3-slider，数值容器带 aria-label（tooltip 与主题兜底共用）。
- * 不画「示例界面」——palette 是主题级、全局生效的，弹层打开时整个界面就是预览。
- */
-/**
- * 当前打开的面板。重复点色块会再次调用 openColorPicker：
- * - 同一个锚点：直接返回，不重开（重开等于把面板连动画一起重放一遍，看着像闪一下）；
- * - 不同锚点：先关旧的，避免两个面板叠在同一位置、两层 box-shadow 叠出更深的阴影。
- */
+/** 当前打开的面板：同锚点未关闭时不重放动画；不同锚点先关旧面板，避免两层阴影叠加。 */
 let active: { anchor: HTMLElement; panel: HTMLElement; dispose(): void } | undefined;
 
 export function disposeColorPicker(): void {
   active?.dispose();
 }
 
+/**
+ * 结构照 material-web theme-changer：Hex 行（圆形取色器）+ HCT 滑杆卡片。
+ * 不画「示例界面」——palette 是全局生效的，弹层打开时整个界面就是预览。
+ */
 export function openColorPicker(options: ColorPickerOptions): void {
   const previous = active?.anchor === options.anchor ? active.panel : undefined;
   if (previous && !previous.inert) return;
   const frame = previous && motionFrame(previous);
   disposeColorPicker();
-  ensureStyle();
+  const styleHandle = insertStyle(STYLE_ID, STYLE_TEXT);
 
   const panel = document.createElement('div');
   panel.className = PANEL_CLASS;
@@ -467,10 +453,8 @@ export function openColorPicker(options: ColorPickerOptions): void {
     events.abort();
     window.clearTimeout(timer);
     panel.remove();
-    if (active?.dispose === dispose) {
-      active = undefined;
-      document.getElementById(STYLE_ID)?.remove();
-    }
+    styleHandle.dispose();
+    if (active?.dispose === dispose) active = undefined;
   };
   active = { anchor: options.anchor, panel, dispose };
 

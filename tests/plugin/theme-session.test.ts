@@ -141,14 +141,15 @@ describe('ThemeSession', () => {
     session.setValue('density', 'compact');
     await session.flush();
     expect(host.saveStore).not.toHaveBeenCalled();
-    expect(session.currentWarnings[0]).toContain('读取设置失败');
+    expect(session.currentStorageWarning).toContain('读取设置失败');
+    expect(session.currentWarnings).toEqual([]);
     await session.flush();
     expect(host.saveStore).toHaveBeenCalledExactlyOnceWith({
       B: { enabled: true },
       A: { motion: false, density: 'compact' },
     });
     expect(session.currentValues.motion).toBe(false);
-    expect(session.currentWarnings).toEqual([]);
+    expect(session.currentStorageWarning).toBe('');
   });
 
   it('保存失败后保留修改，与跨窗口新值合并后重试', async () => {
@@ -157,13 +158,32 @@ describe('ThemeSession', () => {
     session.setValue('density', 'compact');
     host.saveStore.mockRejectedValueOnce(new Error('save'));
     await session.flush();
-    expect(session.currentWarnings[0]).toContain('保存设置失败');
+    expect(session.currentStorageWarning).toContain('保存设置失败');
+    expect(session.currentWarnings).toEqual([]);
     host.loadStore.mockResolvedValueOnce({ A: { motion: false } });
     await session.reload();
     expect(session.currentValues).toMatchObject({ density: 'compact', motion: false });
     await session.flush();
     expect(host.saveStore).toHaveBeenLastCalledWith({ A: { density: 'compact', motion: false } });
-    expect(session.currentWarnings).toEqual([]);
+    expect(session.currentStorageWarning).toBe('');
+  });
+
+  it('onPanelOpen 重读外部新增/修改的主题 JSON，内容未变时保留 config 引用', async () => {
+    const { host, session } = setup();
+    host.loadConfig.mockResolvedValueOnce({ config: null, warnings: [] });
+    await session.init();
+    expect(session.hasThemeConfig).toBe(false);
+    expect(session.isLoadingConfig).toBe(false);
+
+    session.onPanelOpen();
+    await vi.waitFor(() => expect(session.hasThemeConfig).toBe(true));
+    const loadedConfig = session.currentConfig;
+    expect(loadedConfig?.tabs.some((tab) => tab.id === 'main')).toBe(true);
+
+    session.onPanelOpen();
+    await vi.waitFor(() => expect(host.loadConfig.mock.calls.length).toBe(3));
+    expect(session.currentConfig).toBe(loadedConfig);
+    await session.dispose();
   });
 
   it('一次写入完成后不再用已确认的键覆盖另一窗口的同分区修改', async () => {

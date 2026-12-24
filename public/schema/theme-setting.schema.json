@@ -7,9 +7,6 @@
     "$schema": {
       "type": "string"
     },
-    "title": {
-      "$ref": "#/definitions/i18n"
-    },
     "features": {
       "type": "array",
       "description": "功能的挂载条件和参数。面板设置项统一声明在 tabs 下。",
@@ -83,7 +80,8 @@
           ]
         },
         "when": {
-          "$ref": "#/definitions/when"
+          "oneOf": [{ "$ref": "#/definitions/when" }, { "type": "null" }],
+          "description": "挂载条件。覆盖内置功能时省略表示继承内置条件，null 表示清空内置条件改为始终挂载。"
         },
         "options": {
           "type": "object"
@@ -196,11 +194,45 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "enum": ["attribute", "class", "variable"]
+              "const": "attribute"
             },
             "name": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Za-z][A-Za-z0-9:_-]*$"
+            },
+            "on": {
+              "type": "string"
+            },
+            "off": {
+              "type": "string"
+            }
+          },
+          "required": ["kind", "name"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "class"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+            }
+          },
+          "required": ["kind", "name"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "variable"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^--[A-Za-z0-9_-]+$"
             },
             "on": {
               "type": "string"
@@ -229,6 +261,7 @@
             },
             "tones": {
               "type": "array",
+              "minItems": 1,
               "items": {
                 "type": "number",
                 "minimum": 0,
@@ -255,7 +288,10 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]+$"
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "not": {
+            "enum": ["tabStyle", "tabAnim", "dockAnim", "menuAnim", "submenuAnim", "popupAnim"]
+          }
         },
         "type": {
           "enum": ["switch", "select", "color"]
@@ -276,13 +312,15 @@
             "additionalProperties": false,
             "properties": {
               "value": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "label": {
-                "$ref": "#/definitions/i18n"
+                "$ref": "#/definitions/i18n",
+                "description": "省略时显示 value。"
               }
             },
-            "required": ["value", "label"]
+            "required": ["value"]
           }
         },
         "apply": {
@@ -313,7 +351,7 @@
           "required": ["value", "when"]
         }
       },
-      "required": ["id", "type", "title", "default", "apply"],
+      "required": ["id", "type", "title", "default"],
       "oneOf": [
         {
           "properties": {
@@ -340,29 +378,12 @@
             "type": { "const": "color" },
             "default": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
             "apply": { "properties": { "kind": { "const": "palette" } } }
-          }
+          },
+          "required": ["apply"]
         }
       ]
     },
     "group": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "title": {
-          "$ref": "#/definitions/i18n"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/item"
-          }
-        }
-      }
-    },
-    "tab": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -373,11 +394,34 @@
         "title": {
           "$ref": "#/definitions/i18n"
         },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/item"
+          }
+        }
+      },
+      "required": ["items"]
+    },
+    "tab": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(?!__base__$)[A-Za-z0-9_-]+$"
+        },
+        "title": {
+          "$ref": "#/definitions/i18n"
+        },
         "icon": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
         },
         "groups": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "$ref": "#/definitions/group"
           }

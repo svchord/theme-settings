@@ -2,7 +2,6 @@ import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../co
 import { resolveText } from '../config/text';
 import { disabledReason, effectiveValue, isVisible } from '../apply/values';
 import { openColorPicker } from './color-panel';
-import { escapeHtml } from './html';
 
 export interface SettingRowsOptions {
   config: ThemeConfig;
@@ -99,7 +98,7 @@ export function createMessageRow(title: string, description = ''): HTMLElement {
   main.append(name);
   if (description) {
     const desc = document.createElement('div');
-    desc.className = 'b3-label__text';
+    desc.className = 'b3-label__text theme-settings-message';
     desc.textContent = description;
     main.append(desc);
   }
@@ -202,13 +201,13 @@ function buildRow(
 
   const name = document.createElement('div');
   name.className = 'config-name';
-  name.innerHTML = escapeHtml(resolveText(item.title, options.lang, options.config.texts));
+  name.textContent = resolveText(item.title, options.lang, options.config.texts);
   main.append(name);
 
   if (item.description) {
     const desc = document.createElement('div');
     desc.className = 'b3-label__text';
-    desc.innerHTML = escapeHtml(resolveText(item.description, options.lang, options.config.texts));
+    desc.textContent = resolveText(item.description, options.lang, options.config.texts);
     main.append(desc);
   }
 

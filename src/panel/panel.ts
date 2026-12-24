@@ -148,7 +148,9 @@ export class SettingPanel {
   private openMobile(): void {
     const drawer = document.createElement('div');
     drawer.className = 'side-panel side-panel--all fn__flex-column';
-    drawer.style.cssText = 'transform:translateX(100%);z-index:12;transition:none';
+    drawer.style.cssText = 'transform:translateX(100%);transition:none';
+    const siyuan = window.siyuan;
+    drawer.style.zIndex = siyuan && typeof siyuan.zIndex === 'number' ? String(++siyuan.zIndex) : '30';
 
     const toolbar = document.createElement('div');
     toolbar.className = 'toolbar toolbar--border';
@@ -191,6 +193,7 @@ export class SettingPanel {
       let timer: number;
       const finish = () => {
         drawer.removeEventListener('transitionend', onEnd);
+        document.removeEventListener('keydown', onKeyDown, true);
         window.clearTimeout(timer);
         drawer.remove();
         if (this.drawer === drawer) this.drawer = null;
@@ -204,6 +207,13 @@ export class SettingPanel {
       drawer.addEventListener('transitionend', onEnd);
       timer = window.setTimeout(finish, duration + 50);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
     toolbar.querySelector('.toolbar__icon')?.addEventListener('click', close);
 
     const toggle = toolbar.querySelector<SVGElement>('[data-search-toggle]');
@@ -236,7 +246,7 @@ export class SettingPanel {
     });
   }
 
-  /** 移动端：把内容画进抽屉里的 .config 容器，刷新时复用同一个抽屉。 */
+  /** 移动端：所有页签的分组按标题平铺进同一滚动列表（配合主题 .side-panel--all 样式），刷新复用抽屉。 */
   private renderMobile(host: HTMLElement): void {
     const config = host.querySelector<HTMLElement>('.config--mobile');
     if (config) this.fillMobile(config);
@@ -248,15 +258,15 @@ export class SettingPanel {
       const config = this.drawer.querySelector<HTMLElement>('.config--mobile');
       const search = this.drawer.querySelector<HTMLInputElement>('.mobile-main-menu__search input');
       if (config) this.filterMobile(config, search?.value ?? '');
-    } else if (this.searchTerm) this.filter(this.searchTerm);
+    } else this.filter(this.searchTerm);
   }
 
   private fillMobile(config: HTMLElement): void {
-    config.dataset.settingTab = this.tabs[0]?.id ?? 'theme';
     config.textContent = '';
     for (const tab of this.tabs) {
       for (const group of tab.groups) config.append(this.buildGroup(group));
     }
+    syncGroupEdges(config);
   }
 
   private buildSide(): HTMLElement {
@@ -325,13 +335,9 @@ export class SettingPanel {
       pane.className = 'config__tab-container fn__none';
       pane.dataset.name = tab.id;
 
-      tab.groups.forEach((group, index) => {
-        const element = this.buildGroup(group);
-        if (index === 0) element.classList.add('config-group--first');
-        if (index === tab.groups.length - 1) element.classList.add('config-group--last');
-        pane.append(element);
-      });
+      for (const group of tab.groups) pane.append(this.buildGroup(group));
 
+      syncGroupEdges(pane);
       wrap.append(pane);
       this.panes.set(tab.id, pane);
     }
@@ -367,19 +373,14 @@ export class SettingPanel {
     return element;
   }
 
-  /** 移动端：过滤所有分组的行，整组都被过滤掉时连标题一起隐藏。 */
+  /** 移动端：过滤所有分组的行，分组可见性与首尾标记统一交给 syncGroupEdges。 */
   private filterMobile(root: HTMLElement, keyword: string): void {
     const needle = keyword.trim().toLowerCase();
-    for (const group of Array.from(root.querySelectorAll<HTMLElement>('.config-group'))) {
-      let visible = 0;
-      for (const row of Array.from(group.querySelectorAll<HTMLElement>('.config-item'))) {
-        const text = row.textContent?.toLowerCase() ?? '';
-        const hit = !needle || text.includes(needle);
-        row.classList.toggle('theme-settings-filtered', !hit);
-        if (hit && !row.classList.contains('fn__none')) visible += 1;
-      }
-      group.classList.toggle('fn__none', visible === 0);
+    for (const row of Array.from(root.querySelectorAll<HTMLElement>('.config-item'))) {
+      const text = row.textContent?.toLowerCase() ?? '';
+      row.classList.toggle('theme-settings-filtered', Boolean(needle) && !text.includes(needle));
     }
+    syncGroupEdges(root);
   }
 
   /** 搜索只过滤当前页签，和原生设置页一致。 */
@@ -387,10 +388,34 @@ export class SettingPanel {
     this.searchTerm = keyword;
     const needle = keyword.trim().toLowerCase();
     const pane = this.active ? this.panes.get(this.active) : null;
-    for (const row of Array.from(pane?.querySelectorAll<HTMLElement>('.config-item') ?? [])) {
+    if (!pane) return;
+    for (const row of Array.from(pane.querySelectorAll<HTMLElement>('.config-item'))) {
       const text = row.textContent?.toLowerCase() ?? '';
       row.classList.toggle('theme-settings-filtered', Boolean(needle) && !text.includes(needle));
     }
+    syncGroupEdges(pane);
+  }
+}
+
+/** 维护可见分组的显隐与首/尾标记：showWhen 或搜索藏掉首组后，下一个可见组仍拿组首间距。 */
+function syncGroupEdges(container: HTMLElement): void {
+  const groups = Array.from(container.children).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('config-group')
+  );
+  const visible = groups.filter((group) => {
+    const items = group.querySelector(':scope > .config-items');
+    const hasVisible = Array.from(items?.children ?? []).some(
+      (row) =>
+        row instanceof HTMLElement &&
+        !row.classList.contains('fn__none') &&
+        !row.classList.contains('theme-settings-filtered')
+    );
+    group.classList.toggle('fn__none', !hasVisible);
+    return hasVisible;
+  });
+  for (const group of groups) {
+    group.classList.toggle('config-group--first', group === visible[0]);
+    group.classList.toggle('config-group--last', group === visible[visible.length - 1]);
   }
 }
 

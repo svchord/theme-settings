@@ -15,7 +15,6 @@ import { ENV_TOOLBAR_MERGE } from '@/env';
 import type { ThemeConfig } from '@/config/types';
 
 const theme: ThemeConfig = {
-  title: 'Theme',
   tabs: [{ id: 'general', title: 'General', groups: [{ id: 'g', items: [] }] }],
   features: [{ id: 'ripple' }],
   texts: { a: 'A' },
@@ -46,11 +45,15 @@ describe('mergeConfigs', () => {
     expect(merged.tabs.map((tab) => tab.id)).toEqual(['__base__', 'general']);
   });
 
-  it('同 id 的 tab 用主题的，不重复追加', () => {
+  it('非保留的同 id 普通 tab 用主题的；__base__ 保留页签不能被主题替换', () => {
+    const customBase: ThemeConfig = { ...base, tabs: [{ id: 'shared', title: 'Base', groups: [] }] };
+    const replaced = mergeConfigs({ ...theme, tabs: [{ id: 'shared', title: 'Mine', groups: [] }] }, customBase);
+    expect(replaced.tabs).toEqual([{ id: 'shared', title: 'Mine', groups: [] }]);
+
     const same: ThemeConfig = { ...theme, tabs: [{ id: '__base__', title: 'Mine', groups: [] }] };
     const merged = mergeConfigs(same, base);
     expect(merged.tabs).toHaveLength(1);
-    expect(merged.tabs[0]?.title).toBe('Mine');
+    expect(merged.tabs[0]?.title).toBe('Built-in');
   });
 
   it('features 与 texts 取并集，同 id 主题覆盖内置', () => {
@@ -117,6 +120,14 @@ describe('mergeConfigs', () => {
       options: { selector: '.x' },
       when: { [TAB_STYLE_ITEM_ID]: TAB_STYLE_CHROME, [TAB_ANIM_ITEM_ID]: true },
     });
+  });
+
+  it('主题覆盖内置 feature 时，when 为 null 可清空继承的内置条件', () => {
+    const override: ThemeConfig = { ...theme, features: [{ id: 'dock-anim', when: null }] };
+    const merged = mergeConfigs(override, baseConfig);
+    const entry = merged.features?.find((feature) => feature.id === 'dock-anim');
+    expect(entry).toEqual({ id: 'dock-anim' });
+    expect(entry && 'when' in entry).toBe(false);
   });
 
   it('baseItemIds 只包含内置配置项', () => {

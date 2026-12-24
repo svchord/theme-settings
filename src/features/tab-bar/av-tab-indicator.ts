@@ -1,5 +1,6 @@
 import { motionTiming, spatialTrack } from '../motion';
 import { insertStyle, toDisposable } from '../../lifecycle';
+import { addDisposableListener } from '../../dom';
 import type { ThemeFeature } from '../types';
 
 /**
@@ -130,10 +131,9 @@ export const avTabIndicatorFeature: ThemeFeature = {
       const timer = window.setTimeout(finish, duration + 350);
     };
 
-    document.addEventListener('click', start, true);
+    disposables.add(addDisposableListener(document, 'click', start, true));
     disposables.add(
       toDisposable(() => {
-        document.removeEventListener('click', start, true);
         for (const { finish } of running.values()) finish();
       })
     );

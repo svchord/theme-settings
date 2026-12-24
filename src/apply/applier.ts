@@ -40,9 +40,10 @@ export class ThemeApplier {
         if (forced === undefined && !isVisible(item, config, values, env)) continue;
         const value = forced ?? resolveValue(item, values);
         // 显式选择动态风格时，默认种子也参与计算。
-        const schemeItem = rule.schemeFrom ? findItem(config, rule.schemeFrom) : undefined;
-        if (rule.schemeFrom && schemeItem?.type !== 'select') {
-          warnings.push(`"${item.id}" 引用的配色风格 "${rule.schemeFrom}" 不是下拉选项`);
+        const schemeFrom = rule.kind === 'palette' ? rule.schemeFrom : undefined;
+        const schemeItem = schemeFrom ? findItem(config, schemeFrom) : undefined;
+        if (schemeFrom && schemeItem?.type !== 'select') {
+          warnings.push(`"${item.id}" 引用的配色风格 "${schemeFrom}" 不是下拉选项`);
           continue;
         }
         const scheme = schemeItem ? effectiveValue(schemeItem, config, values, env) : undefined;
@@ -58,7 +59,7 @@ export class ThemeApplier {
             if (value === true) classes.add(rule.name);
             break;
           case 'palette': {
-            const generator = rule.generator ?? '';
+            const generator = rule.generator;
             const extension = this.paletteExtensions.get(generator);
             if (!extension) warnings.push(`"${item.id}" 使用未知的调色板生成器 "${generator}"`);
             else if (typeof value === 'string') {

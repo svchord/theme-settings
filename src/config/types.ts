@@ -6,15 +6,23 @@ export type I18nText = string | Record<string, string>;
 
 export type TextTable = Record<string, I18nText>;
 
-export interface ApplyRule {
-  kind: 'attribute' | 'class' | 'variable' | 'palette';
+export interface DomApplyRule {
+  kind: 'attribute' | 'class' | 'variable';
   name: string;
   on?: string;
   off?: string;
-  generator?: string;
+}
+
+export interface PaletteApplyRule {
+  kind: 'palette';
+  generator: string;
   schemeFrom?: string;
   tones?: number[];
 }
+
+export type ApplyRule = DomApplyRule | PaletteApplyRule;
+
+export type ConditionMap = Record<string, SettingValue | SettingValue[]>;
 
 export interface ConfigItem {
   id: string;
@@ -23,28 +31,19 @@ export interface ConfigItem {
   description?: I18nText;
   default: SettingValue;
   options?: Array<{ value: string; label: I18nText }>;
-  /** 内置开关可以只驱动 feature 的 when 条件。 */
+  /** 省略时只参与条件求值（驱动 showWhen / feature.when）；color 类型必须提供 palette apply。 */
   apply?: ApplyRule;
-  showWhen?: Record<string, SettingValue | SettingValue[]>;
+  showWhen?: ConditionMap;
   /**
    * 条件命中时控件禁用、行保留，并给出原因。
-   *
-   * 和 showWhen 的分工：showWhen 用于「这项当前完全不适用」，直接隐藏；disabledWhen
-   * 用于「用户需要知道它存在，只是暂时用不了」——藏起来就找不到了，禁用加说明才讲得清
-   * 为什么不可用、怎么恢复。reason 必填，禁用而不解释比不禁用更糟。
+   * showWhen 用于完全不适用时隐藏；disabledWhen 用于保留入口但说明暂时不可用的原因。
    */
   disabledWhen?: Array<{
-    when: Record<string, SettingValue | SettingValue[]>;
+    when: ConditionMap;
     reason: I18nText;
   }>;
-  /**
-   * 条件成立时强制使用这个值。
-   *
-   * 不写回存储：条件消失后用户原来的选择自动回来。用于「宿主开关关掉时，
-   * 某个选项必须退回另一套取值」这类约束，和 showWhen 配合使用——
-   * showWhen 负责隐藏，force 负责隐藏期间实际生效的值。
-   */
-  force?: { value: SettingValue; when: Record<string, SettingValue | SettingValue[]> };
+  /** 条件成立时强制使用这个值（不写回存储，条件消失后恢复原选择）。 */
+  force?: { value: SettingValue; when: ConditionMap };
 }
 
 export interface ConfigGroup {
@@ -62,12 +61,12 @@ export interface ConfigTab {
 
 export interface FeatureEntry {
   id: string;
-  when?: Record<string, SettingValue | SettingValue[]>;
+  /** 省略时继承内置 feature 的 when；null 表示显式清空内置条件（merge 后移除该字段）。 */
+  when?: ConditionMap | null;
   options?: Record<string, unknown>;
 }
 
 export interface ThemeConfig {
-  title?: I18nText;
   /** 数组而不是字典：schema 才能用 oneOf 给每个 feature 单独的严格结构。 */
   features?: FeatureEntry[];
   tabs: ConfigTab[];

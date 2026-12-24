@@ -19,6 +19,13 @@ export const ENV_PLATFORM = 'env.platform';
 
 const PLATFORMS = ['windows', 'linux', 'mac', 'android', 'ios', 'harmony'] as const;
 
+/** 条件表可引用的环境值及其合法取值，用于配置解析期拦截拼写错误。 */
+export const ENV_ALLOWED_VALUES: Readonly<Record<string, readonly (string | boolean)[]>> = {
+  [ENV_TOOLBAR_MERGE]: [true, false],
+  [ENV_THEME_MODE]: ['light', 'dark'],
+  [ENV_PLATFORM]: PLATFORMS,
+};
+
 /** 宿主的明暗写在 <html data-theme-mode>，值域 light / dark，切换时不重载页面。 */
 function readThemeMode(): string {
   if (typeof document === 'undefined') return 'light';

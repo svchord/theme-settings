@@ -64,33 +64,14 @@ export class DisposableStore implements IDisposable {
   }
 }
 
-/** 共享 <style> 的引用计数：多个使用方都释放后移除。 */
-const sharedStyles = new Map<string, { element: HTMLStyleElement; refs: number }>();
-
 /**
- * 注入一份按 id 共享的样式表，返回的 disposable 释放时减计数。
- * 计数归零才真正移除元素，避免多个实例互相抢。
+ * 注入一份本插件自有的 <style>，disposable 只移除自己创建的那个节点。
+ * 不接管页面已有的同 id 节点，避免清理时误删宿主或其他插件的样式。
  */
 export function insertStyle(id: string, css: string): IDisposable {
-  let entry = sharedStyles.get(id);
-  if (!entry) {
-    const existing = document.getElementById(id);
-    const element = existing instanceof HTMLStyleElement ? existing : document.createElement('style');
-    if (!existing) {
-      element.id = id;
-      document.head.append(element);
-    }
-    element.textContent = css;
-    entry = { element, refs: 0 };
-    sharedStyles.set(id, entry);
-  }
-  entry.refs += 1;
-
-  const current = entry;
-  return toDisposable(() => {
-    current.refs -= 1;
-    if (current.refs > 0) return;
-    sharedStyles.delete(id);
-    current.element.remove();
-  });
+  const element = document.createElement('style');
+  element.id = id;
+  element.textContent = css;
+  document.head.append(element);
+  return toDisposable(() => element.remove());
 }

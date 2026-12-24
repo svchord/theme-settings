@@ -1,4 +1,5 @@
 import { toDisposable } from '../lifecycle';
+import { addDisposableListener } from '../dom';
 import { motionTiming, spatialTrack } from './motion';
 import type { ThemeFeature } from './types';
 
@@ -284,12 +285,10 @@ export const previewZoomFeature: ThemeFeature = {
     };
 
     for (const element of root.querySelectorAll<HTMLElement>(selector)) warmSize(element);
-    document.addEventListener('click', onClick, true);
-    document.addEventListener('pointerover', onPointerOver, true);
+    disposables.add(addDisposableListener(document, 'click', onClick, true));
+    disposables.add(addDisposableListener(document, 'pointerover', onPointerOver, true));
     disposables.add(
       toDisposable(() => {
-        document.removeEventListener('click', onClick, true);
-        document.removeEventListener('pointerover', onPointerOver, true);
         for (const cancel of pending.values()) cancel();
         for (const element of running.keys()) stop(element);
         for (const placeholder of placeholders.values()) placeholder.remove();

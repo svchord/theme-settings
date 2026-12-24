@@ -1,6 +1,7 @@
 import { menuDuration, startFrom } from './motion';
 import { CLONE_ATTR, ENTERING_CLASS, CLOSING_CLASS, placeMenuOrigin, playMenuExit } from './menu-motion';
 import { toDisposable, type IDisposable } from '../lifecycle';
+import { addDisposableListener } from '../dom';
 
 /**
  * 通用插件浮层协议：节点标记 data-ts-popup="menu" 后使用宿主的菜单运动语言。
@@ -95,12 +96,24 @@ export function mountMenuPopups(): IDisposable {
     shown.add(el);
   };
 
+  const hasTrackedState = (el: HTMLElement) =>
+    entries.has(el) ||
+    origins.has(el) ||
+    shown.has(el) ||
+    leaving.has(el) ||
+    el.classList.contains(ENTERING_CLASS) ||
+    el.classList.contains(CLOSING_CLASS);
+
   const sync = (el: HTMLElement) => {
-    if (!el.matches(MENU_POPUP_SELECTOR) || el.hasAttribute(CLONE_ATTR) || leaving.has(el)) return;
+    if (!el.matches(MENU_POPUP_SELECTOR) || el.hasAttribute(CLONE_ATTR)) return;
+    /* 先处理隐藏：复用节点在 close 里置 visibility:hidden 时仍留在 DOM，必须走 reset
+       清掉 leaving。但只在有残留状态时才 reset——reset 会写内联样式，无条件重写在
+       MutationObserver 回调里会反复触发 style 记录形成微任务死循环。 */
     if (!isVisible(el)) {
-      if (entries.has(el) || shown.has(el)) reset(el);
+      if (hasTrackedState(el)) reset(el);
       return;
     }
+    if (leaving.has(el)) return;
     if (!entries.has(el) && !shown.has(el)) startEntry(el);
   };
 
@@ -121,11 +134,12 @@ export function mountMenuPopups(): IDisposable {
     attributeFilter: ['class', 'style', 'hidden', 'data-ts-popup'],
   });
 
+  let disposed = false;
   const onClose = (event: Event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
     const popup = target.closest<HTMLElement>(MENU_POPUP_SELECTOR);
-    if (!popup || !isVisible(popup)) return;
+    if (!popup || !isVisible(popup) || leaving.has(popup)) return;
     const close = (event as CustomEvent<MenuPopupCloseDetail>).detail?.close;
     if (typeof close !== 'function') return;
 
@@ -134,6 +148,8 @@ export function mountMenuPopups(): IDisposable {
       preserveInlineStyle: true,
       onFinish: () => {
         if (finish) exits.delete(finish);
+        leaving.delete(popup);
+        if (!disposed && popup.isConnected) sync(popup);
       },
     });
     if (!exit) return;
@@ -145,12 +161,13 @@ export function mountMenuPopups(): IDisposable {
     leaving.add(popup);
     close();
   };
-  document.addEventListener(MENU_POPUP_CLOSE_EVENT, onClose, true);
+  const closeListener = addDisposableListener(document, MENU_POPUP_CLOSE_EVENT, onClose, true);
   document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR).forEach(sync);
 
   return toDisposable(() => {
+    disposed = true;
     observer.disconnect();
-    document.removeEventListener(MENU_POPUP_CLOSE_EVENT, onClose, true);
+    closeListener.dispose();
     for (const el of [...entries.keys()]) reset(el);
     for (const finish of [...exits]) finish();
     for (const el of document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR)) {

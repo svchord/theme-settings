@@ -68,6 +68,29 @@ describe('loadThemeConfig', () => {
     expect(result.warnings[0]).toContain('500');
   });
 
+  it('配置请求超时中止并返回告警，不永久卡住会话', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: RequestInfo | URL, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            })
+        )
+      );
+      const pending = loadThemeConfig('Slow');
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+      expect(result.config).toBeNull();
+      expect(result.warnings.join('')).toContain('aborted');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('配置缺失时返回空结果', async () => {
     vi.stubGlobal(
       'fetch',

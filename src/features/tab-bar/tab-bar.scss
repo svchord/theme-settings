@@ -10,11 +10,8 @@
  * 自定义变量，换到任何主题都按该主题自己的配色渲染，不需要主题配合。
  */
 
-/* 思源用内联 style 把按钮条的最小宽度写死成两个按钮之和（56px），它不知道
-   我们右侧加了 8px 内距。页签一多，按钮条被压到 56px，扣掉内距只剩 48px，
-   .item--readonly 的 overflow:hidden 就把下拉按钮裁掉 8px。
-   内联样式只能用 !important 盖。chrome 需要 56+8=64。
-   classic 下的同名规则在主题里（本文件在 classic 下不加载）。 */
+/* 思源用内联 style 把按钮条最小宽度写死成 56px（两个按钮），不含右侧 8px 内距与间距。
+   页签一多按钮条被压回 56px 会裁掉下拉按钮；内联值只能用 !important 覆盖。 */
 #layouts .layout__center .layout-tab-bar--readonly {
   min-width: 72px !important;
 }
@@ -38,10 +35,9 @@
   @apply box-border bg-transparent border-b-0 gap-[6px] h-full py-0 relative;
 
   &:not(.layout-tab-bar--readonly) {
-    /* flex-none 是 0 0 auto（不收缩），这里要的是 0 1 auto（可收缩）：
-       页签多到溢出时两者行为不同，工具类表达不了，只能手写。 */
+    /* 页签多到溢出时必须可收缩，显式写 0 1 auto（flex-none 是不可收缩的 0 0 auto）。 */
     @apply w-max min-w-0 max-w-full px-[20px];
-    flex: 0 auto;
+    flex: 0 1 auto;
   }
 
   .item {
@@ -53,7 +49,7 @@
     @apply z-1 box-border w-[200px] min-w-0 max-w-[200px] h-[35px] min-h-[35px]
            text-on-surface bg-transparent self-end
            gap-[2px] m-0 pt-[1px] pb-[4px] relative overflow-hidden;
-    flex: 0 auto;
+    flex: 0 1 auto;
     border-radius: 10px 10px 0 0;
 
     &:not(.item--pin):not(.item--readonly) {

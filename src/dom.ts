@@ -1,17 +1,17 @@
 import { toDisposable, type IDisposable } from './lifecycle';
 
 /*
- * DOM 事件监听的可销毁封装，照 VS Code 的 dom.ts。
- *
- * 不用 AbortSignal：那会成为第二套清理机制，和 DisposableStore 并行，
- * 很容易一半监听靠 signal、一半靠 store，漏掉哪边都不报错。
+ * feature 内的 DOM 监听统一返回 IDisposable，交给 DisposableStore 集中回收，
+ * 避免 feature 里一部分监听靠 disposable、一部分手写 removeEventListener 漏清理。
+ * 一次性自包含浮层可用 AbortController 批量解绑自己的监听，不进 feature 的 store。
  */
-export function addDisposableListener(
+export function addDisposableListener<E extends Event = Event>(
   node: EventTarget,
   type: string,
-  handler: (event: Event) => void,
+  handler: (event: E) => void,
   options?: boolean | AddEventListenerOptions
 ): IDisposable {
-  node.addEventListener(type, handler, options);
-  return toDisposable(() => node.removeEventListener(type, handler, options));
+  const listener = handler as (event: Event) => void;
+  node.addEventListener(type, listener, options);
+  return toDisposable(() => node.removeEventListener(type, listener, options));
 }

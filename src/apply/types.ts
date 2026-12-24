@@ -1,7 +1,7 @@
-import type { ApplyRule } from '../config/types';
+import type { PaletteApplyRule } from '../config/types';
 
-/** 处理某个 ApplyRule 的 palette generator；核心不依赖具体的色彩体系。 */
+/** 处理 palette apply 的 generator；核心不依赖具体的色彩体系。 */
 export interface PaletteExtension {
   id: string;
-  generate(seed: string, rule: ApplyRule, scheme?: string, dark?: boolean): string;
+  generate(seed: string, rule: PaletteApplyRule, scheme?: string, dark?: boolean): string;
 }

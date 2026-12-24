@@ -1,4 +1,5 @@
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
+import { pointerOriginFor, trackMenuPointer } from './menu-motion';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import popupAnimCss from './popup-anim.scss?inline';
@@ -123,11 +124,6 @@ function patchDialogDestroy(instance: DialogLike): void {
 
 type State = 'hidden' | 'shown' | 'closing';
 
-/** 指针落点，进场时用它算缩放中心（和 menu-anim 同一套规则）。 */
-let pointerX = 0;
-let pointerY = 0;
-let pointerKnown = false;
-
 /**
  * 进场时的静止几何。动画没演完时再量，rect 已经含了 scale，和布局尺寸对不上。
  * 所以按 offsetWidth/offsetHeight 判断有没有被缩放：没缩放就信实时值（浮层可能挪过位置），
@@ -143,12 +139,8 @@ function rectOf(el: HTMLElement): DOMRect {
 
 /** 缩放中心是指针落点（相对元素左上角的像素），不是四选一的角。 */
 function placeOrigin(el: HTMLElement): void {
-  if (!pointerKnown) return;
-  const rect = rectOf(el);
-  if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return;
-  const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
-  const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
-  el.style.transformOrigin = `${x}px ${y}px`;
+  const origin = pointerOriginFor(rectOf(el));
+  if (origin) el.style.transformOrigin = origin;
 }
 
 const states = new WeakMap<HTMLElement, State>();
@@ -360,17 +352,7 @@ export const popupAnimFeature: ThemeFeature = {
   mount(context) {
     context.disposables.add(insertStyle('theme-settings-popup-anim', popupAnimCss));
 
-    /* 捕获阶段记指针：宿主的菜单/弹窗处理器会 stopPropagation，
-     * 冒泡阶段收不到。和 menu-anim 用同一份落点规则，两套动画起点才一致。 */
-    const trackPointer = (event: Event): void => {
-      const pointer = event as PointerEvent;
-      if (typeof pointer.clientX !== 'number') return;
-      pointerX = pointer.clientX;
-      pointerY = pointer.clientY;
-      pointerKnown = true;
-    };
-    document.addEventListener('pointermove', trackPointer, true);
-    document.addEventListener('pointerdown', trackPointer, true);
+    const stopTrackPointer = trackMenuPointer();
 
     /* 对话框的进出场不走观察器：进场在构造那一刻拿实例，退场在 destroy 里接管。
      * 观察器只负责宿主自己隐藏/显示的那批浮层和 .av__panel。 */
@@ -431,9 +413,7 @@ export const popupAnimFeature: ThemeFeature = {
       toDisposable(() => {
         disposed = true;
         observer.disconnect();
-        document.removeEventListener('pointermove', trackPointer, true);
-        document.removeEventListener('pointerdown', trackPointer, true);
-        pointerKnown = false;
+        stopTrackPointer();
         for (const release of panelsInUse.values()) release();
         for (const finish of finishers.values()) finish();
         restoreDialogs?.();

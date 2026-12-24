@@ -170,7 +170,7 @@ export const installProgressFeature: ThemeFeature = {
     const tracked = new Map<HTMLElement, IDisposable>();
 
     const add = (button: HTMLElement) => {
-      if (!tracked.has(button) && !button.closest('.' + INDICATOR_CLASS)) tracked.set(button, mountIndicator(button));
+      if (!tracked.has(button)) tracked.set(button, mountIndicator(button));
     };
     const scan = (node: HTMLElement) => {
       if (node.matches(selector)) add(node);

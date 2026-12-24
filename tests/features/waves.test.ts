@@ -105,6 +105,43 @@ it('短按释放立即补足透明度，扩张结束才淡出，旧回调不干�
   expect(surface.matches('.pressed,.released')).toBe(false);
 });
 
+it('水波纹卸载还原插件写入的内联样式，不覆盖宿主后来改写的值', () => {
+  const plain = document.createElement('button');
+  plain.className = 'b3-button';
+  const custom = document.createElement('button');
+  custom.className = 'b3-button';
+  custom.style.cssText = 'position:absolute;overflow:visible';
+  document.body.append(plain, custom);
+  rippleFeature.mount(context);
+  for (const el of [plain, custom]) el.dispatchEvent(new PointerEvent('pointerenter', { isPrimary: true }));
+  expect(plain.style.position).toBe('relative');
+  expect(plain.style.overflow).toBe('hidden');
+  expect(custom.style.position).toBe('absolute');
+
+  plain.style.position = 'fixed';
+  disposables.clear();
+  expect(plain.style.position).toBe('fixed');
+  expect(plain.style.overflow).toBe('');
+  expect(plain.classList.contains('theme-ripple-host')).toBe(false);
+  expect(custom.style.position).toBe('absolute');
+  expect(custom.style.overflow).toBe('visible');
+});
+
+it('水波纹宿主节点移出 DOM 后主动回收 surface 与内联样式', async () => {
+  const item = document.createElement('div');
+  item.className = 'b3-menu__item';
+  document.body.append(item);
+  rippleFeature.mount(context);
+  item.dispatchEvent(new PointerEvent('pointerenter', { isPrimary: true }));
+  expect(item.querySelector('.theme-ripple-surface')).not.toBeNull();
+
+  item.remove();
+  await Promise.resolve();
+  expect(item.style.position).toBe('');
+  expect(item.style.overflow).toBe('');
+  expect(item.querySelector('.theme-ripple-surface')).toBeNull();
+});
+
 it('触摸滚动判定期间卸载不会延迟启动波纹', () => {
   vi.useFakeTimers();
   const button = document.createElement('button');

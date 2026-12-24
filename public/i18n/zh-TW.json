@@ -1,0 +1,25 @@
+{
+  "noConfig": {
+    "title": "目前主題未提供 theme-setting.json",
+    "description": "目前僅顯示插件內建設定。新增該檔案後重新開啟面板即可載入。目前主題：{theme}"
+  },
+  "noTheme": {
+    "title": "未識別到目前主題",
+    "description": "找不到目前主題樣式表，主題專屬設定暫不可用。"
+  },
+  "loading": "正在讀取主題設定…",
+  "warnings": "有 {count} 條設定或功能警告，詳情如下。",
+  "storageError": "設定儲存異常",
+  "settings": {
+    "title": "主題設定",
+    "reset": "重設",
+    "search": "搜尋…",
+    "color": {
+      "hue": "色相",
+      "chroma": "彩度",
+      "tone": "明度",
+      "confirm": "確定"
+    }
+  },
+  "commandOpen": "開啟主題設定"
+}

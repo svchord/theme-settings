@@ -1,4 +1,4 @@
-import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
+import type { ConditionMap, ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { allItems } from '../config/parse';
 import { ENV_PREFIX } from '../env';
 import { isHexColor } from '../config/util';
@@ -30,7 +30,7 @@ export function findItem(config: ThemeConfig, id: string): ConfigItem | undefine
  * 否则属性写的是 classic、feature 却还按 chrome 挂着，两边对不上。
  */
 export function matchesWhen(
-  when: Record<string, SettingValue | SettingValue[]>,
+  when: ConditionMap,
   config: ThemeConfig,
   values: SettingValues,
   env: SettingValues,
@@ -70,7 +70,8 @@ function effectiveValueIn(
   env: SettingValues,
   stack: ReadonlySet<string>
 ): SettingValue {
-  return forcedValueIn(item, config, values, env, stack) ?? resolveValue(item, values);
+  const forced = forcedValueIn(item, config, values, env, stack);
+  return forced === undefined ? resolveValue(item, values) : resolveValue(item, { [item.id]: forced });
 }
 
 /**

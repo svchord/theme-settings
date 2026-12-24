@@ -1,9 +1,15 @@
 {
   "noConfig": {
-    "title": "当前主题没有提供配置",
-    "description": "在主题目录下放置 theme-setting.json 后重新打开这个面板。当前主题：{theme}"
+    "title": "当前主题未提供 theme-setting.json",
+    "description": "当前仅显示插件内置设置。添加该文件后重新打开面板即可加载。当前主题：{theme}"
   },
-  "warnings": "有 {count} 项配置被跳过，请检查主题目录下的 theme-setting.json。",
+  "noTheme": {
+    "title": "未识别到当前主题",
+    "description": "找不到当前主题样式表，主题专属设置暂不可用。"
+  },
+  "loading": "正在读取主题配置…",
+  "warnings": "有 {count} 条配置或功能警告，详情如下。",
+  "storageError": "设置存储异常",
   "settings": {
     "title": "主题设置",
     "reset": "重置",
@@ -12,7 +18,6 @@
       "hue": "色相",
       "chroma": "彩度",
       "tone": "明度",
-      "hex": "种子色",
       "confirm": "确定"
     }
   },

@@ -1,9 +1,15 @@
 {
   "noConfig": {
-    "title": "This theme ships no settings",
-    "description": "Add a theme-setting.json next to theme.json in the theme folder, then reopen this panel. Current theme: {theme}"
+    "title": "This theme does not provide theme-setting.json",
+    "description": "Only built-in settings are shown. Add the file and reopen this panel to load it. Current theme: {theme}"
   },
-  "warnings": "{count} setting(s) were skipped; check theme-setting.json in the theme folder.",
+  "noTheme": {
+    "title": "Current theme not detected",
+    "description": "The theme stylesheet could not be found. Theme-specific settings are unavailable."
+  },
+  "loading": "Loading theme settings…",
+  "warnings": "{count} configuration or feature warning(s); see details below.",
+  "storageError": "Settings storage error",
   "settings": {
     "title": "Theme settings",
     "reset": "Reset",
@@ -12,7 +18,6 @@
       "hue": "Hue",
       "chroma": "Chroma",
       "tone": "Tone",
-      "hex": "Seed color",
       "confirm": "OK"
     }
   },

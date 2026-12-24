@@ -20,7 +20,7 @@ export function migrateColorScheme(store: Store, theme: string | null, config: T
   const local = store[theme];
   for (const seed of allItems(config)) {
     const rule = seed.apply;
-    if (rule?.generator !== 'm3' || !rule.schemeFrom) continue;
+    if (rule?.kind !== 'palette' || rule.generator !== 'm3' || !rule.schemeFrom) continue;
     const id = rule.schemeFrom;
     if (local[id] !== undefined && local[id] !== 'auto') continue;
     const style = findItem(config, id);

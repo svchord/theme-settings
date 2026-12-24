@@ -21,9 +21,24 @@ export function themeNameFromHref(href: string | null): string | null {
   }
 }
 
+export const CONFIG_FETCH_TIMEOUT_MS = 10_000;
+
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error(`请求超时（${CONFIG_FETCH_TIMEOUT_MS}ms）`)),
+    CONFIG_FETCH_TIMEOUT_MS
+  );
+  try {
+    return await fetch(url, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchJson(url: string): Promise<unknown | null> {
   try {
-    const response = await fetch(url, { cache: 'no-store' });
+    const response = await fetchWithTimeout(url);
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -35,7 +50,7 @@ export async function loadThemeConfig(themeName: string): Promise<LoadResult> {
   const textsPromise = fetchJson(textUrl(themeName));
   let response: Response;
   try {
-    response = await fetch(configUrl(themeName), { cache: 'no-store' });
+    response = await fetchWithTimeout(configUrl(themeName));
   } catch (error) {
     return { config: null, warnings: [`读取主题配置失败：${String(error)}`] };
   }

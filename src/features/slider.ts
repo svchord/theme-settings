@@ -21,7 +21,7 @@ const ENHANCED_CLASS = 'theme-slider--enhanced';
 const TRACK_CLASS = 'theme-slider-track';
 const OWNER_ATTRIBUTE = 'data-slider-owner';
 /** 按住拖动期间挂在 input 上：CSS 靠它压住按压态。 */
-const DraggingClass = 'theme-slider--dragging';
+const DRAGGING_CLASS = 'theme-slider--dragging';
 
 /** 原生 range 的 min/max 可能为空，按 HTML 默认值处理。 */
 function ratioOf(input: HTMLInputElement): number {
@@ -212,7 +212,7 @@ export const sliderFeature: ThemeFeature = {
       if (dragFrame !== 0) cancelAnimationFrame(dragFrame);
       dragFrame = 0;
       if (dragInput) {
-        dragInput.classList.remove(DraggingClass);
+        dragInput.classList.remove(DRAGGING_CLASS);
         sync(dragInput);
       }
       dragInput = null;
@@ -226,7 +226,7 @@ export const sliderFeature: ThemeFeature = {
       if (!(event.target instanceof HTMLInputElement) || !matches(event.target)) return;
       stopDrag();
       dragInput = event.target;
-      dragInput.classList.add(DraggingClass);
+      dragInput.classList.add(DRAGGING_CLASS);
       dragFrame = requestAnimationFrame(tickDrag);
     };
     disposables.add(addDisposableListener(root, 'pointerdown', onPointerDown, { capture: true }));

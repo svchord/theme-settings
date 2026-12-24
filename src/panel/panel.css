@@ -43,6 +43,10 @@
   display: none !important;
 }
 
+.theme-settings-message {
+  white-space: pre-line;
+}
+
 /*
  * disabledWhen 命中：行保留、控件禁用、原因在描述下面（.config-item--disabled 只是
  * 状态标记，给测试和后续样式用）。
@@ -52,8 +56,3 @@
  * 换主题就错。宿主自己也是这么做的（只把 input/select 置 disabled，标题不动）。
  * 禁用感由控件本身的 :disabled 外观和下面那行原因承担。
  */
-
-/* showWhen 把一组内的 row 全部隐藏时，连分组标题和卡片一起隐藏。 */
-.config-group:not(:has(.config-item:not(.fn__none):not(.theme-settings-filtered))) {
-  display: none !important;
-}

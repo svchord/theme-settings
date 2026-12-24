@@ -95,6 +95,60 @@ describe('SettingPanel 开关状态', () => {
     expect(document.querySelector('.b3-list-item--focus')?.getAttribute('data-name')).toBe('__base__');
   });
 
+  it('首组全部隐藏时整组隐藏，下一个可见组拿到首/尾标记', () => {
+    const panel = new SettingPanel({ title: '设置' });
+    const row1 = document.createElement('div');
+    row1.className = 'config-item';
+    const row2 = document.createElement('div');
+    row2.className = 'config-item';
+    panel.setTabs([
+      {
+        id: 'main',
+        title: 'Main',
+        groups: [
+          { id: 'g1', items: [row1] },
+          { id: 'g2', items: [row2] },
+        ],
+      },
+    ]);
+    try {
+      panel.open();
+      row1.classList.add('fn__none');
+      panel.refreshFilter();
+      const groups = document.querySelectorAll<HTMLElement>('.config-group');
+      expect(groups[0].classList.contains('fn__none')).toBe(true);
+      expect(groups[0].classList.contains('config-group--first')).toBe(false);
+      expect(groups[1].classList.contains('fn__none')).toBe(false);
+      expect(groups[1].classList.contains('config-group--first')).toBe(true);
+      expect(groups[1].classList.contains('config-group--last')).toBe(true);
+    } finally {
+      panel.destroy();
+    }
+  });
+
+  it('移动抽屉支持 Esc 关闭并解绑键盘监听', () => {
+    document.documentElement.dataset.frontend = 'mobile';
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.useFakeTimers();
+    const panel = makePanel();
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    try {
+      panel.open();
+      const drawer = document.querySelector<HTMLElement>('.side-panel--all')!;
+      expect(drawer.isConnected).toBe(true);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(drawer.isConnected).toBe(false);
+      expect(removeSpy.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
+      expect(panel.isOpen()).toBe(false);
+    } finally {
+      panel.destroy();
+      delete document.documentElement.dataset.frontend;
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('refresh 保住当前页签，不跳回第一个', () => {
     const panel = makePanel(['a', 'b']);
     panel.open();

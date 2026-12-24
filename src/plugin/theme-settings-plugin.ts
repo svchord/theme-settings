@@ -7,9 +7,9 @@ import type { ThemeConfig } from '../config/types';
 import { insertStyle } from '../lifecycle';
 import { motionDefaults } from '../features/motion';
 import { FeatureManager } from '../features/manager';
-import { paletteExtensions, themeFeatures } from '../features/registry';
+import { paletteExtensions, featureRegistry } from '../features/registry';
 import { createMessageRow, createSettingRows, type SettingRowsHandle } from '../panel/rows';
-import { SettingPanel, type PanelTab } from '../panel/panel';
+import { SettingPanel, type PanelGroup, type PanelTab } from '../panel/panel';
 import { loadStore, saveStore } from '../store';
 import { ThemeSession } from './theme-session';
 import { currentLang, currentThemeName, watchThemeChange } from './theme-watcher';
@@ -21,9 +21,10 @@ export default class ThemeSettingsPlugin extends Plugin {
   private panel: SettingPanel | null = null;
   private settingRows: SettingRowsHandle[] = [];
   private applier = new ThemeApplier(document.documentElement, paletteExtensions);
-  private featureManager = new FeatureManager(document.documentElement, themeFeatures);
+  private featureManager = new FeatureManager(document.documentElement, featureRegistry);
   private panelConfig: ThemeConfig | null = null;
   private panelWarnings = '';
+  private panelStorageWarning = '';
   private stopThemeWatch?: () => void;
   private stopEnvWatch?: () => void;
 
@@ -33,7 +34,7 @@ export default class ThemeSettingsPlugin extends Plugin {
       title: this.t('settings.title'),
       searchPlaceholder: this.t('settings.search'),
     });
-    this.session = new ThemeSession({
+    const session = new ThemeSession({
       getThemeName: currentThemeName,
       getEnvValues: readEnv,
       loadStore: () => loadStore(this),
@@ -46,13 +47,13 @@ export default class ThemeSettingsPlugin extends Plugin {
       },
       changed: () => this.syncPanel(),
     });
-    this.stopThemeWatch = watchThemeChange(() => void this.session?.refresh(true));
-    this.stopEnvWatch = watchEnv((env) => this.session?.updateEnv(env));
-    await this.session.init();
-    if (!this.session) return;
-    // 入口是顶部图标，不走宿主的插件设置入口（那里只能打开 Setting 生成的扁平面板）。
+    this.session = session;
+    this.stopThemeWatch = watchThemeChange(() => void session.refresh(true));
+    this.stopEnvWatch = watchEnv((env) => session.updateEnv(env));
+    /* 入口先挂载，首次配置请求慢或超时都不能让设置入口消失。 */
     this.mountEntry();
     this.addCommand({ langKey: 'commandOpen', callback: () => this.openPanel() });
+    await session.init();
   }
 
   async onDataChanged() {
@@ -73,6 +74,8 @@ export default class ThemeSettingsPlugin extends Plugin {
     this.session = null;
     this.settingRows = [];
     this.panelConfig = null;
+    this.panelWarnings = '';
+    this.panelStorageWarning = '';
     this.applier.reset();
     await session?.dispose();
   }
@@ -83,7 +86,7 @@ export default class ThemeSettingsPlugin extends Plugin {
       this.buildPanel();
       this.panel.open();
     }
-    this.session.retryFailures();
+    this.session.onPanelOpen();
   }
 
   private mountEntry(): void {
@@ -98,7 +101,11 @@ export default class ThemeSettingsPlugin extends Plugin {
   private syncPanel(): void {
     if (!this.session || !this.panel?.isOpen()) return;
     const session = this.session;
-    if (this.panelConfig !== session.currentConfig || this.panelWarnings !== session.currentWarnings.join('；')) {
+    if (
+      this.panelConfig !== session.currentConfig ||
+      this.panelWarnings !== session.currentWarnings.join('\n') ||
+      this.panelStorageWarning !== session.currentStorageWarning
+    ) {
       this.buildPanel();
       this.panel.refresh();
       return;
@@ -112,23 +119,27 @@ export default class ThemeSettingsPlugin extends Plugin {
     if (!this.panel || !session) return;
     const config = session.currentConfig;
     const warnings = session.currentWarnings;
+    const storageWarning = session.currentStorageWarning;
     this.panelConfig = config;
-    this.panelWarnings = warnings.join('；');
+    this.panelWarnings = warnings.join('\n');
+    this.panelStorageWarning = storageWarning;
     this.settingRows = [];
 
+    const warningGroups: PanelGroup[] = [];
+    if (warnings.length) {
+      warningGroups.push({
+        items: [createMessageRow(this.t('warnings').replace('{count}', String(warnings.length)), warnings.join('\n'))],
+      });
+    }
+    if (storageWarning) warningGroups.push({ items: [createMessageRow(this.t('storageError'), storageWarning)] });
+
     if (!config) {
-      const items = [
-        createMessageRow(
-          this.t('noConfig.title'),
-          this.t('noConfig.description').replace('{theme}', currentThemeName() ?? '')
-        ),
-      ];
-      if (warnings.length) {
-        items.push(
-          createMessageRow(this.t('warnings').replace('{count}', String(warnings.length)), this.panelWarnings)
-        );
-      }
-      this.panel.setTabs([{ id: 'main', title: this.t('settings.title'), groups: [{ items }] }]);
+      const statusRow = session.isLoadingConfig
+        ? createMessageRow(this.t('loading'))
+        : createMessageRow(this.t('noTheme.title'), this.t('noTheme.description'));
+      this.panel.setTabs([
+        { id: 'main', title: this.t('settings.title'), groups: [{ items: [statusRow] }, ...warningGroups] },
+      ]);
       return;
     }
 
@@ -159,13 +170,23 @@ export default class ThemeSettingsPlugin extends Plugin {
       }),
     }));
 
-    if (warnings.length) {
-      const warning = createMessageRow(
-        this.t('warnings').replace('{count}', String(warnings.length)),
-        this.panelWarnings
-      );
-      if (tabs[0]) tabs[0] = { ...tabs[0], groups: [{ items: [warning] }, ...tabs[0].groups] };
-    }
+    const themeName = currentThemeName();
+    const noticeGroups: PanelGroup[] =
+      !session.hasThemeConfig && themeName
+        ? [
+            {
+              items: [
+                createMessageRow(
+                  this.t('noConfig.title'),
+                  this.t('noConfig.description').replace('{theme}', themeName)
+                ),
+              ],
+            },
+          ]
+        : [];
+    const prepend = [...noticeGroups, ...warningGroups];
+    if (prepend.length && tabs[0]) tabs[0] = { ...tabs[0], groups: [...prepend, ...tabs[0].groups] };
+    else if (prepend.length) tabs.push({ id: 'messages', title: this.t('settings.title'), groups: prepend });
     this.panel.setTabs(tabs);
   }
 

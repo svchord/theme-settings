@@ -211,6 +211,47 @@ it('通用浮层关闭后源节点延迟卸载不会重新触发入场', async (
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('通用浮层原位隐藏后复用重开能重新播放进场', async () => {
+  menuAnimFeature.mount(context);
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+  const popup = document.createElement('div');
+  popup.setAttribute('data-ts-popup', 'menu');
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+  document.body.append(popup);
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(true);
+
+  popup.dispatchEvent(
+    new CustomEvent('ts-popup-close', {
+      bubbles: true,
+      cancelable: true,
+      detail: {
+        close: () => {
+          popup.style.visibility = 'hidden';
+        },
+      },
+    })
+  );
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(false);
+
+  // 已隐藏的干净节点后续再发生无关样式变更时不能反复 reset 写内联样式（真实浏览器会因此死循环）。
+  popup.style.visibility = 'hidden';
+  await Promise.resolve();
+  const removePropertySpy = vi.spyOn(CSSStyleDeclaration.prototype, 'removeProperty');
+  popup.style.opacity = '0.5';
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(removePropertySpy).not.toHaveBeenCalled();
+  removePropertySpy.mockRestore();
+
+  popup.style.visibility = 'visible';
+  await Promise.resolve();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(true);
+  disposables.clear();
+  expect(popup.classList.contains('theme-menu--entering')).toBe(false);
+});
+
 it('通用浮层退场克隆沿用祖先层叠上下文的 z-index', async () => {
   menuAnimFeature.mount(context);
   const layer = document.createElement('div');

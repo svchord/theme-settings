@@ -7,7 +7,7 @@ const ACTIONS_ATTR = 'data-theme-dialog-actions';
 
 /**
  * 弹窗 → 主题 id。按顺序匹配，先命中先用；同一条弹窗只会得到一个 id。
- * 这些值被 src/patterns/dialog/*.scss 直接引用，增删要同步主题。
+ * 这些值被配套主题仓库的 src/patterns/dialog/*.scss 直接引用，增删要同步主题。
  *
  * 锚点必须来自宿主的硬编码结构（data-key / 元素 id / 语义 class / 独特 data-type），
  * 不能用标题文本——标题取自 window.siyuan.languages，切换界面语言就会变。

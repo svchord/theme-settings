@@ -1,10 +1,9 @@
 import { themeNameFromHref } from '../config/load';
 
 /**
- * 思源给主题 <link> 用了两个 id：第三方主题是 themeStyle，默认主题（daylight /
- * midnight）是 themeDefaultStyle，两者按当前主题互斥替换。只认前者的话，切到
- * 默认主题时这里会返回 null，配置被判为不存在、所有 feature 被 cleanup，
- * 插件等于整个失效。
+ * 第三方主题 link 的 id 是 themeStyle，默认主题 link 是 themeDefaultStyle。
+ * 第三方主题生效时两者可能同时存在于 head（daylight 节点常驻、themeStyle 在前），
+ * 因此优先取 themeStyle；切到默认主题移除 themeStyle 后回落 themeDefaultStyle。
  */
 const THEME_LINK_IDS = ['themeStyle', 'themeDefaultStyle'];
 

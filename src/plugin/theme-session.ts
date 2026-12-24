@@ -32,6 +32,9 @@ export class ThemeSession {
   private generation = 0;
   private disposed = false;
   private configFailed = false;
+  private themeConfigPresent = false;
+  private configLoading = true;
+  private rawConfigJson: string | null | undefined;
 
   constructor(private readonly host: ThemeSessionHost) {}
 
@@ -48,7 +51,19 @@ export class ThemeSession {
   }
 
   get currentWarnings(): readonly string[] {
-    return [...this.configWarnings, ...this.applyWarnings, ...(this.storeWarning ? [this.storeWarning] : [])];
+    return [...this.configWarnings, ...this.applyWarnings];
+  }
+
+  get currentStorageWarning(): string {
+    return this.storeWarning;
+  }
+
+  get hasThemeConfig(): boolean {
+    return this.themeConfigPresent;
+  }
+
+  get isLoadingConfig(): boolean {
+    return this.configLoading;
   }
 
   async init(): Promise<void> {
@@ -73,27 +88,35 @@ export class ThemeSession {
     const generation = ++this.generation;
     const name = this.host.getThemeName();
     if (!force && name === this.themeName && this.config && !this.configFailed) {
+      this.configLoading = false;
       this.updateEnv();
       return;
     }
 
+    this.configLoading = true;
     if (name !== this.themeName && this.pending.size) await this.flush();
     if (generation !== this.generation) return;
     const result = name ? await this.host.loadConfig(name) : null;
     if (generation !== this.generation || name !== this.host.getThemeName()) return;
 
-    /* 主题名、配置必须同时切换，否则下一次刷新可能把旧配置当成新主题的缓存。 */
+    /* 主题名、配置必须同时切换；内容未变时复用 config 引用，避免重开面板后重建 DOM 打断焦点。 */
     this.configWarnings = result?.warnings ?? [];
     this.configFailed = !result?.config && this.configWarnings.length > 0;
-    if (name !== this.themeName || !this.config || !this.configFailed) {
+    const rawJson = result?.config ? JSON.stringify(result.config) : null;
+    const keepStale = this.configFailed && name === this.themeName && this.config !== null;
+    if (!keepStale && (!this.config || rawJson !== this.rawConfigJson)) {
       this.config = result ? mergeConfigs(result.config) : null;
+      this.rawConfigJson = rawJson;
+      this.themeConfigPresent = result?.config != null;
     }
     this.themeName = name;
     this.restoreValues();
   }
 
-  retryFailures(): void {
-    if (this.configFailed) void this.refresh(true);
+  /** 每次打开面板重读主题 JSON，外部新增/修改配置无需切主题即可生效；同时恢复未完成的存储读写。 */
+  onPanelOpen(): void {
+    if (this.disposed) return;
+    void this.refresh(true);
     if (this.storeWarning && this.pending.size) void this.flush();
     else if (!this.loaded) void this.reload();
   }
@@ -173,6 +196,7 @@ export class ThemeSession {
   }
 
   private restoreValues(): void {
+    this.configLoading = false;
     this.store = migrateColorScheme(this.store, this.themeName, this.config);
     this.values = themeValues(this.snapshot(), this.themeName, this.config, BASE_IDS);
     this.updateEnv();

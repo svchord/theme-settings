@@ -13,6 +13,7 @@ export const MIN_SIZE = 8;
 
 let pointerX = 0;
 let pointerY = 0;
+let pointerKnown = false;
 
 /** 捕获阶段记指针：宿主菜单处理器可能 stopPropagation，冒泡阶段收不到。 */
 export function trackMenuPointer(): () => void {
@@ -21,6 +22,7 @@ export function trackMenuPointer(): () => void {
     if (typeof pointer.clientX !== 'number') return;
     pointerX = pointer.clientX;
     pointerY = pointer.clientY;
+    pointerKnown = true;
   };
   document.addEventListener('pointermove', listener, true);
   document.addEventListener('pointerdown', listener, true);
@@ -30,6 +32,14 @@ export function trackMenuPointer(): () => void {
   };
 }
 
+/** 指针相对目标盒的落点；尚未发生指针事件或盒子太小时返回 null。 */
+export function pointerOriginFor(rect: DOMRect): string | null {
+  if (!pointerKnown || rect.width < MIN_SIZE || rect.height < MIN_SIZE) return null;
+  const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
+  const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
+  return `${x}px ${y}px`;
+}
+
 /**
  * 缩放中心就是指针落点（相对菜单左上角的像素），不是四选一的角。
  * 从退场克隆接续时沿用克隆的 origin，反向动画才不会跳一下。
@@ -37,9 +47,7 @@ export function trackMenuPointer(): () => void {
 export function placeMenuOrigin(menu: HTMLElement, closing?: HTMLElement): boolean {
   const rect = menu.getBoundingClientRect();
   if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) return false;
-  const x = Math.min(Math.round(rect.width), Math.max(0, Math.round(pointerX - rect.left)));
-  const y = Math.min(Math.round(rect.height), Math.max(0, Math.round(pointerY - rect.top)));
-  menu.style.transformOrigin = `${x}px ${y}px`;
+  menu.style.transformOrigin = pointerOriginFor(rect) ?? '0px 0px';
   if (
     closing?.isConnected &&
     Math.abs(parseFloat(closing.style.left) - rect.left) < 1 &&
@@ -79,10 +87,6 @@ export interface MenuExit {
 }
 
 /**
- * 宿主菜单 remove 会同步清空内容；插件节点也常在 React unmount 后直接消失。
- * 两者都只能在消失前取快照，把退场演在克隆上。
- */
-/**
  * 插件浮层常挂在带高层级的 portal/positioner 里：Popup 自身可能只有 z-50，
  * 真正相对 body 的层级在祖先层叠上下文上。退场克隆挂到 body 后要取这条链上
  * 最大的 z-index，否则会被原有的宿主面板/父浮层盖住，看起来像没有退场动画。
@@ -99,6 +103,10 @@ function maxStackZIndex(menu: HTMLElement): string | undefined {
   return max === undefined ? undefined : String(max);
 }
 
+/**
+ * 宿主菜单 remove 会同步清空内容；插件节点也常在 React unmount 后直接消失。
+ * 两者都只能在消失前取快照，把退场演在克隆上。
+ */
 export function playMenuExit(menu: HTMLElement, options: MenuExitOptions = {}): MenuExit | undefined {
   const exitMs = menuDuration(menu, 'exit');
   if (!exitMs || !menu.isConnected || menu.matches('.b3-menu--fullscreen,.b3-menu--sheet,.fn__none')) return;
