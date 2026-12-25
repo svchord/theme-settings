@@ -7,7 +7,10 @@ export function resolveValue(item: ConfigItem, values: SettingValues): SettingVa
   const value = values[item.id];
   if (item.type === 'switch') return typeof value === 'boolean' ? value : item.default;
   if (typeof value !== 'string') return item.default;
-  if (item.type === 'color') return isHexColor(value) ? value : item.default;
+  if (item.type === 'color') {
+    if (item.default === 'theme' && value === 'theme') return value;
+    return isHexColor(value) ? value : item.default;
+  }
   return item.options?.some((option) => option.value === value) ? value : item.default;
 }
 

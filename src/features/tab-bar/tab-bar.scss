@@ -74,6 +74,7 @@
 
     > .item__close {
       opacity: var(--ts-right-alpha, 1);
+      @apply [transition:background-color_var(--ts-motion-fast-effects)];
     }
 
     > * {
@@ -163,7 +164,8 @@
       @apply rounded-full flex-none justify-center items-center box-border w-[20px] h-[20px] mr-[6px] p-[2px];
 
       svg {
-        @apply box-border rounded-full opacity-60 w-[16px] h-[16px] p-0 transition-none;
+        @apply box-border rounded-full opacity-60 w-[16px] h-[16px] p-0
+               [transition:color_var(--ts-motion-fast-effects),opacity_var(--ts-motion-fast-effects)];
       }
 
       /* 底色画在按钮上，不再画在图标上——图标只有 16px，按钮才有完整的点击区。

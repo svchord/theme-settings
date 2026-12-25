@@ -1,3 +1,4 @@
+import { bulletLineFeature } from './bullet-line';
 import { dialogIdFeature } from './dialog-id';
 import { dockAnimFeature } from './dock-anim';
 import { installProgressFeature } from './install-progress';
@@ -37,4 +38,5 @@ export const featureRegistry: ReadonlyMap<string, ThemeFeature> = new Map([
   [popupAnimFeature.id, popupAnimFeature],
   [previewZoomFeature.id, previewZoomFeature],
   [topbarLogoFeature.id, topbarLogoFeature],
+  [bulletLineFeature.id, bulletLineFeature],
 ]);

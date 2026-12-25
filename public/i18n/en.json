@@ -18,7 +18,14 @@
       "hue": "Hue",
       "chroma": "Chroma",
       "tone": "Tone",
-      "confirm": "OK"
+      "confirm": "OK",
+      "custom": "Custom color",
+      "copied": "Copied",
+      "roles": {
+        "primary": "Primary",
+        "secondary": "Secondary",
+        "tertiary": "Tertiary"
+      }
     }
   },
   "commandOpen": "Open theme settings"

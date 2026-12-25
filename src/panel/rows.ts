@@ -1,7 +1,8 @@
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { disabledReason, effectiveValue, isVisible } from '../apply/values';
+import { disabledReason, effectiveValue, findItem, isVisible } from '../apply/values';
 import { openColorPicker } from './color-panel';
+import { openSwatchColorPicker } from './swatch-color';
 
 export interface SettingRowsOptions {
   config: ThemeConfig;
@@ -35,15 +36,19 @@ interface LiveRow extends CreatedControl {
 
 export function createSettingRows(options: SettingRowsOptions): SettingRowsHandle {
   const live: LiveRow[] = [];
+  let currentValues = options.values;
+  let currentEnv = options.env;
+  const readContext = () => ({ values: currentValues, env: currentEnv });
   const elements = options.items.map((item) => {
-    const created = createControl(item, options.values, options);
+    const created = createControl(item, options.values, options, readContext);
     const { row, hint } = buildRow(item, created.element, options);
     live.push({ item, row, hint, ...created });
     return row;
   });
 
-  let currentEnv = options.env;
   const update = (values: SettingValues, env?: SettingValues) => {
+    /* session 每次写值都换新的 values 对象，弹窗点击回调必须读最新引用，不能只用构造时的 options.values。 */
+    currentValues = values;
     if (env) currentEnv = env;
     for (const entry of live) {
       /* 显示生效值而不是存储值：force 命中时要看到强制后的结果，
@@ -108,12 +113,22 @@ export function createMessageRow(title: string, description = ''): HTMLElement {
   return row;
 }
 
-function createControl(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): CreatedControl {
+interface RowContext {
+  values: SettingValues;
+  env: SettingValues;
+}
+
+function createControl(
+  item: ConfigItem,
+  values: SettingValues,
+  options: SettingRowsOptions,
+  readContext: () => RowContext
+): CreatedControl {
   if (item.type === 'switch') {
     const input = createSwitch(item, values, options);
     return { element: input, control: input };
   }
-  if (item.type === 'color') return createColor(item, values, options);
+  if (item.type === 'color') return createColor(item, values, options, readContext);
   const select = createSelect(item, values, options);
   return { element: select, control: select };
 }
@@ -143,7 +158,78 @@ function createSelect(item: ConfigItem, values: SettingValues, options: SettingR
   return select;
 }
 
-function createColor(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): CreatedControl {
+const PRESET_LABELS: Array<Record<string, string>> = [
+  { default: 'Blue', 'zh-CN': '蓝色' },
+  { default: 'Purple', 'zh-CN': '紫色' },
+  { default: 'Pink', 'zh-CN': '粉色' },
+  { default: 'Orange', 'zh-CN': '橙色' },
+  { default: 'Green', 'zh-CN': '绿色' },
+  { default: 'Red', 'zh-CN': '红色' },
+];
+
+function createSwatchColor(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): CreatedControl {
+  const wrap = document.createElement('div');
+  wrap.className = 'fn__flex theme-settings-color-row';
+
+  let current = String(values[item.id] ?? item.default);
+
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = 'theme-settings-color';
+  swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
+
+  function paint(value: string) {
+    // 'theme' 态直接交给 CSS 变量解析，不要 themePrimaryHex() 插探针调 getComputedStyle：
+    // 种子色拖动时每帧都会走到行 sync，探针会在换完调色板后强制全文档同步样式重算。
+    swatch.style.backgroundColor = value === String(item.default) ? 'var(--b3-theme-primary)' : value;
+  }
+  paint(current);
+
+  swatch.addEventListener('click', () => {
+    const label = (text: Record<string, string>) => resolveText(text, options.lang, options.config.texts);
+    openSwatchColorPicker({
+      title: resolveText(item.title, options.lang, options.config.texts),
+      value: current,
+      defaultValue: String(item.default),
+      labels: {
+        primary: label({ default: 'Theme primary', 'zh-CN': '主题主色' }),
+        custom: label({ default: 'Custom', 'zh-CN': '自定义' }),
+        presets: PRESET_LABELS.map((preset) => label(preset)),
+      },
+      anchor: swatch,
+      onChange: (next) => {
+        current = next;
+        paint(next);
+        options.onChange(item.id, next);
+      },
+    });
+  });
+
+  wrap.append(swatch);
+
+  return {
+    element: wrap,
+    control: null,
+    sync: (value) => {
+      const next = String(value);
+      if (next === current) return;
+      current = next;
+      paint(current);
+    },
+    setDisabled: (disabled) => {
+      swatch.disabled = disabled;
+    },
+  };
+}
+
+function createColor(
+  item: ConfigItem,
+  values: SettingValues,
+  options: SettingRowsOptions,
+  readContext: () => RowContext
+): CreatedControl {
+  if (item.apply?.kind === 'variable') return createSwatchColor(item, values, options);
+
   const wrap = document.createElement('div');
   wrap.className = 'fn__flex theme-settings-color-row';
 
@@ -155,10 +241,18 @@ function createColor(item: ConfigItem, values: SettingValues, options: SettingRo
   swatch.style.backgroundColor = current;
   swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
   swatch.addEventListener('click', () => {
+    const rule = item.apply;
+    const schemeFrom = rule?.kind === 'palette' ? rule.schemeFrom : undefined;
+    const schemeItem = schemeFrom ? findItem(options.config, schemeFrom) : undefined;
+    const context = readContext();
+    const schemeValue = schemeItem
+      ? effectiveValue(schemeItem, options.config, context.values, context.env)
+      : undefined;
     openColorPicker({
       title: resolveText(item.title, options.lang, options.config.texts),
       value: current,
       defaultValue: String(item.default),
+      scheme: typeof schemeValue === 'string' ? schemeValue : undefined,
       anchor: swatch,
       t: options.t,
       onChange: (next) => {
@@ -179,7 +273,9 @@ function createColor(item: ConfigItem, values: SettingValues, options: SettingRo
     element: wrap,
     control: null,
     sync: (value) => {
-      current = String(value);
+      const next = String(value);
+      if (next === current) return;
+      current = next;
       paint(current);
     },
     setDisabled: (disabled) => {

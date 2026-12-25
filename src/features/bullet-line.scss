@@ -1,0 +1,30 @@
+/*
+ * 列表子弹线：只叠加 ::after 连线，不隐藏宿主原生 .li::before 缩进线，
+ * 非活跃分支仍保留原生缩进参考。
+ * 几何（--ts-bl-*）由 feature 实测父子圆点中心写入，不写死与缩进、字号、行高相关的像素位置；
+ * 连线画在父项 ::after 上，坐标全部落在父项盒内，父项设 overflow:hidden 也不会裁断。
+ */
+:root[data-ts-bullet-line='on'] {
+  /* 不加 !important：自定义任务状态等刻意设的 color: transparent 特异性更高，保留原标记样式。
+     未自定义颜色时不写变量，走 var(--b3-theme-primary) 跟随宿主主色。 */
+  .protyle-wysiwyg [data-node-id].li[data-ts-bullet-active] > .protyle-action {
+    color: var(--ts-bullet-line-color, var(--b3-theme-primary));
+  }
+
+  .protyle-wysiwyg [data-node-id].li[data-ts-bullet-segment]:not(.protyle-wysiwyg--select)::after {
+    content: '';
+    display: block;
+    position: absolute;
+    box-sizing: border-box;
+    left: var(--ts-bl-left, 0px);
+    top: var(--ts-bl-top, 0px);
+    width: var(--ts-bl-width, 0px);
+    height: var(--ts-bl-height, 0px);
+    border-style: solid;
+    border-color: var(--ts-bullet-line-color, var(--b3-theme-primary));
+    border-width: 0 0 2px 2px;
+    border-radius: 0 0 0 8px;
+    transform: scaleX(var(--ts-bl-sx, 1));
+    pointer-events: none;
+  }
+}

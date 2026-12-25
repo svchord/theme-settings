@@ -67,7 +67,7 @@ describe('公开 JSON 配置与运行时', () => {
     expect(parseThemeConfig(data).warnings).toEqual([]);
   });
 
-  it('纯条件开关和下拉可以省略 apply，但 color 必须带 palette apply', () => {
+  it('纯条件开关和下拉可以省略 apply，但 color 必须带 palette 或 variable apply', () => {
     const switchOnly = { id: 'motionOnly', type: 'switch', title: 'Motion', default: true };
     const selectOnly = { id: 'selectOnly', type: 'select', title: 'Select', default: 'a', options: [{ value: 'a' }] };
     const data = wrap([switchOnly, selectOnly]);
@@ -81,6 +81,37 @@ describe('公开 JSON 配置与运行时', () => {
     const badColor = parseThemeConfig(wrap([colorNoApply]));
     expect(badColor.config).toBeNull();
     expect(badColor.warnings[0]).toContain('apply');
+  });
+
+  it('color 支持 variable apply 写单色变量，非 palette/variable 目标仍拒绝', () => {
+    const lineColor = {
+      id: 'lineColor',
+      type: 'color',
+      title: 'Line color',
+      default: '#3575f0',
+      apply: { kind: 'variable', name: '--ts-bullet-line-color' },
+    };
+    const data = wrap([lineColor]);
+    expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseThemeConfig(data);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.config?.tabs[0].groups[0].items[0]).toMatchObject({
+      type: 'color',
+      default: '#3575f0',
+      apply: lineColor.apply,
+    });
+
+    const themeDefault = { ...lineColor, default: 'theme' };
+    expect(validate(wrap([themeDefault])), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseThemeConfig(wrap([themeDefault])).warnings).toEqual([]);
+    expect(parseThemeConfig(wrap([themeDefault])).config?.tabs[0].groups[0].items[0].default).toBe('theme');
+
+    // palette 种子色不能用 'theme' 作为 default
+    expect(parseThemeConfig(wrap([{ ...color, default: 'theme' }])).warnings.length).toBeGreaterThan(0);
+
+    const badApply = { ...lineColor, apply: { kind: 'attribute', name: 'data-c' } };
+    expect(validate(wrap([badApply]))).toBe(false);
+    expect(parseThemeConfig(wrap([badApply])).warnings[0]).toContain('palette');
   });
 
   it.each([

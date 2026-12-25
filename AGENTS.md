@@ -10,8 +10,9 @@
 
 - 注释只解释「为什么」，不复述代码；最简实现，能靠宿主结构就不自己造组件。
 - 主题专属开关放主题的 `theme-setting.json`；跨主题才进 `baseConfig`（id `__base__`）。`__base__` 页签和内置 item id（`baseItemIds`）是保留命名空间，主题不能占用或替换；普通同 id tab 由主题整段替换，feature 同 id 用主题声明（省略 `when` 继承内置条件，`when: null` 清空为无条件，`options` 整体替换）。
-- 设置项 `apply` 可省略（switch/select 只驱动条件时），省略后只参与 `showWhen` / `feature.when`；`color` 必须声明 `palette` `apply`。条件表引用未知 item、未知 `env.*` 或非法环境值会在解析期告警。
-- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress / layout-corners / preview-zoom / topbar-logo）由主题声明。核心不按主题名分支。
+- 设置项 `apply` 可省略（switch/select 只驱动条件时），省略后只参与 `showWhen` / `feature.when`；`color` 必须声明 `palette` 或 `variable` `apply`（`palette` 进 HCT 种子色弹窗且 default 须为 hex；`variable` 写 CSS 变量、进紧凑色板浮层（主色/预设色点 + hex/原生取色），default 可为 `'theme'`——不写变量走 CSS 兜底）。条件表引用未知 item、未知 `env.*` 或非法环境值会在解析期告警。
+- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator` / `bullet-line`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress / layout-corners / preview-zoom / topbar-logo）由主题声明。核心不按主题名分支。
+- `bullet-line`（列表子弹线，`bulletLine` 开关、`bulletLineColor` 颜色）：实测光标祖先链各级圆点（优先 `svg`、否则 `action`）中心，连线画在父项 `::after`（`data-ts-bullet-segment`，含半线宽补偿让描边中心对齐），圆点着色走 `data-ts-bullet-active`，保留宿主 `.li::before` 原生缩进线不隐藏；颜色变量 `--ts-bullet-line-color`（`bulletLineColor.default = 'theme'`，默认不写变量走 SCSS 兜底 `--b3-theme-primary`；色板浮层里点「主题主色」圆点即恢复 `'theme'`）。
 - feature 的资源与监听统一登记到 `context.disposables`（监听优先用 `addDisposableListener`）；`insertStyle` 只移除自己创建的 `<style>` 节点。
 
 ## 设置面板

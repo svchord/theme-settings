@@ -144,11 +144,11 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     return null;
   }
   if (type === 'color' && !apply) {
-    warnings.push(`${label} 的 color 类型必须声明 palette apply，已跳过`);
+    warnings.push(`${label} 的 color 类型必须声明 palette 或 variable apply，已跳过`);
     return null;
   }
-  if (type === 'color' && apply && apply.kind !== 'palette') {
-    warnings.push(`${label} 的 color 类型只支持 palette 目标，已跳过`);
+  if (type === 'color' && apply && apply.kind !== 'palette' && apply.kind !== 'variable') {
+    warnings.push(`${label} 的 color 类型只支持 palette 或 variable 目标，已跳过`);
     return null;
   }
   if (apply?.kind === 'class' && type !== 'switch') {
@@ -181,8 +181,12 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
 
   if (type === 'color') {
     const fallback = raw['default'];
-    if (typeof fallback !== 'string' || !isHexColor(fallback)) {
-      warnings.push(`${label} 的 default 必须是 #rrggbb 形式，已跳过`);
+    const isVariableColor = apply?.kind === 'variable';
+    const isThemeDefault = isVariableColor && fallback === 'theme';
+    if (typeof fallback !== 'string' || (!isHexColor(fallback) && !isThemeDefault)) {
+      warnings.push(
+        `${label} 的 default 必须是 #rrggbb 形式${isVariableColor ? "或 'theme'（跟随主色）" : ''}，已跳过`
+      );
       return null;
     }
     const force = parsedForce && isValidForceValue(type, parsedForce.value) ? parsedForce : undefined;

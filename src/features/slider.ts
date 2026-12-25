@@ -55,8 +55,9 @@ export const sliderFeature: ThemeFeature = {
     >();
 
     const parents = new Map<HTMLElement, { count: number; original: Map<string, string> }>();
+    /* ResizeObserver 在布局完成后回调，布局树干净，此时量 clientWidth/offsetLeft 不触发重排。 */
     const resizeObserver =
-      typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleSyncAll()) : undefined;
+      typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleSyncAll(true)) : undefined;
 
     const removeVisual = (input: HTMLInputElement): void => {
       const visual = visuals.get(input);
@@ -79,7 +80,7 @@ export const sliderFeature: ThemeFeature = {
       parents.delete(parent);
     };
 
-    const sync = (input: HTMLInputElement): void => {
+    const sync = (input: HTMLInputElement, measureGeometry = false, mirrorColor = true): void => {
       const parent = input.parentElement;
       if (!parent || !root.contains(input)) return removeVisual(input);
       const visual = visuals.get(input);
@@ -89,7 +90,9 @@ export const sliderFeature: ThemeFeature = {
           [visual.span, visual.active, visual.inactive].some((el) => el.parentElement !== parent))
       )
         removeVisual(input);
+      let created = false;
       if (!visuals.has(input)) {
+        created = true;
         /* 热重载或页面重绘会留下没人认领的装饰层（visuals 已随旧模块销毁），
          * 不清掉会和新元素叠成两份、把轨道宽度盖成 0。装饰层按 input 的
          * 归属标记区分，同一父级下其它滑块的装饰层不受影响。 */
@@ -141,26 +144,29 @@ export const sliderFeature: ThemeFeature = {
         resizeObserver?.observe(input);
       }
 
-      /* 只写测量值，不写视觉公式：轨道和手柄的位置由主题用 CSS calc 从
-       * --slider-ratio 推出。留白、尺寸、朝向因此都归主题，插件不含 M3 假设。
-       * 变量必须挂在 parent 上——两段轨道是 input 的兄弟元素，继承不到
-       * input 自己的自定义属性。 */
-      const vertical = input.clientHeight > input.clientWidth;
-      const along = vertical ? input.clientHeight : input.clientWidth;
-      const across = vertical ? input.clientWidth : input.clientHeight;
-      parent.style.setProperty('--slider-x', input.offsetLeft + 'px');
-      parent.style.setProperty('--slider-y', input.offsetTop + 'px');
-      parent.style.setProperty('--slider-along', along + 'px');
-      parent.style.setProperty('--slider-across', across + 'px');
+      /* 比例是纯数学，永远即时更新（滑块跟手）；布局几何只在首次挂载、ResizeObserver 或窗口
+       * resize 时测量——数值和换色都不改盒子尺寸，在 input / 拖动 rAF 里读 clientWidth/offsetLeft
+       * 会在刚重写的 <style> 之上强制全文档同步重排（实测单次 ~110ms）。 */
       parent.style.setProperty(RATIO_PROPERTY, ratioOf(input).toFixed(4));
-      const style = getComputedStyle(input);
-      for (const name of THEME_PROPERTIES) {
-        const value = style.getPropertyValue(name).trim();
-        if (value) parent.style.setProperty(name, value);
+      if (created || measureGeometry) {
+        const vertical = input.clientHeight > input.clientWidth;
+        const along = vertical ? input.clientHeight : input.clientWidth;
+        const across = vertical ? input.clientWidth : input.clientHeight;
+        parent.style.setProperty('--slider-x', input.offsetLeft + 'px');
+        parent.style.setProperty('--slider-y', input.offsetTop + 'px');
+        parent.style.setProperty('--slider-along', along + 'px');
+        parent.style.setProperty('--slider-across', across + 'px');
+        const style = getComputedStyle(input);
+        for (const name of THEME_PROPERTIES) {
+          const value = style.getPropertyValue(name).trim();
+          if (value) parent.style.setProperty(name, value);
+        }
+        parent.style.setProperty(COLOR_PROPERTY, style.color);
+      } else if (mirrorColor) {
+        /* 镜像 input 的 color：手柄是 input 的兄弟元素，继承不到它自己的 color，主题只能从父级取。
+         * getComputedStyle 只触发样式计算不触发布局，比读几何属性轻得多。 */
+        parent.style.setProperty(COLOR_PROPERTY, getComputedStyle(input).color);
       }
-      /* 镜像 input 的 color：手柄是 input 的兄弟元素，继承不到它自己的
-       * color，主题只能从父级取。 */
-      parent.style.setProperty(COLOR_PROPERTY, style.color);
       // 主题凭这个标记隐藏原生轨道；替代节点与几何未就绪时要保留原生视觉。
       if (!input.classList.contains(ENHANCED_CLASS)) input.classList.add(ENHANCED_CLASS);
     };
@@ -168,13 +174,13 @@ export const sliderFeature: ThemeFeature = {
     const matches = (target: Element) => target.matches(selector);
     const hasMatchingDescendant = (node: Element) => node.querySelector(selector) !== null;
 
-    const syncAll = (): void => {
+    const syncAll = (measureGeometry = false): void => {
       const found = root.querySelectorAll<HTMLInputElement>(selector);
       const current = new Set<HTMLInputElement>();
       for (const input of found) {
         if (!(input instanceof HTMLInputElement)) continue;
         current.add(input);
-        sync(input);
+        sync(input, measureGeometry);
       }
       for (const input of visuals.keys()) {
         if (!current.has(input)) removeVisual(input);
@@ -190,11 +196,15 @@ export const sliderFeature: ThemeFeature = {
     };
 
     let timer: number | undefined;
-    const scheduleSyncAll = (): void => {
+    let pendingMeasure = false;
+    const scheduleSyncAll = (measureGeometry = false): void => {
+      pendingMeasure = pendingMeasure || measureGeometry;
       if (timer !== undefined) return;
       timer = window.setTimeout(() => {
         timer = undefined;
-        syncAll();
+        const measure = pendingMeasure;
+        pendingMeasure = false;
+        syncAll(measure);
       }, 0);
     };
 
@@ -219,7 +229,8 @@ export const sliderFeature: ThemeFeature = {
     };
     const tickDrag = (): void => {
       if (!dragInput) return;
-      sync(dragInput);
+      // 拖动期间每帧只写 --slider-ratio，不读样式也不读几何，避免与其它 rAF 换色写样式叠加触发强制重排。
+      sync(dragInput, false, false);
       dragFrame = requestAnimationFrame(tickDrag);
     };
     const onPointerDown = (event: Event): void => {
@@ -248,9 +259,9 @@ export const sliderFeature: ThemeFeature = {
     );
     /* 页面切走/失焦时也要收尾，否则类名会留到下次交互。 */
     disposables.add(addDisposableListener(window, 'blur', stopDrag));
-    disposables.add(addDisposableListener(window, 'resize', scheduleSyncAll));
+    disposables.add(addDisposableListener(window, 'resize', () => scheduleSyncAll(true)));
     /* 装饰 thumb 的颜色取自计算样式；换种子色后必须重读，否则内联颜色停在旧值。 */
-    disposables.add(addDisposableListener(document, VARS_CHANGED_EVENT, scheduleSyncAll));
+    disposables.add(addDisposableListener(document, VARS_CHANGED_EVENT, () => scheduleSyncAll()));
 
     /* 思源滚动文档时走 setCurrentIndex：直接给 input.value 赋值，不派发 input/change，
      * 也不改 value 属性，所以事件监听和 value 的 attributeFilter 都收不到。

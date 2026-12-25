@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ThemeApplier, VARS_CHANGED_EVENT } from '@/apply/applier';
+import { baseConfig } from '@/config/base-config';
 import { parseThemeConfig } from '@/config/parse';
 import { loadConfig, wrap } from '../fixtures';
 
@@ -104,6 +105,25 @@ describe('ThemeApplier', () => {
     const unknown = new ThemeApplier(root);
     expect(unknown.apply(paletteConfig, { seed: '#abcdef' })[0]).toContain('未知');
     unknown.reset();
+  });
+
+  it('color 的 variable 规则写自定义 hex，等于 default（含 theme 哨兵）或隐藏时不写变量', () => {
+    const applier = new ThemeApplier(document.createElement('div'));
+    const style = () => document.getElementById('theme-settings-vars')?.textContent ?? '';
+
+    // bulletLineColor 默认 'theme'：跟随主色时不写变量，走 SCSS 主色兜底。
+    applier.apply(baseConfig, { bulletLine: true, bulletLineColor: 'theme' });
+    expect(style()).not.toContain('--ts-bullet-line-color');
+
+    applier.apply(baseConfig, { bulletLine: true, bulletLineColor: '#e91e63' });
+    expect(style()).toContain('--ts-bullet-line-color: #e91e63;');
+
+    // 重置回 'theme'：变量被清掉；开关关掉（行隐藏）时同样不写。
+    applier.apply(baseConfig, { bulletLine: true, bulletLineColor: 'theme' });
+    expect(style()).not.toContain('--ts-bullet-line-color');
+    applier.apply(baseConfig, { bulletLine: false, bulletLineColor: '#e91e63' });
+    expect(style()).not.toContain('--ts-bullet-line-color');
+    applier.reset();
   });
 
   it('变量写入后广播 VARS_CHANGED_EVENT', () => {

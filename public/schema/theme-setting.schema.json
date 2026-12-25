@@ -76,7 +76,8 @@
             "submenu-anim",
             "popup-anim",
             "preview-zoom",
-            "topbar-logo"
+            "topbar-logo",
+            "bullet-line"
           ]
         },
         "when": {
@@ -290,7 +291,16 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]+$",
           "not": {
-            "enum": ["tabStyle", "tabAnim", "dockAnim", "menuAnim", "submenuAnim", "popupAnim"]
+            "enum": [
+              "tabStyle",
+              "tabAnim",
+              "dockAnim",
+              "menuAnim",
+              "submenuAnim",
+              "popupAnim",
+              "bulletLine",
+              "bulletLineColor"
+            ]
           }
         },
         "type": {
@@ -376,8 +386,11 @@
         {
           "properties": {
             "type": { "const": "color" },
-            "default": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
-            "apply": { "properties": { "kind": { "const": "palette" } } }
+            "default": {
+              "type": "string",
+              "anyOf": [{ "pattern": "^#[0-9a-fA-F]{6}$" }, { "const": "theme" }]
+            },
+            "apply": { "properties": { "kind": { "enum": ["palette", "variable"] } } }
           },
           "required": ["apply"]
         }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { m3PaletteCss, m3RoleCss } from '@/features/m3-palette';
+import { m3PaletteCss, m3RoleCss, m3SchemeRoles, onSeedTextColor } from '@/features/m3-palette';
 
 describe('m3RoleCss', () => {
   it.each([
@@ -28,6 +28,49 @@ describe('m3RoleCss', () => {
 
   it('旧版自动方案的自定义种子使用 Tonal Spot', () => {
     expect(m3RoleCss('#410606', 'auto', false)).toBe(m3RoleCss('#410606', 'tonal-spot', false));
+  });
+
+  it('m3SchemeRoles 与实际注入的角色 CSS 同源', () => {
+    for (const [variant, dark] of [
+      ['tonal-spot', false],
+      ['expressive', false],
+      ['vibrant', true],
+    ] as const) {
+      const roles = m3SchemeRoles('#0b57d0', variant, dark);
+      const css = m3RoleCss('#0b57d0', variant, dark);
+      for (const [role, hex] of Object.entries(roles)) {
+        const kebab = role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+        expect(css).toContain(`--md-sys-color-${kebab}: ${hex};`);
+      }
+    }
+    expect(m3SchemeRoles('#0b57d0', undefined, false)).toEqual(m3SchemeRoles('#0b57d0', 'tonal-spot', false));
+  });
+});
+
+describe('onSeedTextColor', () => {
+  it('深种子用浅色文字、浅黄种子用深色文字且对比度达标', () => {
+    const ratio = (a: string, b: string) => {
+      const lum = (hex: string) => {
+        const n = parseInt(hex.slice(1), 16);
+        const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+      };
+      const l1 = lum(a),
+        l2 = lum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    for (const [seed, minFg] of [
+      ['#0b57d0', 200],
+      ['#f9a825', 0],
+    ] as const) {
+      const fg = onSeedTextColor(seed);
+      if (minFg > 0) expect(parseInt(fg.slice(1, 3), 16)).toBeGreaterThan(200);
+      else expect(parseInt(fg.slice(1, 3), 16)).toBeLessThan(100);
+      expect(ratio(seed, fg)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

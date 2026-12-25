@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VARS_CHANGED_EVENT } from '@/apply/applier';
 import { sliderFeature } from '@/features/slider';
 import { DisposableStore } from '@/lifecycle';
@@ -168,5 +168,30 @@ describe('sliderFeature', () => {
     document.documentElement.setAttribute('data-theme-mode', 'dark');
     await waitForSync();
     expect(input.parentElement!.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
+  });
+
+  it('input 换值与变量广播不重读布局几何，避免换色后强制整页重排', async () => {
+    document.body.innerHTML = '<div><input class="b3-slider" type="range" min="0" max="100" value="10"></div>';
+    mount();
+    const input = document.querySelector<HTMLInputElement>('.b3-slider')!;
+    const host = input.parentElement!;
+    const cwSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get');
+    const offLeftSpy = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get');
+    try {
+      cwSpy.mockClear();
+      offLeftSpy.mockClear();
+      input.value = '75';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
+      await waitForSync();
+
+      expect(host.style.getPropertyValue('--slider-ratio')).toBe('0.7500');
+      expect(cwSpy).not.toHaveBeenCalled();
+      expect(offLeftSpy).not.toHaveBeenCalled();
+    } finally {
+      cwSpy.mockRestore();
+      offLeftSpy.mockRestore();
+    }
   });
 });

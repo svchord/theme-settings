@@ -121,6 +121,36 @@ export const baseConfig: ThemeConfig = {
             },
           ],
         },
+        {
+          id: 'editor',
+          title: { default: 'Editor', 'zh-CN': '编辑' },
+          items: [
+            {
+              id: 'bulletLine',
+              type: 'switch',
+              title: { default: 'List bullet line', 'zh-CN': '列表子弹线' },
+              description: {
+                default:
+                  'Highlight the bullets along the caret’s list hierarchy and connect them with curved guide lines. Works with any theme.',
+                'zh-CN': '高亮光标所在列表层级链路上的圆点，并用圆角连线串起来；跨主题生效。',
+              },
+              default: false,
+            },
+            {
+              id: 'bulletLineColor',
+              type: 'color',
+              title: { default: 'Bullet line color', 'zh-CN': '子弹线颜色' },
+              description: {
+                default:
+                  'Follows the theme primary color by default. Click to pick a custom color, or Reset in the picker to follow the theme again.',
+                'zh-CN': '默认跟随宿主主色；点击色块单独选色，在弹窗里点「重置」恢复跟随主色。',
+              },
+              default: 'theme',
+              showWhen: { bulletLine: true },
+              apply: { kind: 'variable', name: '--ts-bullet-line-color' },
+            },
+          ],
+        },
       ],
     },
   ],
@@ -132,6 +162,7 @@ export const baseConfig: ThemeConfig = {
     { id: 'menu-anim', when: { [MENU_ANIM_ITEM_ID]: true } },
     { id: 'submenu-anim', when: { [MENU_ANIM_ITEM_ID]: true, [SUBMENU_ANIM_ITEM_ID]: true } },
     { id: 'popup-anim', when: { [MENU_ANIM_ITEM_ID]: true, [POPUP_ANIM_ITEM_ID]: true } },
+    { id: 'bullet-line', when: { bulletLine: true } },
   ],
   texts: {},
 };

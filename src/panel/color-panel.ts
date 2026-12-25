@@ -1,5 +1,6 @@
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { motionFrame, motionTiming, reducedMotion, startFrom } from '../features/motion';
+import { m3SchemeRoles, onSeedTextColor, type M3SchemeRoles } from '../features/m3-palette';
 import { isHexColor } from '../config/util';
 import { insertStyle } from '../lifecycle';
 
@@ -7,6 +8,8 @@ export interface ColorPickerOptions {
   title: string;
   value: string;
   defaultValue: string;
+  /** 当前配色风格（如 tonal-spot），色板预览据此计算；缺省按 Tonal Spot。 */
+  scheme?: string;
   /** 锚点：色块按钮，弹层贴着它弹出。 */
   anchor: HTMLElement;
   t: (key: string) => string;
@@ -15,6 +18,17 @@ export interface ColorPickerOptions {
 
 const PANEL_CLASS = 'theme-settings-color-panel';
 const STYLE_ID = 'theme-settings-color-style';
+
+/* 三张角色色卡：色块用角色色，卡内文字用对应的 on* 前景角色（对比度由规范保证），点击复制 HEX。 */
+const PREVIEW_CARDS: Array<{
+  role: keyof Pick<M3SchemeRoles, 'primary' | 'secondary' | 'tertiary'>;
+  onRole: keyof Pick<M3SchemeRoles, 'onPrimary' | 'onSecondary' | 'onTertiary'>;
+  fallback: string;
+}> = [
+  { role: 'primary', onRole: 'onPrimary', fallback: 'Primary' },
+  { role: 'secondary', onRole: 'onSecondary', fallback: 'Secondary' },
+  { role: 'tertiary', onRole: 'onTertiary', fallback: 'Tertiary' },
+];
 
 const STYLE_TEXT = `
 @keyframes theme-settings-panel-scale {
@@ -34,138 +48,207 @@ const STYLE_TEXT = `
   }
 }
 .${PANEL_CLASS} {
+  --cp-bg: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
+  --cp-on-surface: var(--b3-theme-on-surface, var(--b3-theme-on-background));
+  --cp-on-surface-variant: var(--ts-color-panel-on-surface-variant, var(--b3-theme-on-surface-variant, var(--b3-theme-on-surface-light, var(--b3-theme-on-background))));
+  --cp-primary: var(--b3-theme-primary);
+  --cp-outline: var(--b3-border-color, color-mix(in oklab, var(--cp-on-surface) 20%, transparent));
+
   position: fixed;
   /* 兜底层级；实际值由 syncLayer() 按宿主当前计数覆盖，写死会被之后打开的弹窗盖住。 */
   z-index: 30;
-  width: 300px;
+  width: 328px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   overflow: auto;
+  scrollbar-width: none;
   box-sizing: border-box;
-  padding: 12px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* 外角 32 = 组首/组尾的 20dp（list item 规定）+ 12px 内距，两条弧同心。
-     32（extra-large-increased）和 20（large-increased）都在 M3 形状刻度上，
-     改内距时这里要跟着加，否则同心关系就断了。 */
-  border-radius: 32px;
-  /* 与设置弹窗的 .config__panel 同色：读主题声明的 --ts-color-panel-background
-     （surface-container）。宿主没有暴露这一档，--b3-menu-background 是
-     container-low，比面板浅一档，明暗都对不上，所以只作兜底。 */
-  background: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
-  /* 对齐 M3 menu：无描边 + elevation level2。
-     阴影优先读主题声明的 --ts-color-panel-shadow（主题在 token 层别名到契约层的
-     shadow-level2，和 .b3-menu 同源）；主题没声明时回落到同一套 level2 配方。
-     不要从 --b3-theme-on-background 混色——那个值暗色是近白色，阴影会变成发光。 */
+  /* 浮层是菜单式对话框，用 dialog 的 corner-extra-large（28dp），不套设置页 segmented list 卡片。 */
+  border-radius: 28px;
+  background: var(--cp-bg);
   border: 0;
+  /* 对齐 M3 menu：无描边 + elevation level2。不要从 --b3-theme-on-background 混阴影——暗色下会变发光。 */
   box-shadow: var(--ts-color-panel-shadow, 0 1px 2px 0 color-mix(in oklab, black 30%, transparent), 0 2px 6px 2px color-mix(in oklab, black 15%, transparent));
   font-size: 13px;
-  color: var(--b3-theme-on-background);
+  line-height: 20px;
+  color: var(--cp-on-surface);
+  /* 容器在打开时 programmatic focus 用于键盘兜底；宿主给可聚焦节点画橙黄 :focus 框，浮层不画容器焦点环。 */
+  outline: none;
   animation:
     theme-settings-panel-scale var(--ts-motion-fast-spatial-duration) var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)),
     theme-settings-panel-fade var(--ts-motion-fast-effects);
   transform-origin: top left;
 }
-/* 对齐 material-web theme-changer 的 #hex：标签 + 48px 圆形取色器。 */
-/* 两块内容按 config item（M3 segmented list）组织：2px 间隙、组首组尾 20dp 外角、
- * 中间 4dp 内角、16/12 内距；卡片底色与列表项同源（--b3-theme-background）。 */
-.${PANEL_CLASS}__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.${PANEL_CLASS}::-webkit-scrollbar {
+  display: none;
 }
-.${PANEL_CLASS}__hex {
+.${PANEL_CLASS},
+.${PANEL_CLASS} * {
+  box-sizing: border-box;
+}
+/* Hero 种子色横幅：不设固定高度，用 14px 上下内距撑出舒展留白；底色与文字色由 paint 写入。 */
+.${PANEL_CLASS}__hero {
+  position: relative;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  border-radius: 20px 20px 4px 4px;
-  background: var(--b3-theme-background);
+  padding: 14px 16px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  transition: background-color var(--ts-motion-fast-effects), color var(--ts-motion-fast-effects);
 }
-.${PANEL_CLASS}__hex-main {
+.${PANEL_CLASS}__hero:has(input:focus-visible) {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 3px;
+}
+.${PANEL_CLASS}__hero-txt {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
 }
-.${PANEL_CLASS}__hex-title {
-  font-size: 14px;
-  color: var(--b3-theme-on-surface);
-}
-.${PANEL_CLASS}__hex-value {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--b3-font-family-code);
+.${PANEL_CLASS}__hero-label {
   font-size: 12px;
-  color: var(--b3-theme-on-surface-variant);
+  line-height: 16px;
+  opacity: 0.85;
 }
-.${PANEL_CLASS}__hex-value:focus-visible {
-  outline: none;
-  color: var(--b3-theme-on-surface);
+.${PANEL_CLASS}__hero-hex {
+  font-family: var(--b3-font-family-code, monospace);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
-.${PANEL_CLASS}__hex-swatch {
-  position: relative;
-  width: 48px;
-  height: 48px;
+.${PANEL_CLASS}__hero-icon {
+  width: 36px;
+  height: 36px;
   flex: none;
   border-radius: 50%;
-  overflow: hidden;
-  border: 1px solid var(--b3-border-color);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  transition: transform var(--ts-motion-fast-spatial), background-color var(--ts-motion-fast-effects);
 }
-.${PANEL_CLASS}__hex-swatch input {
+.${PANEL_CLASS}__hero:hover .${PANEL_CLASS}__hero-icon {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  transform: scale(1.05);
+}
+.${PANEL_CLASS}__hero:active .${PANEL_CLASS}__hero-icon {
+  transform: scale(0.95);
+}
+.${PANEL_CLASS}__hero-icon svg {
+  width: 18px;
+  height: 18px;
+}
+/* 原生取色 input 铺满整块 Hero 横幅：input 矩形与横幅同宽同位置，原生点击即可唤起（无需 JS 转发）。 */
+.${PANEL_CLASS}__color-input {
   position: absolute;
-  inset: -50%;
-  width: 200%;
-  height: 200%;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   padding: 0;
-  border: none;
+  border: 0;
+  border-radius: inherit;
+  opacity: 0;
   cursor: pointer;
 }
-/* 对齐 theme-changer 的 .sliders 卡片。 */
+
+.${PANEL_CLASS}__swatch-row {
+  display: flex;
+  gap: 6px;
+}
+.${PANEL_CLASS}__swatch-card {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--ts-motion-fast-effects), color var(--ts-motion-fast-effects), transform var(--ts-motion-fast-spatial);
+}
+.${PANEL_CLASS}__swatch-card:hover {
+  transform: scale(1.02);
+}
+.${PANEL_CLASS}__swatch-card:active {
+  transform: scale(0.98);
+}
+.${PANEL_CLASS}__swatch-card:focus-visible {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 2px;
+}
+.${PANEL_CLASS}__swatch-name {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+/* 字族与字号统一走宿主正文字体令牌，第二行（HEX 与「已复制」反馈）与第一行同为 12/16，
+   避免「已复制」中文落进等宽英文字体栈而显小、显跳。 */
+.${PANEL_CLASS}__swatch-hex {
+  font-family: var(--b3-font-family, inherit);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+.${PANEL_CLASS}__swatch-card[data-copied='true'] .${PANEL_CLASS}__swatch-hex {
+  opacity: 1;
+  font-weight: 500;
+}
+/* 滑块直接复用宿主 .b3-slider 和插件 slider 功能的 M3 轨道/手柄，不再叠一条独立的渐变色带。 */
 .${PANEL_CLASS}__sliders {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 12px 16px;
-  border-radius: 4px;
-  background: var(--b3-theme-background);
+  gap: 8px;
+  margin-top: 4px;
 }
 .${PANEL_CLASS}__slider {
   display: grid;
   grid-template-columns: 1fr auto;
-  row-gap: 8px;
+  row-gap: 4px;
 }
 .${PANEL_CLASS}__slider-name {
   font-size: 12px;
-  color: var(--b3-theme-on-surface-variant);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--cp-on-surface-variant);
 }
-.${PANEL_CLASS}__slider .config-range__desktop,
-.${PANEL_CLASS}__spectrum {
+.${PANEL_CLASS}__slider-value {
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cp-on-surface);
+}
+.${PANEL_CLASS}__slider .config-range__desktop {
   grid-column: 1 / -1;
+  width: 100%;
 }
-.${PANEL_CLASS}__slider .config-range__desktop,
 .${PANEL_CLASS}__slider input {
   width: 100%;
   min-width: 0;
 }
-.${PANEL_CLASS}__spectrum {
-  box-sizing: border-box;
-  height: 24px;
-  border: 1px solid currentColor;
-  border-radius: 12px;
+.${PANEL_CLASS}__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
-.${PANEL_CLASS}__slider-value {
-  font-size: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--b3-theme-on-surface-variant);
-}
-
 @keyframes theme-settings-panel-exit-scale {
   from {
     scale: var(--ts-from-scale, 1);
@@ -188,18 +271,6 @@ const STYLE_TEXT = `
     theme-settings-panel-exit-scale var(--ts-motion-fast-spatial-duration) var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)) both,
     theme-settings-panel-exit-fade var(--ts-motion-fast-effects) both;
 }
-/* 按钮行也作为列表的第三项：和上面两块同样的卡片、同样的内距，组尾 20dp 外角。 */
-.${PANEL_CLASS}__actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 12px 16px;
-  border-radius: 4px 4px 20px 20px;
-  background: var(--b3-theme-background);
-}
-.${PANEL_CLASS}__actions .fn__flex-1 {
-  flex: 1;
-}
 `;
 
 function clamp(value: number, min: number, max: number): number {
@@ -213,13 +284,13 @@ function hexFromHct(hue: number, chroma: number, tone: number): string {
 interface Slider {
   row: HTMLElement;
   input: HTMLInputElement;
-  /** 宿主把当前值挂在滑块容器的 aria-label 上，tooltip 和主题的进度兜底都读它。 */
+  /** 宿主 tooltip 读容器上的 aria-label。 */
   valueBox: HTMLElement;
   value: HTMLElement;
-  spectrum: HTMLElement;
+  unit: string;
 }
 
-function buildSlider(label: string, max: number): Slider {
+function buildSlider(label: string, max: number, unit: string): Slider {
   const row = document.createElement('label');
   row.className = `${PANEL_CLASS}__slider`;
 
@@ -227,8 +298,8 @@ function buildSlider(label: string, max: number): Slider {
   name.className = `${PANEL_CLASS}__slider-name`;
   name.textContent = label;
 
-  // 与宿主的 .config-item .config-range 对齐：wrapper 用 config-range__desktop，
-  // 进度值走 wrapper 的 aria-label（主题据此推出 --slider-parent-value）。
+  // 与宿主 .config-item .config-range 对齐：wrapper 用 config-range__desktop，
+  // tooltip 走 wrapper 的 aria-label，交给插件 slider 功能画 M3 轨道和手柄。
   const valueBox = document.createElement('div');
   valueBox.className = 'config-range__desktop b3-tooltips b3-tooltips__n fn__flex-center';
 
@@ -237,34 +308,29 @@ function buildSlider(label: string, max: number): Slider {
   input.type = 'range';
   input.min = '0';
   input.max = String(max);
-  input.step = '0.1';
+  // HCT 分量按整数步进更符合 M3 档位习惯（tone 40 / chroma 65 等）；未拖分量仍留原精度。
+  input.step = '1';
+  input.setAttribute('aria-label', label);
 
   const value = document.createElement('span');
   value.className = `${PANEL_CLASS}__slider-value`;
 
-  const spectrum = document.createElement('span');
-  spectrum.className = `${PANEL_CLASS}__spectrum`;
-  spectrum.setAttribute('aria-hidden', 'true');
   valueBox.append(input);
-  row.append(name, value, valueBox, spectrum);
-  return { row, input, valueBox, value, spectrum };
-}
-
-function spectrumGradient(sample: (ratio: number) => string): string {
-  const stops = Array.from({ length: 101 }, (_, i) => sample(i / 100));
-  return `linear-gradient(to right, ${stops.join(',')})`;
+  row.append(name, value, valueBox);
+  return { row, input, valueBox, value, unit };
 }
 
 /**
- * 程序化改 value 不会触发 input 事件，滑块的装饰 thumb 会停在旧位置；
- * 补一个 change 让滑块 feature 重新同步（取色器和重置都走这条路径）。
+ * 程序化改 value 不会触发 input 事件，滑块的装饰轨道和手柄会停在旧位置；
+ * 补一个 change 让插件的 slider 功能重新同步 --slider-ratio。值没变就不写 DOM 和属性，少触发 MutationObserver。
  */
 function paintSlider(slider: Slider, next: number): void {
-  const text = String(Math.round(next * 10) / 10);
+  const text = String(Math.round(next));
+  const valueText = text + slider.unit;
   const changed = slider.input.value !== text;
-  slider.input.value = text;
-  slider.valueBox.setAttribute('aria-label', text);
-  slider.value.textContent = text;
+  if (changed) slider.input.value = text;
+  if (slider.valueBox.getAttribute('aria-label') !== valueText) slider.valueBox.setAttribute('aria-label', valueText);
+  if (slider.value.textContent !== valueText) slider.value.textContent = valueText;
   if (changed) slider.input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
@@ -310,16 +376,18 @@ export function disposeColorPicker(): void {
   active?.dispose();
 }
 
-/**
- * 结构照 material-web theme-changer：Hex 行（圆形取色器）+ HCT 滑杆卡片。
- * 不画「示例界面」——palette 是全局生效的，弹层打开时整个界面就是预览。
- */
+/** 单一浮层表面：Hero 种子色横幅（整块点击唤起原生取色）+ 三张角色色卡（纯留白分组）+ 宿主 M3 滑块 + 右对齐操作行。 */
 export function openColorPicker(options: ColorPickerOptions): void {
   const previous = active?.anchor === options.anchor ? active.panel : undefined;
   if (previous && !previous.inert) return;
   const frame = previous && motionFrame(previous);
   disposeColorPicker();
   const styleHandle = insertStyle(STYLE_ID, STYLE_TEXT);
+
+  const text = (key: string, fallback: string): string => {
+    const value = options.t(key);
+    return value && value !== key ? value : fallback;
+  };
 
   const panel = document.createElement('div');
   panel.className = PANEL_CLASS;
@@ -334,90 +402,69 @@ export function openColorPicker(options: ColorPickerOptions): void {
   let tone = 0;
   let value = options.value;
 
-  const hexRow = document.createElement('label');
-  hexRow.className = `${PANEL_CLASS}__hex`;
-  const hexMain = document.createElement('span');
-  hexMain.className = `${PANEL_CLASS}__hex-main`;
-  const hexTitle = document.createElement('span');
-  hexTitle.className = `${PANEL_CLASS}__hex-title`;
-  hexTitle.textContent = options.title;
-  /* hex 可直接编辑；圆形色块里放原生 <input type="color">，保留浏览器自己的取色器。 */
-  const hexValue = document.createElement('input');
-  hexValue.type = 'text';
-  hexValue.spellcheck = false;
-  hexValue.className = `${PANEL_CLASS}__hex-value`;
-  hexMain.append(hexTitle, hexValue);
+  /* Hero 种子色横幅：HEX 只读展示，原生取色 input 铺满整块横幅，input 矩形与横幅同宽同位置。 */
+  const hero = document.createElement('div');
+  hero.className = `${PANEL_CLASS}__hero`;
+  const heroTxt = document.createElement('div');
+  heroTxt.className = `${PANEL_CLASS}__hero-txt`;
+  const heroLabel = document.createElement('span');
+  heroLabel.className = `${PANEL_CLASS}__hero-label`;
+  heroLabel.textContent = options.title;
+  const hexText = document.createElement('span');
+  hexText.className = `${PANEL_CLASS}__hero-hex`;
+  heroTxt.append(heroLabel, hexText);
 
-  const hexSwatch = document.createElement('span');
-  hexSwatch.className = `${PANEL_CLASS}__hex-swatch`;
+  const heroIcon = document.createElement('div');
+  heroIcon.className = `${PANEL_CLASS}__hero-icon`;
+  heroIcon.setAttribute('aria-hidden', 'true');
+  heroIcon.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22q-2.05 0-3.875-.788t-3.187-2.15t-2.15-3.187T2 12q0-2.075.813-3.9t2.2-3.175T8.25 2.788T12.2 2q2 0 3.775.688t3.113 1.9t2.125 2.875T22 11.05q0 2.875-1.75 4.413T16 17h-1.85q-.225 0-.312.125t-.088.275q0 .3.375.863t.375 1.287q0 1.25-.687 1.85T12 22m-4.425-9.425Q8 12.15 8 11.5t-.425-1.075T6.5 10t-1.075.425T5 11.5t.425 1.075T6.5 13t1.075-.425m3-4Q11 8.15 11 7.5t-.425-1.075T9.5 6t-1.075.425T8 7.5t.425 1.075T9.5 9t1.075-.425m5 0Q16 8.15 16 7.5t-.425-1.075T14.5 6t-1.075.425T13 7.5t.425 1.075T14.5 9t1.075-.425m3 4Q19 12.15 19 11.5t-.425-1.075T17.5 10t-1.075.425T16 11.5t.425 1.075T17.5 13t1.075-.425"/></svg>';
+
+  const customLabel = text('settings.color.custom', 'Custom color');
   const colorInput = document.createElement('input');
   colorInput.type = 'color';
-  hexSwatch.append(colorInput);
-  hexRow.append(hexMain, hexSwatch);
+  colorInput.className = `${PANEL_CLASS}__color-input`;
+  colorInput.setAttribute('aria-label', customLabel);
+  colorInput.title = customLabel;
+  colorInput.addEventListener('input', () => {
+    const next = colorInput.value.toLowerCase();
+    if (isHexColor(next)) apply(next, true);
+  });
+  hero.append(heroTxt, heroIcon, colorInput);
+
+  const swatchRow = document.createElement('div');
+  swatchRow.className = `${PANEL_CLASS}__swatch-row`;
+  const copiedLabel = text('settings.color.copied', 'Copied');
+  const cardEntries = PREVIEW_CARDS.map(({ role, onRole, fallback }) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `${PANEL_CLASS}__swatch-card`;
+    card.dataset.role = role;
+    const label = text(`settings.color.roles.${role}`, fallback);
+    const nameEl = document.createElement('span');
+    nameEl.className = `${PANEL_CLASS}__swatch-name`;
+    nameEl.textContent = label;
+    const hexEl = document.createElement('span');
+    hexEl.className = `${PANEL_CLASS}__swatch-hex`;
+    card.append(nameEl, hexEl);
+    swatchRow.append(card);
+    return { card, hexEl, role, onRole, hexText: '', label };
+  });
 
   const sliders = document.createElement('div');
   sliders.className = `${PANEL_CLASS}__sliders`;
-  const hueRow = buildSlider(options.t('settings.color.hue'), 360);
-  const chromaRow = buildSlider(options.t('settings.color.chroma'), 150);
-  const toneRow = buildSlider(options.t('settings.color.tone'), 100);
-  sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
-  // Material Web 的色谱独立于轨道进度。固定中间明度，深色种子也能看清色相和彩度。
-  hueRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(ratio * 360, 100, 50));
-  toneRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(0, 0, ratio * 100));
-  let spectrumHue: number | undefined;
-  const paint = (notify: boolean, exact?: string) => {
-    paintSlider(hueRow, hue);
-    paintSlider(chromaRow, chroma);
-    paintSlider(toneRow, tone);
-    value = exact ?? hexFromHct(hue, chroma, tone);
-    const currentHue = Hct.fromInt(argbFromHex(value)).hue;
-    if (spectrumHue !== currentHue) {
-      chromaRow.spectrum.style.backgroundImage = spectrumGradient((ratio) => hexFromHct(currentHue, ratio * 150, 50));
-      spectrumHue = currentHue;
-    }
-    if (hexValue.value !== value) hexValue.value = value;
-    colorInput.value = value;
-
-    if (notify) options.onChange(value);
-  };
-
-  const apply = (next: string, notify: boolean) => {
-    const hct = Hct.fromInt(argbFromHex(next));
-    hue = hct.hue;
-    chroma = hct.chroma;
-    tone = hct.tone;
-    paint(notify, next);
-  };
-
-  // range 的步长会量化输入，未拖动的分量保留原始精度。
+  const hueRow = buildSlider(options.t('settings.color.hue'), 360, '°');
+  const chromaRow = buildSlider(options.t('settings.color.chroma'), 150, '');
+  const toneRow = buildSlider(options.t('settings.color.tone'), 100, '');
   const onSlider = (event: Event) => {
     if (event.target === hueRow.input) hue = hueRow.input.valueAsNumber;
     if (event.target === chromaRow.input) chroma = chromaRow.input.valueAsNumber;
     if (event.target === toneRow.input) tone = toneRow.input.valueAsNumber;
     paint(true);
   };
-
-  hueRow.input.addEventListener('input', onSlider);
-  chromaRow.input.addEventListener('input', onSlider);
-  toneRow.input.addEventListener('input', onSlider);
-
-  const commitHex = () => {
-    const next = hexValue.value.trim().toLowerCase();
-    if (next !== value && isHexColor(next)) apply(next, true);
-    else hexValue.value = value;
-  };
-  hexValue.addEventListener('input', () => {
-    const next = hexValue.value.trim().toLowerCase();
-    if (next !== value && isHexColor(next)) apply(next, true);
-  });
-  hexValue.addEventListener('change', commitHex);
-  hexValue.addEventListener('blur', commitHex);
-
-  colorInput.addEventListener('input', () => {
-    const next = colorInput.value.toLowerCase();
-    if (isHexColor(next)) apply(next, true);
-  });
+  for (const row of [hueRow, chromaRow, toneRow]) row.input.addEventListener('input', onSlider);
+  sliders.append(hueRow.row, chromaRow.row, toneRow.row);
 
   const actions = document.createElement('div');
   actions.className = `${PANEL_CLASS}__actions`;
@@ -428,20 +475,114 @@ export function openColorPicker(options: ColorPickerOptions): void {
   reset.textContent = options.t('settings.reset');
   reset.addEventListener('click', () => apply(options.defaultValue, true));
 
-  const spacer = document.createElement('span');
-  spacer.className = 'fn__flex-1';
-
   const done = document.createElement('button');
   done.type = 'button';
   done.className = 'b3-button';
   done.textContent = options.t('settings.color.confirm');
 
-  actions.append(reset, spacer, done);
-  const list = document.createElement('div');
-  list.className = `${PANEL_CLASS}__list`;
-  list.append(hexRow, sliders, actions);
+  actions.append(reset, done);
+  panel.append(hero, swatchRow, sliders, actions);
 
-  panel.append(list);
+  let previewKey = '';
+  let copyTimer: number | undefined;
+  let lastHeroBg = '';
+  let lastHeroFg = '';
+  let lastNotified = options.value.toLowerCase();
+  let activePointerId: number | null = null;
+
+  const restoreCardHex = () => {
+    if (copyTimer !== undefined) {
+      window.clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
+    for (const entry of cardEntries) {
+      if (entry.hexEl.textContent !== entry.hexText) entry.hexEl.textContent = entry.hexText;
+      if (entry.card.dataset.copied) delete entry.card.dataset.copied;
+      entry.card.setAttribute('aria-label', `${entry.label} ${entry.hexText}`);
+    }
+  };
+
+  const paintPreview = () => {
+    const dark = document.documentElement.getAttribute('data-theme-mode') === 'dark';
+    const nextPreviewKey = `${value.toLowerCase()}|${options.scheme ?? ''}|${dark}`;
+    if (nextPreviewKey === previewKey) return;
+    restoreCardHex();
+    const roles = m3SchemeRoles(value, options.scheme, dark);
+    for (const entry of cardEntries) {
+      const hex = roles[entry.role];
+      entry.hexText = hex;
+      entry.hexEl.textContent = hex;
+      entry.card.style.backgroundColor = hex;
+      entry.card.style.color = roles[entry.onRole];
+      entry.card.title = hex;
+      entry.card.setAttribute('aria-label', `${entry.label} ${hex}`);
+    }
+    previewKey = nextPreviewKey;
+  };
+
+  for (const entry of cardEntries) {
+    entry.card.addEventListener('click', () => {
+      restoreCardHex();
+      const hex = entry.hexText;
+      if (navigator.clipboard) navigator.clipboard.writeText(hex).catch(() => {});
+      entry.hexEl.textContent = copiedLabel;
+      entry.card.dataset.copied = 'true';
+      entry.card.setAttribute('aria-label', `${entry.label} ${copiedLabel}`);
+      copyTimer = window.setTimeout(() => {
+        copyTimer = undefined;
+        restoreCardHex();
+      }, 1000);
+    });
+  }
+
+  /* 实测一次全局调色板换色会让浏览器对整页 3000+ 节点重算样式、布局并重绘（~150ms/次）。指针拖动中
+   * 每帧全局换色，无论每帧一次还是固定间隔节流都会造成周期性长帧卡顿；因此指针拖动只即时更新本地
+   * 滑块、Hero 横幅与配色预览色卡（复用 Scheme 实例），全局调色板统一在松手时一次落盘。键盘步进等无指针拖动
+   * 的输入仍即时生效。 */
+  const flushNotify = () => {
+    if (value.toLowerCase() === lastNotified) return;
+    lastNotified = value.toLowerCase();
+    options.onChange(value);
+  };
+
+  const scheduleNotify = () => {
+    if (activePointerId === null) flushNotify();
+  };
+
+  const paint = (notify: boolean, exact?: string) => {
+    value = exact ?? hexFromHct(hue, chroma, tone);
+    paintSlider(hueRow, hue);
+    paintSlider(chromaRow, chroma);
+    paintSlider(toneRow, tone);
+
+    if (hexText.textContent !== value) hexText.textContent = value;
+    if (lastHeroBg !== value) {
+      hero.style.backgroundColor = value;
+      lastHeroBg = value;
+    }
+    const heroFg = onSeedTextColor(value);
+    if (lastHeroFg !== heroFg) {
+      hero.style.color = heroFg;
+      lastHeroFg = heroFg;
+    }
+    if (colorInput.value !== value) colorInput.value = value;
+
+    const isDefault = value.toLowerCase() === options.defaultValue.toLowerCase();
+    if (reset.disabled !== isDefault) reset.disabled = isDefault;
+
+    paintPreview();
+    if (notify) scheduleNotify();
+  };
+
+  const apply = (next: string, notify: boolean) => {
+    const hct = Hct.fromInt(argbFromHex(next));
+    hue = hct.hue;
+    chroma = hct.chroma;
+    tone = hct.tone;
+    paint(notify, next.toLowerCase());
+    // 原生取色、重置都是离散动作，立即生效。
+    if (notify) flushNotify();
+  };
 
   document.body.append(panel);
   syncLayer(panel);
@@ -450,8 +591,11 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const events = new AbortController();
   let timer: number | undefined;
   const dispose = () => {
+    activePointerId = null;
+    flushNotify();
     events.abort();
     window.clearTimeout(timer);
+    window.clearTimeout(copyTimer);
     panel.remove();
     styleHandle.dispose();
     if (active?.dispose === dispose) active = undefined;
@@ -460,6 +604,8 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   const close = (returnFocus: boolean) => {
     if (events.signal.aborted) return;
+    activePointerId = null;
+    flushNotify();
     events.abort();
     if (returnFocus) options.anchor.focus({ preventScroll: true });
     const { duration } = motionTiming(getComputedStyle(panel), 'fast-effects');
@@ -474,6 +620,24 @@ export function openColorPicker(options: ColorPickerOptions): void {
   };
 
   const capture = { capture: true, signal: events.signal };
+  const endDragSession = () => {
+    if (activePointerId === null) return;
+    activePointerId = null;
+    flushNotify();
+  };
+  sliders.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (activePointerId !== null) return;
+      activePointerId = event.pointerId;
+    },
+    capture
+  );
+  // 绝不用 change 结束拖动会话：Chromium 的 range 会在手势中段（pointerup 之前）派发 change，
+  // 一旦用它收尾，后半段 pointermove 就会逐 input 全量换色，造成时卡时不卡。只认指针抬起/取消/失焦。
+  window.addEventListener('pointerup', endDragSession, capture);
+  window.addEventListener('pointercancel', endDragSession, capture);
+  window.addEventListener('blur', endDragSession, { signal: events.signal });
   done.addEventListener('click', () => close(true), { signal: events.signal });
   document.addEventListener(
     'pointerdown',

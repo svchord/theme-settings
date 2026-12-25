@@ -1,6 +1,7 @@
 import { motionTiming } from '../features/motion';
 import { Dialog } from 'siyuan';
 import { disposeColorPicker } from './color-panel';
+import { disposeSwatchColorPicker } from './swatch-color';
 import { withoutEmptyGroups } from './tabs';
 
 /**
@@ -72,6 +73,7 @@ export class SettingPanel {
   refresh(): void {
     if (!this.isOpen()) return;
     disposeColorPicker();
+    disposeSwatchColorPicker();
     if (this.dialog) this.renderDesktop(this.dialog.element);
     else if (this.drawer) this.renderMobile(this.drawer);
   }
@@ -85,6 +87,7 @@ export class SettingPanel {
 
   destroy(): void {
     disposeColorPicker();
+    disposeSwatchColorPicker();
     this.dialog?.destroy();
     this.dialog = null;
     this.finishDrawer?.();
@@ -106,6 +109,7 @@ export class SettingPanel {
       destroyCallback: () => {
         if (this.dialog === dialog) {
           disposeColorPicker();
+          disposeSwatchColorPicker();
           this.dialog = null;
         }
       },
@@ -188,6 +192,7 @@ export class SettingPanel {
     const close = () => {
       if (this.finishDrawer) return;
       disposeColorPicker();
+      disposeSwatchColorPicker();
       drawer.inert = true;
       const duration = timing(false);
       let timer: number;

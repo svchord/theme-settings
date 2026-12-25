@@ -18,7 +18,14 @@
       "hue": "色相",
       "chroma": "彩度",
       "tone": "明度",
-      "confirm": "确定"
+      "confirm": "确定",
+      "custom": "自定义颜色",
+      "copied": "已复制",
+      "roles": {
+        "primary": "主色",
+        "secondary": "次要色",
+        "tertiary": "第三色"
+      }
     }
   },
   "commandOpen": "打开主题设置"
