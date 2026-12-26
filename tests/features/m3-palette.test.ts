@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Hct, hexFromArgb } from '@material/material-color-utilities';
 import { m3PaletteCss, m3RoleCss, m3SchemeRoles, onSeedTextColor } from '@/features/m3-palette';
 
 describe('m3RoleCss', () => {
@@ -7,8 +8,6 @@ describe('m3RoleCss', () => {
     ['expressive', '#3b5caa', '#0d1323'],
     ['vibrant', '#0053cc', '#080e38'],
     ['neutral', '#5c5e67', '#131314'],
-    ['fidelity', '#0041a2', '#191b23'],
-    ['monochrome', '#000000', '#1b1b1b'],
   ])('%s 按明暗和方案分别计算角色', (variant, primary, low) => {
     const light = m3RoleCss('#0b57d0', variant, false);
     const dark = m3RoleCss('#0B57D0', variant, true);
@@ -20,10 +19,10 @@ describe('m3RoleCss', () => {
     }
   });
 
-  it('单色的主色和表面不受种子色相影响', () => {
-    for (const dark of [false, true]) {
-      expect(m3RoleCss('#0b57d0', 'monochrome', dark)).toBe(m3RoleCss('#410606', 'monochrome', dark));
-    }
+  it('已移除的 2021 变体在运行时映射到 2025 变体，gm3 不输出动态角色', () => {
+    expect(m3RoleCss('#0b57d0', 'fidelity', false)).toBe(m3RoleCss('#0b57d0', 'expressive', false));
+    expect(m3RoleCss('#0b57d0', 'monochrome', false)).toBe(m3RoleCss('#0b57d0', 'neutral', false));
+    expect(m3RoleCss('#0b57d0', 'gm3', false)).toBe('');
   });
 
   it('旧版自动方案的自定义种子使用 Tonal Spot', () => {
@@ -45,10 +44,25 @@ describe('m3RoleCss', () => {
     }
     expect(m3SchemeRoles('#0b57d0', undefined, false)).toEqual(m3SchemeRoles('#0b57d0', 'tonal-spot', false));
   });
+
+  it('gm3 预览使用静态基线角色，不受种子影响', () => {
+    expect(m3SchemeRoles('#000000', 'gm3', false)).toMatchObject({
+      primary: '#0b57d0',
+      surfaceContainerLow: '#f8fafd',
+      tertiaryContainer: '#c4eed0',
+      onTertiaryContainer: '#072711',
+    });
+    expect(m3SchemeRoles('#ffffff', 'gm3', true)).toMatchObject({
+      primary: '#a8c7fa',
+      surfaceContainerLow: '#1b1b1b',
+      tertiaryContainer: '#0f5223',
+      onTertiaryContainer: '#c4eed0',
+    });
+  });
 });
 
 describe('onSeedTextColor', () => {
-  it('深种子用浅色文字、浅黄种子用深色文字且对比度达标', () => {
+  it('深浅种子和滑杆实际生成的 360 个色相均满足小字对比度', () => {
     const ratio = (a: string, b: string) => {
       const lum = (hex: string) => {
         const n = parseInt(hex.slice(1), 16);
@@ -70,6 +84,10 @@ describe('onSeedTextColor', () => {
       if (minFg > 0) expect(parseInt(fg.slice(1, 3), 16)).toBeGreaterThan(200);
       else expect(parseInt(fg.slice(1, 3), 16)).toBeLessThan(100);
       expect(ratio(seed, fg)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (let hue = 0; hue < 360; hue++) {
+      const seed = hexFromArgb(Hct.from(hue, 60, 50).toInt());
+      expect(ratio(seed, onSeedTextColor(seed)), seed).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

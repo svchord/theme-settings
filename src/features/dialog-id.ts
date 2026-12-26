@@ -134,26 +134,38 @@ export const dialogIdFeature: ThemeFeature = {
       pending.clear();
     };
 
-    const observer = new MutationObserver((records) => {
-      for (const { target, addedNodes, attributeName } of records) {
+    const contents = new MutationObserver((records) => {
+      for (const { target, attributeName } of records) {
         if (!(target instanceof Element)) continue;
         if (attributeName === 'class' && !target.matches('.b3-dialog__action, .b3-dialog')) continue;
-        const owner = target.closest<HTMLElement>('.b3-dialog');
-        if (owner) pending.add(owner);
-        for (const node of addedNodes) {
-          if (!(node instanceof HTMLElement)) continue;
-          if (node.matches('.b3-dialog')) pending.add(node);
-          for (const dialog of node.querySelectorAll<HTMLElement>('.b3-dialog')) pending.add(dialog);
-        }
+        const dialog = target.closest<HTMLElement>('.b3-dialog');
+        if (dialog) pending.add(dialog);
       }
       if (pending.size && !frame) frame = requestAnimationFrame(flush);
     });
-    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-key', 'class'] });
-    root.querySelectorAll<HTMLElement>('.b3-dialog').forEach(mark);
+
+    const watch = (dialog: HTMLElement) => {
+      contents.observe(dialog, { childList: true, subtree: true, attributeFilter: ['data-key', 'class'] });
+      mark(dialog);
+    };
+    // 插件可能稍后才向已有容器插入弹窗，只在弹窗内部订阅高频的 class 变化。
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) {
+        for (const node of addedNodes) {
+          if (!(node instanceof HTMLElement) || !root.contains(node)) continue;
+          if (node.matches('.b3-dialog')) watch(node);
+          if (node.childElementCount) node.querySelectorAll<HTMLElement>('.b3-dialog').forEach(watch);
+        }
+      }
+    });
+    observer.observe(root.contains(document.body) ? document.body : root, { childList: true, subtree: true });
+    root.querySelectorAll<HTMLElement>('.b3-dialog').forEach(watch);
 
     disposables.add(
       toDisposable(() => {
         observer.disconnect();
+        contents.disconnect();
+        pending.clear();
         if (frame) cancelAnimationFrame(frame);
         for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
           dialog.removeAttribute(ID_ATTR);

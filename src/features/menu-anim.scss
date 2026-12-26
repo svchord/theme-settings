@@ -3,10 +3,12 @@
 
 .b3-menu:not(.b3-menu--fullscreen):not(.b3-menu--sheet),
 [data-ts-popup='menu'] {
-  transform-origin: top left;
+  &:not(.theme-popup--entering):not(.theme-popup--closing) {
+    transform-origin: top left;
+  }
 
   /* 标记为菜单式浮层后由协议接管根节点动画，避免与插件框架自带的入场/退场动画叠加。 */
-  &:not(.theme-menu--entering):not(.theme-menu--closing) {
+  &:not(.theme-menu--entering):not(.theme-menu--closing):not(.theme-popup--entering):not(.theme-popup--closing) {
     animation: none;
   }
 

@@ -1,3 +1,5 @@
+import { addDisposableListener } from '../dom';
+import { toDisposable, type IDisposable } from '../lifecycle';
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 
 /**
@@ -15,21 +17,29 @@ let pointerX = 0;
 let pointerY = 0;
 let pointerKnown = false;
 
-/** 捕获阶段记指针：宿主菜单处理器可能 stopPropagation，冒泡阶段收不到。 */
-export function trackMenuPointer(): () => void {
-  const listener = (event: Event) => {
-    const pointer = event as PointerEvent;
-    if (typeof pointer.clientX !== 'number') return;
-    pointerX = pointer.clientX;
-    pointerY = pointer.clientY;
-    pointerKnown = true;
-  };
-  document.addEventListener('pointermove', listener, true);
-  document.addEventListener('pointerdown', listener, true);
-  return () => {
-    document.removeEventListener('pointermove', listener, true);
-    document.removeEventListener('pointerdown', listener, true);
-  };
+let pointerUsers = 0;
+let pointerListeners: IDisposable[] = [];
+
+// 捕获阶段记指针，菜单与浮层同时启用时共用监听。
+export function trackMenuPointer(): IDisposable {
+  if (pointerUsers++ === 0) {
+    const listener = (event: Event) => {
+      const pointer = event as PointerEvent;
+      if (typeof pointer.clientX !== 'number') return;
+      pointerX = pointer.clientX;
+      pointerY = pointer.clientY;
+      pointerKnown = true;
+    };
+    pointerListeners = ['pointermove', 'pointerdown'].map((type) =>
+      addDisposableListener(document, type, listener, { capture: true })
+    );
+  }
+  return toDisposable(() => {
+    if (--pointerUsers) return;
+    for (const listener of pointerListeners) listener.dispose();
+    pointerListeners = [];
+    pointerKnown = false;
+  });
 }
 
 /** 指针相对目标盒的落点；尚未发生指针事件或盒子太小时返回 null。 */

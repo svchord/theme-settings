@@ -5,11 +5,7 @@ const DEFAULT_SELECTOR = '.b3-button--progress-text';
 const INDICATOR_CLASS = 'theme-install-progress';
 const STYLE_ID = 'theme-settings-install-progress';
 
-/*
- * 与 Compose CircularProgressIndicatorTokens 等比缩放（原规格 40dp 直径）：
- * Size 40、ActiveThickness 4、ActiveWaveAmplitude 1.6、ActiveWaveWavelength 15。
- * 集市按钮只有 28px 高、宽度随文字收缩，指示器取 14px（0.35 倍），描边和振幅同步缩放。
- */
+// 集市按钮只有 28px 高，波形按小尺寸调整，给文字留出空间。
 const SIZE = 14;
 const STROKE = 1.6;
 const AMPLITUDE = 0.5;
@@ -24,7 +20,7 @@ const AMPLITUDE_MS = 500;
 
 const STYLE_TEXT = `
 .${INDICATOR_CLASS} {
-  /* 主题可覆盖这三个变量：SVG 用 viewBox 缩放，改尺寸不会破坏波形比例。
+  /* 主题可覆盖尺寸和间距：SVG 用 viewBox 缩放，改尺寸不会破坏波形比例。
    * 描边和振幅不暴露——它们参与路径采样，改了会和半径算不到一起。 */
   --install-progress-size: ${SIZE}px;
   --install-progress-gap: 4px;
@@ -169,8 +165,10 @@ export const installProgressFeature: ThemeFeature = {
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
     const tracked = new Map<HTMLElement, IDisposable>();
 
+    const inEditor = (node: Node) =>
+      selector === DEFAULT_SELECTOR && node instanceof Element && !!node.closest('.protyle-wysiwyg');
     const add = (button: HTMLElement) => {
-      if (!tracked.has(button)) tracked.set(button, mountIndicator(button));
+      if (!tracked.has(button) && !inEditor(button)) tracked.set(button, mountIndicator(button));
     };
     const scan = (node: HTMLElement) => {
       if (node.matches(selector)) add(node);
@@ -178,7 +176,10 @@ export const installProgressFeature: ThemeFeature = {
     };
 
     const observer = new MutationObserver((records) => {
-      for (const { target, addedNodes, type } of records) {
+      let needsCleanup = false;
+      for (const { target, addedNodes, removedNodes, type } of records) {
+        if (removedNodes.length || type === 'attributes') needsCleanup = true;
+        if (inEditor(target)) continue;
         if (type === 'attributes' && target instanceof HTMLElement) {
           if (selector !== DEFAULT_SELECTOR) scan(target);
           else if (target.matches(selector)) add(target);
@@ -188,8 +189,9 @@ export const installProgressFeature: ThemeFeature = {
             scan(node);
         }
       }
+      if (!needsCleanup) return;
       for (const [button, handle] of tracked) {
-        if (root.contains(button) && button.matches(selector)) continue;
+        if (root.contains(button) && button.matches(selector) && !inEditor(button)) continue;
         handle.dispose();
         tracked.delete(button);
       }

@@ -1,16 +1,6 @@
 import type { SettingValues } from './config/types';
 
-/**
- * 运行时环境值：来自宿主、只读、不落盘。
- *
- * 和配置项的区别是根本性的：配置项是用户的选择，存在插件自己的 store 里；
- * 环境值是宿主的客观状态，每次求值现算。混在一起会出现「用户选的」和
- * 「环境逼的」分不清的情况，所以单独走一条通道，键统一带 `env.` 前缀。
- *
- * 命名借自 VS Code 的 context keys（`setContext` + `when` 子句）——
- * 本插件的 feature 挂载、showWhen 本来就是同一套 `when` 语义。
- */
-/** 环境值的键前缀，用来和配置项 id 区分。 */
+// 宿主环境只参与条件求值，用独立前缀避免混入用户设置。
 export const ENV_PREFIX = 'env.';
 
 export const ENV_TOOLBAR_MERGE = 'env.toolbarMerge';

@@ -9,18 +9,14 @@ import type {
   LoadResult,
   SettingValue,
   TextTable,
-  ThemeConfig,
 } from './types';
+import { allItems } from './items';
 import { parseText } from './text';
 import { ID_PATTERN, isHexColor, isRecord } from './util';
 import { ENV_ALLOWED_VALUES, ENV_PREFIX } from '../env';
 import { baseConfig, baseItemIds, BASE_TAB_ID } from './base-config';
 
 const ICON_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
-
-export function allItems(config: ThemeConfig): ConfigItem[] {
-  return config.tabs.flatMap((tab) => tab.groups.flatMap((group) => group.items));
-}
 
 function parseApply(raw: unknown): ApplyRule | null {
   if (!isRecord(raw)) return null;
@@ -30,6 +26,9 @@ function parseApply(raw: unknown): ApplyRule | null {
     if (typeof generator !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(generator)) return null;
     const schemeFrom = raw['schemeFrom'];
     if (schemeFrom !== undefined && (typeof schemeFrom !== 'string' || !ID_PATTERN.test(schemeFrom))) return null;
+    const schemePlacement = raw['schemePlacement'];
+    if (schemePlacement !== undefined && schemePlacement !== 'row' && schemePlacement !== 'picker') return null;
+    if (schemePlacement === 'picker' && !schemeFrom) return null;
     const tonesRaw = raw['tones'];
     let tones: number[] | undefined;
     if (tonesRaw !== undefined) {
@@ -37,18 +36,23 @@ function parseApply(raw: unknown): ApplyRule | null {
         !Array.isArray(tonesRaw) ||
         !tonesRaw.length ||
         !tonesRaw.every(
-          (tone): tone is number => typeof tone === 'number' && Number.isFinite(tone) && tone >= 0 && tone <= 100
+          (tone): tone is number => typeof tone === 'number' && Number.isInteger(tone) && tone >= 0 && tone <= 100
         )
       )
         return null;
       tones = tonesRaw;
     }
-    return { kind, generator, ...(schemeFrom ? { schemeFrom } : {}), ...(tones ? { tones } : {}) };
+    return {
+      kind,
+      generator,
+      ...(schemeFrom ? { schemeFrom } : {}),
+      ...(schemePlacement ? { schemePlacement } : {}),
+      ...(tones ? { tones } : {}),
+    };
   }
   if (kind !== 'attribute' && kind !== 'class' && kind !== 'variable') return null;
-  const rawName = raw['name'];
-  if (typeof rawName !== 'string' || rawName !== rawName.trim()) return null;
-  const name = rawName;
+  const name = raw['name'];
+  if (typeof name !== 'string' || name !== name.trim()) return null;
   if (kind === 'class' && !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;
   if (kind === 'variable' && !/^--[A-Za-z0-9_-]+$/.test(name)) return null;
   if (kind === 'attribute' && !/^[A-Za-z][A-Za-z0-9:_-]*$/.test(name)) return null;
@@ -56,7 +60,7 @@ function parseApply(raw: unknown): ApplyRule | null {
   const off = typeof raw['off'] === 'string' ? raw['off'] : undefined;
   return {
     kind,
-    name,
+    name: kind === 'attribute' ? name.toLowerCase() : name,
     ...(on === undefined ? {} : { on }),
     ...(off === undefined ? {} : { off }),
   };
@@ -64,7 +68,7 @@ function parseApply(raw: unknown): ApplyRule | null {
 
 function parseShowWhen(raw: unknown): ConditionMap | undefined {
   if (!isRecord(raw)) return undefined;
-  const result: ConditionMap = {};
+  const result: ConditionMap = Object.create(null);
   for (const [key, value] of Object.entries(raw)) {
     if (typeof value === 'boolean' || typeof value === 'string') {
       result[key] = value;
@@ -109,14 +113,12 @@ function parseForce(raw: unknown): { value: SettingValue; when: ConditionMap } |
   return { value, when };
 }
 
-function isValidForceValue(type: ConfigItem['type'], value: SettingValue, options?: Array<{ value: string }>): boolean {
-  if (type === 'switch') return typeof value === 'boolean';
-  if (typeof value !== 'string') return false;
-  if (type === 'color') return isHexColor(value);
-  return options?.some((option) => option.value === value) ?? false;
-}
-
-function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem | null {
+function parseItem(
+  raw: unknown,
+  index: number,
+  warnings: string[],
+  forceWhens: Array<[string, ConditionMap]>
+): ConfigItem | null {
   if (!isRecord(raw)) {
     warnings.push(`第 ${index + 1} 项不是对象，已跳过`);
     return null;
@@ -143,20 +145,8 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     warnings.push(`${label} 的 apply 非法（需要合法的 kind 与 name/generator），已跳过`);
     return null;
   }
-  if (type === 'color' && !apply) {
-    warnings.push(`${label} 的 color 类型必须声明 palette 或 variable apply，已跳过`);
-    return null;
-  }
-  if (type === 'color' && apply && apply.kind !== 'palette' && apply.kind !== 'variable') {
-    warnings.push(`${label} 的 color 类型只支持 palette 或 variable 目标，已跳过`);
-    return null;
-  }
   if (apply?.kind === 'class' && type !== 'switch') {
     warnings.push(`${label} 的 class 目标只支持 switch，已跳过`);
-    return null;
-  }
-  if (apply?.kind === 'palette' && type !== 'color') {
-    warnings.push(`${label} 的 palette 目标只支持 color，已跳过`);
     return null;
   }
   if (type === 'switch' && apply?.kind === 'variable' && (apply.on === undefined || apply.off === undefined)) {
@@ -168,18 +158,22 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   const showWhen = parseOptionalWhen(raw['showWhen'], label, 'showWhen', warnings);
   const disabledWhen = parseDisabledWhen(raw['disabledWhen'], label, warnings);
   const parsedForce = parseForce(raw['force']);
+  if (parsedForce) forceWhens.push([label + ' 的 force', parsedForce.when]);
   if (raw['force'] !== undefined && !parsedForce) warnings.push(`${label} 的 force 无效，已忽略 force`);
 
   const baseFields = {
     id,
     title,
     ...(description ? { description } : {}),
-    ...(apply ? { apply } : {}),
     ...(showWhen ? { showWhen } : {}),
     ...(disabledWhen ? { disabledWhen } : {}),
   };
 
   if (type === 'color') {
+    if (apply?.kind !== 'variable' && apply?.kind !== 'palette') {
+      warnings.push(label + ' 的 color 类型必须声明 palette 或 variable apply，已跳过');
+      return null;
+    }
     const fallback = raw['default'];
     const isVariableColor = apply?.kind === 'variable';
     const isThemeDefault = isVariableColor && fallback === 'theme';
@@ -189,18 +183,28 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
       );
       return null;
     }
-    const force = parsedForce && isValidForceValue(type, parsedForce.value) ? parsedForce : undefined;
+    const force =
+      parsedForce && typeof parsedForce.value === 'string' && isHexColor(parsedForce.value)
+        ? { when: parsedForce.when, value: parsedForce.value.toLowerCase() }
+        : undefined;
     if (parsedForce && !force) warnings.push(`${label} 的 force.value 不是合法颜色值，已忽略 force`);
-    return { ...baseFields, type, default: fallback, ...(force ? { force } : {}), apply };
+    return { ...baseFields, type, default: fallback.toLowerCase(), ...(force ? { force } : {}), apply };
   }
 
+  if (apply?.kind === 'palette') {
+    warnings.push(label + ' 的 palette 目标只支持 color，已跳过');
+    return null;
+  }
+  const fields = { ...baseFields, ...(apply ? { apply } : {}) };
   if (type === 'switch') {
     const fallback = raw['default'];
-    const defaultValue = typeof fallback === 'boolean' ? (apply?.kind === 'class' ? false : fallback) : true;
-    if (typeof fallback !== 'boolean') warnings.push(`${label} 的 default 不是布尔值，按 true 处理`);
-    const force = parsedForce && isValidForceValue(type, parsedForce.value) ? parsedForce : undefined;
+    const isClass = apply?.kind === 'class';
+    const defaultValue = isClass ? false : typeof fallback === 'boolean' ? fallback : true;
+    if (isClass && fallback !== false) warnings.push(label + ' 的 class 开关默认值必须是 false，按 false 处理');
+    else if (typeof fallback !== 'boolean') warnings.push(label + ' 的 default 不是布尔值，按 true 处理');
+    const force = typeof parsedForce?.value === 'boolean' ? parsedForce : undefined;
     if (parsedForce && !force) warnings.push(`${label} 的 force.value 必须是布尔值，已忽略 force`);
-    return { ...baseFields, type, default: defaultValue, ...(force ? { force } : {}) };
+    return { ...fields, type, default: defaultValue, ...(force ? { force } : {}) };
   }
 
   const optionsRaw = raw['options'];
@@ -208,10 +212,15 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
     warnings.push(`${label} 缺少 options，已跳过`);
     return null;
   }
-  const options: Array<{ value: string; label: I18nText }> = [];
+  const options: Array<{ value: string; label: I18nText; group?: I18nText }> = [];
   for (const entry of optionsRaw) {
     if (!isRecord(entry) || typeof entry['value'] !== 'string' || !entry['value']) continue;
-    options.push({ value: entry['value'], label: parseText(entry['label']) ?? entry['value'] });
+    const group = parseText(entry['group']) ?? undefined;
+    options.push({
+      value: entry['value'],
+      label: parseText(entry['label']) ?? entry['value'],
+      ...(group ? { group } : {}),
+    });
   }
   if (!options.length) {
     warnings.push(`${label} 的 options 里没有合法项，已跳过`);
@@ -220,13 +229,14 @@ function parseItem(raw: unknown, index: number, warnings: string[]): ConfigItem 
   const defaultValue = raw['default'];
   const fallbackValue = typeof defaultValue === 'string' ? defaultValue : options[0].value;
   if (typeof defaultValue !== 'string') warnings.push(`${label} 的 default 不是字符串，取第一个选项`);
-  if (!options.some((option) => option.value === fallbackValue)) {
+  const validDefault = options.some((option) => option.value === fallbackValue);
+  if (!validDefault) {
     warnings.push(`${label} 的 default "${fallbackValue}" 不在 options 里，取第一个选项`);
   }
-  const value = options.some((option) => option.value === fallbackValue) ? fallbackValue : options[0].value;
-  const force = parsedForce && isValidForceValue(type, parsedForce.value, options) ? parsedForce : undefined;
+  const value = validDefault ? fallbackValue : options[0].value;
+  const force = parsedForce && options.some((option) => option.value === parsedForce.value) ? parsedForce : undefined;
   if (parsedForce && !force) warnings.push(`${label} 的 force.value 不在 options 里，已忽略 force`);
-  return { ...baseFields, type, default: value, options, ...(force ? { force } : {}) };
+  return { ...fields, type, default: value, options, ...(force ? { force } : {}) };
 }
 
 function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undefined {
@@ -270,6 +280,41 @@ function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undef
   return entries.length ? entries : undefined;
 }
 
+// 环中 force 会让生效值取决于求值入口。先找齐所有成环的边，再同时去掉这些强制规则。
+function checkCycles(items: ConfigItem[], byId: Map<string, ConfigItem>, warnings: string[]) {
+  const reaches = (when: ConditionMap, target: string) => {
+    const queue = new Set(Object.keys(when));
+    for (const id of queue) {
+      if (id === target) return true;
+      const dep = byId.get(id);
+      if (!dep) continue;
+      for (const key of Object.keys(dep.showWhen ?? {})) queue.add(key);
+      for (const key of Object.keys(dep.force?.when ?? {})) queue.add(key);
+    }
+    return false;
+  };
+  const cyclicForces: ConfigItem[] = [];
+  for (const item of items) {
+    if (item.force && reaches(item.force.when, item.id)) {
+      cyclicForces.push(item);
+      warnings.push(item.id + ' 的 force 存在循环依赖，已忽略 force');
+    }
+    if (!item.showWhen) continue;
+    if (reaches(item.showWhen, item.id)) warnings.push(item.id + ' 的 showWhen 存在循环依赖');
+    const rule = item.apply;
+    if (
+      rule?.kind === 'palette' &&
+      rule.schemePlacement === 'picker' &&
+      rule.schemeFrom &&
+      reaches(item.showWhen, rule.schemeFrom)
+    ) {
+      warnings.push(item.id + ' 的显隐依赖内嵌风格 ' + rule.schemeFrom + '，已恢复独立设置行');
+      delete rule.schemePlacement;
+    }
+  }
+  for (const item of cyclicForces) delete item.force;
+}
+
 export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResult {
   const warnings: string[] = [];
   if (!isRecord(raw)) return { config: null, warnings: ['theme-setting.json 的根节点不是对象'] };
@@ -284,11 +329,7 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
     if (!Array.isArray(rawItems)) return [];
     const parsed: ConfigItem[] = [];
     for (const [index, rawItem] of rawItems.entries()) {
-      if (isRecord(rawItem) && typeof rawItem['id'] === 'string' && isRecord(rawItem['force'])) {
-        const forceWhen = parseShowWhen(rawItem['force']['when']);
-        if (forceWhen) forceWhens.push([`"${rawItem['id']}" 的 force`, forceWhen]);
-      }
-      const item = parseItem(rawItem, index, warnings);
+      const item = parseItem(rawItem, index, warnings, forceWhens);
       if (!item) continue;
       if (reservedIds.has(item.id)) {
         warnings.push(`id "${item.id}" 是内置保留配置项，主题不能占用，已跳过`);
@@ -366,7 +407,16 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
   if (!tabs.length) return { config: null, warnings: [...warnings, '没有任何可用的配置项'] };
 
   const items = allItems({ tabs, texts });
-  const itemIds = new Set([...items.map((item) => item.id), ...reservedIds]);
+  const byId = new Map([...allItems(baseConfig), ...items].map((item) => [item.id, item]));
+  const owners = new Map<string, ConfigItem[]>();
+  const attributes = new Map<string, string>();
+  for (const item of byId.values()) {
+    if (item.apply?.kind !== 'attribute') continue;
+    const { name } = item.apply;
+    const previous = attributes.get(name);
+    if (previous) warnings.push(`设置项 "${previous}" 和 "${item.id}" 重复声明属性 "${name}"，同时写入时以后一项为准`);
+    attributes.set(name, item.id);
+  }
   const checkWhen = (label: string, when?: ConditionMap) => {
     if (!when) return;
     for (const [key, expected] of Object.entries(when)) {
@@ -378,7 +428,7 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
         } else if (allowed.some((value) => !envAllowed.includes(value))) {
           warnings.push(`${label}："${key}" 条件值无效（允许：${envAllowed.join(' / ')}）`);
         }
-      } else if (!itemIds.has(key)) {
+      } else if (!byId.has(key)) {
         warnings.push(`${label}：条件依赖 "${key}" 不存在`);
       }
     }
@@ -389,15 +439,29 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
     checkWhen(`"${item.id}" 的 showWhen`, item.showWhen);
     for (const rule of item.disabledWhen ?? []) checkWhen(`"${item.id}" 的 disabledWhen`, rule.when);
     if (item.apply?.kind === 'palette' && item.apply.schemeFrom) {
-      const schemeId = item.apply.schemeFrom;
-      const schemeItem =
-        items.find((candidate) => candidate.id === schemeId) ??
-        allItems(baseConfig).find((candidate) => candidate.id === schemeId);
-      if (!schemeItem) warnings.push(`"${item.id}" 的 schemeFrom 引用的设置项 "${schemeId}" 不存在`);
-      else if (schemeItem.type !== 'select')
-        warnings.push(`"${item.id}" 的 schemeFrom 引用的 "${schemeId}" 不是下拉选项`);
+      const targetId = item.apply.schemeFrom;
+      const target = byId.get(targetId);
+      if (!target) warnings.push(`"${item.id}" 的 schemeFrom 引用的设置项 "${targetId}" 不存在`);
+      else if (target.type !== 'select')
+        warnings.push(`"${item.id}" 的 schemeFrom 引用的 "${targetId}" 不是下拉选项（配色风格）`);
+      if (item.apply.schemePlacement === 'picker') {
+        if (target?.type !== 'select' || reservedIds.has(targetId)) {
+          if (target?.type === 'select') warnings.push(item.id + ' 不能内嵌内置项 ' + targetId);
+          delete item.apply.schemePlacement;
+        } else {
+          const group = owners.get(targetId) ?? [];
+          group.push(item);
+          owners.set(targetId, group);
+        }
+      }
     }
   }
+  for (const [id, seeds] of owners) {
+    if (seeds.length < 2) continue;
+    warnings.push(id + ' 被多个种子内嵌，已恢复独立设置行');
+    for (const seed of seeds) if (seed.apply?.kind === 'palette') delete seed.apply.schemePlacement;
+  }
+  checkCycles(items, byId, warnings);
   for (const entry of features ?? []) checkWhen(`功能 "${entry.id}" 的 when`, entry.when ?? undefined);
 
   return { config: { ...(features ? { features } : {}), tabs, texts }, warnings };

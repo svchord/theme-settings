@@ -4,7 +4,7 @@ import { compile } from 'sass';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DisposableStore } from '@/lifecycle';
 import { rippleFeature } from '@/features/ripple';
-import { menuDuration, parseDuration, spatialTrack, springs } from '@/features/motion';
+import { menuDuration, motionDefaults, parseDuration, spatialTrack, springs } from '@/features/motion';
 import { menuAnimFeature } from '@/features/menu-anim';
 import { popupAnimFeature } from '@/features/popup-anim';
 import { submenuAnimFeature } from '@/features/submenu-anim';
@@ -120,6 +120,19 @@ it.each([true, false])('减少动态或零时长时不克隆退场菜单，reduc
   menu.popup();
   expect(menu.element.classList.contains('theme-menu--entering')).toBe(false);
   menu.remove();
+  expect(document.querySelector('[data-theme-menu-clone]')).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('其他插件仍调用旧菜单包装方法时，关闭动效后不再创建克隆', () => {
+  const menu = mountMenu();
+  const previous = menu.remove;
+  const later = vi.fn(() => previous.call(menu));
+  menu.remove = later;
+  disposables.clear();
+  menu.remove();
+  expect(later).toHaveBeenCalledOnce();
+  expect(menu.element.classList.contains('fn__none')).toBe(true);
   expect(document.querySelector('[data-theme-menu-clone]')).toBeNull();
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -313,6 +326,33 @@ it('子菜单重开后旧的退场计时器不会清掉下一次退场', async (
   expect(submenu.classList.contains('theme-submenu--closing')).toBe(false);
 });
 
+it('其他插件恢复旧 destroy 后重新启用弹窗动效仍能接管退场', () => {
+  class Dialog {
+    element = document.createElement('div');
+    destroying = false;
+    destroy() {
+      this.destroying = true;
+    }
+  }
+  const host = { dialogs: [] as Dialog[] };
+  vi.stubGlobal('siyuan', host);
+  popupAnimFeature.mount(context);
+  host.dialogs.push(new Dialog());
+  const old = Dialog.prototype.destroy;
+  Dialog.prototype.destroy = vi.fn();
+  disposables.clear();
+  Dialog.prototype.destroy = old;
+  popupAnimFeature.mount(context);
+  const dialog = new Dialog();
+  dialog.element.className = 'date-picker-dialog';
+  dialog.element.innerHTML = '<div class="b3-dialog"><div class="b3-dialog__container"></div></div>';
+  document.body.append(dialog.element);
+  host.dialogs.push(dialog);
+  dialog.destroy();
+  expect(dialog.destroying).toBe(true);
+  expect(document.querySelectorAll('[data-theme-popup-clone]')).toHaveLength(1);
+});
+
 it('浮层重开后不会被旧的 animationend 置回隐藏状态，时间覆盖原样保留', async () => {
   popupAnimFeature.mount(context);
   const hint = document.createElement('div');
@@ -339,12 +379,18 @@ it('浮层重开后不会被旧的 animationend 置回隐藏状态，时间覆�
 
 it('只在当前数据库面板实例拦截 remove，卸载时完整恢复', async () => {
   const remove = Element.prototype.remove;
+  menuAnimFeature.mount(context);
   popupAnimFeature.mount(context);
   document.body.innerHTML = '<div class="av__panel"><div class="b3-menu"></div></div>';
   await Promise.resolve();
   const panel = document.querySelector<HTMLElement>('.av__panel')!;
   expect(Element.prototype.remove).toBe(remove);
   expect(panel.remove).not.toBe(remove);
+  const menu = panel.querySelector<HTMLElement>('.b3-menu')!;
+  menu.className = 'b3-menu theme-popup--entering';
+  expect(getComputedStyle(menu).animation).toContain('ts-menu-scale');
+  menu.className = 'b3-menu theme-popup--closing';
+  expect(getComputedStyle(menu).animation).toContain('ts-menu-exit-scale');
   disposables.clear();
   expect(panel.remove).toBe(remove);
   expect(vi.getTimerCount()).toBe(0);
@@ -478,7 +524,10 @@ it.each([false, true])('涟漪圆心和半径各自插值，减少动态时仅�
   expect(surface.classList.contains('pressed')).toBe(true);
   if (reduce) {
     expect(animate).not.toHaveBeenCalled();
-    button.dispatchEvent(new PointerEvent('pointercancel', { buttons: 1, isPrimary: true }));
+    button.dispatchEvent(new PointerEvent('pointercancel', { buttons: 0, isPrimary: true }));
+    button.textContent = 'Host redraw';
+    button.dispatchEvent(new PointerEvent('pointerenter', { isPrimary: true }));
+    expect(surface.parentNode).toBe(button);
     expect(surface.classList.contains('pressed')).toBe(false);
     return;
   }
@@ -498,6 +547,14 @@ it('数据库指示条没有主题变量时也使用 DefaultSpatial', () => {
   const { first, animate } = mountViews();
   first.querySelector<HTMLElement>('.item:last-child')!.click();
   expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining(springs['default-spatial']));
+});
+
+it('独立构建保留所有档位的时长和等间距 65 点采样', () => {
+  for (const [name, { duration, easing }] of Object.entries(springs)) {
+    expect(motionDefaults).toContain('--ts-motion-' + name + '-duration: ' + duration + 'ms;');
+    expect(motionDefaults).toContain('--ts-motion-' + name + '-easing: ' + easing + ';');
+    expect(easing.split(',')).toHaveLength(65);
+  }
 });
 
 const motionStyle = resolve(process.cwd(), '../rem-craft-dev/src/tokens/m3/_motion.scss');

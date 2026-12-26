@@ -1,5 +1,6 @@
+import { disposePicker, pickerFor } from '@/panel/picker-popup';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { disposeColorPicker, openColorPicker } from '@/panel/color-panel';
+import { openColorPicker } from '@/panel/color-panel';
 import { SettingPanel } from '@/panel/panel';
 import { dialogInstances } from '../mocks/siyuan';
 
@@ -7,7 +8,7 @@ afterEach(() => {
   vi.useRealTimers();
   document.documentElement.removeAttribute('data-frontend');
   dialogInstances.length = 0;
-  disposeColorPicker();
+  disposePicker();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
@@ -102,23 +103,41 @@ describe('openColorPicker', () => {
     expect(next.style.getPropertyValue('--ts-from-opacity')).toBe('0.3');
   });
 
-  it('关闭宿主面板立即清除浮层和键盘监听', () => {
+  it.each(['关闭', '刷新', '销毁'])('拖动中%s宿主面板，只有主动关闭提交预览，三张色卡只各写一次标签', (action) => {
     const anchor = document.createElement('button');
     document.documentElement.setAttribute('data-frontend', 'desktop');
     const settings = new SettingPanel({ title: '设置' });
     settings.setTabs([{ id: 'main', title: 'Main', groups: [{ items: [anchor] }] }]);
     settings.open();
+    const onChange = vi.fn();
     openColorPicker({
       title: '种子色',
       value: '#0b57d0',
       defaultValue: '#0b57d0',
       anchor,
       t: (key) => key,
-      onChange: vi.fn(),
+      onChange,
     });
-    expect(document.querySelector('.theme-settings-color-panel')).not.toBeNull();
-    dialogInstances[0].destroy();
-    expect(settings.isOpen()).toBe(false);
+    const panel = document.querySelector('.theme-settings-color-panel')!;
+    const hue = panel.querySelector<HTMLInputElement>('input[type=range]')!;
+    hue.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 5, bubbles: true }));
+    const observer = new MutationObserver(() => {});
+    observer.observe(panel.querySelector('.theme-settings-color-panel__swatch-row')!, {
+      subtree: true,
+      attributeFilter: ['aria-label'],
+    });
+    hue.value = '70';
+    hue.dispatchEvent(new Event('input'));
+    expect(observer.takeRecords()).toHaveLength(3);
+    observer.disconnect();
+    expect(onChange).not.toHaveBeenCalled();
+    if (action === '关闭') dialogInstances[0].destroy();
+    else if (action === '刷新') settings.refresh();
+    else settings.destroy();
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 5 }));
+    expect(onChange).toHaveBeenCalledTimes(action === '关闭' ? 1 : 0);
+    expect(settings.isOpen()).toBe(action === '刷新');
+    settings.destroy();
     expect(document.querySelector('.theme-settings-color-panel, #theme-settings-color-style')).toBeNull();
     expect(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))).toBe(true);
   });
@@ -302,6 +321,8 @@ describe('openColorPicker', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(hexText.textContent).not.toBe(firstLocalHex);
     expect(hexText.textContent).not.toBe('#0b57d0');
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 12 }));
+    expect(onChange).not.toHaveBeenCalled();
     const stripBgDuringDrag = primaryCapsule.style.backgroundColor;
     expect(stripBgDuringDrag).toBeTruthy();
 
@@ -349,12 +370,17 @@ describe('openColorPicker', () => {
     expect(first.style.color).toBe('rgb(249, 248, 255)');
 
     first.click();
+    await Promise.resolve();
     expect(writeText).toHaveBeenCalledWith('#4d5e8b');
     expect(hexSpan.textContent).toBe('Copied');
     expect(first.dataset.copied).toBe('true');
     expect(first.getAttribute('aria-label')).toContain('Copied');
     vi.advanceTimersByTime(1050);
     expect(hexSpan.textContent).toBe('#4d5e8b');
+    expect(first.dataset.copied).toBeUndefined();
+    writeText.mockRejectedValueOnce(new Error('blocked'));
+    first.click();
+    await Promise.resolve();
     expect(first.dataset.copied).toBeUndefined();
     expect(first.getAttribute('aria-label')).toBe(`Primary #4d5e8b`);
   });
@@ -366,7 +392,7 @@ describe('openColorPicker', () => {
       title: '种子色',
       value: '#0b57d0',
       defaultValue: '#0b57d0',
-      scheme: 'expressive',
+      readScheme: () => ({ value: 'expressive' }),
       anchor,
       t: (key) => key,
       onChange: () => undefined,
@@ -375,6 +401,215 @@ describe('openColorPicker', () => {
       '.theme-settings-color-panel__swatch-card[data-role="primary"]'
     )!;
     expect(primary.title.endsWith('#3b5caa')).toBe(true);
+  });
+
+  it('方案并入浮层时只保留色相滑杆，风格切换与锁定逻辑在浮层内完成', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    const changes: string[] = [];
+    const schemeChanges: string[] = [];
+    let storedSeed = '#c85043';
+    let scheme = 'gm3';
+    openColorPicker({
+      title: '种子色',
+      value: '#0b57d0',
+      defaultValue: '#0b57d0',
+      anchor,
+      t: (key) => key,
+      readScheme: () => ({
+        value: scheme,
+        locked: scheme === 'gm3',
+        lockedReason: scheme === 'gm3' ? '使用 Google 官方配色，无需设置种子色。' : undefined,
+      }),
+      schemePicker: {
+        title: '配色风格',
+        options: [
+          { value: 'tonal-spot', label: '柔和', group: '跟随色相' },
+          { value: 'expressive', label: '表现力', group: '跟随色相' },
+          { value: 'gm3', label: 'Google 官方蓝', group: '预设' },
+        ],
+        onChange: (next) => {
+          schemeChanges.push(next);
+          scheme = next;
+          pickerFor(anchor)!.sync(next === 'gm3' ? '#0b57d0' : storedSeed);
+        },
+      },
+      onChange: (next) => {
+        changes.push(next);
+        storedSeed = next;
+      },
+    });
+
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    const trigger = panel.querySelector<HTMLButtonElement>('.theme-settings-color-panel__select-trigger')!;
+    expect(trigger.textContent).toContain('Google 官方蓝');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.dataset.locked).toBe('true');
+    expect(panel.querySelector('.theme-settings-color-panel__hint')?.textContent).toBe(
+      '使用 Google 官方配色，无需设置种子色。'
+    );
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__swatch-row')!.hidden).toBe(true);
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__sliders')!.hidden).toBe(true);
+    expect(panel.querySelector<HTMLButtonElement>('.b3-button--text')!.disabled).toBe(true);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-label')?.textContent).toBe('Seed color');
+    const sliders = panel.querySelectorAll<HTMLInputElement>('.b3-slider');
+    expect(sliders).toHaveLength(1);
+
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const menu = document.querySelector<HTMLElement>('.theme-settings-color-panel__menu')!;
+    expect(menu).not.toBeNull();
+    expect(menu.getAttribute('role')).toBe('listbox');
+    expect(menu.style.getPropertyValue('--cp-menu-group-bg')).toBe('#f8fafd');
+    expect(menu.style.getPropertyValue('--cp-menu-selected-bg')).toBe('#c4eed0');
+    expect(menu.style.getPropertyValue('--cp-menu-selected-fg')).toBe('#072711');
+    expect(
+      Array.from(menu.querySelectorAll('.theme-settings-color-panel__menu-group-label')).map((el) => el.textContent)
+    ).toEqual(['跟随色相', '预设']);
+    // M3 Expressive DropdownMenuPopup：每个分组是独立卡片，组内选项按首/尾/唯一取 12/4 圆角，勾选槽在 leading。
+    const groups = Array.from(menu.querySelectorAll<HTMLElement>('.theme-settings-color-panel__menu-group'));
+    expect(groups.map((group) => getComputedStyle(group).borderRadius)).toEqual([
+      '16px 16px 8px 8px',
+      '8px 8px 16px 16px',
+    ]);
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    expect(options.map((option) => option.dataset.value)).toEqual(['tonal-spot', 'expressive', 'gm3']);
+    expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual([
+      '12px 12px 4px 4px',
+      '4px 4px 12px 12px',
+      '12px',
+    ]);
+    expect(
+      options.every((option) => option.firstElementChild?.classList.contains('theme-settings-color-panel__menu-check'))
+    ).toBe(true);
+    expect(options[2]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(options[2]);
+
+    const tonalOption = options[0]!;
+    tonalOption.click();
+    expect(schemeChanges).toEqual(['tonal-spot']);
+    expect(changes).toEqual([]);
+    expect(menu.isConnected).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.textContent).toContain('柔和');
+    expect(panel.dataset.locked).toBe('false');
+    expect(panel.querySelector('.theme-settings-color-panel__hint')!.classList.contains('fn__none')).toBe(true);
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__swatch-row')!.hidden).toBe(false);
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__sliders')!.hidden).toBe(false);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#c85043');
+    expect(panel.querySelector('.theme-settings-color-panel__hero-label')?.textContent).toBe('Seed color');
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hue')?.textContent).toMatch(/^\d+°$/);
+
+    // 只取色相：滑杆值规范化为固定彩度/明度的 hex，角色卡按该色相预览。
+    const hue = sliders[0]!;
+    hue.value = '120';
+    hue.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(changes).toHaveLength(1);
+    expect(changes.at(-1)).not.toBe('#c85043');
+    expect(changes.at(-1)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(hue.parentElement?.getAttribute('aria-label')).toContain('120°');
+
+    // 白/黑/灰没有稳定色相，原生取色里选到近似灰时忽略，保持当前色相。
+    const nativeColor = panel.querySelector<HTMLInputElement>('input[type=color]')!;
+    const pickedBySlider = changes.at(-1)!;
+    nativeColor.value = '#ffffff';
+    nativeColor.dispatchEvent(new Event('input'));
+    expect(changes).toHaveLength(1);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe(pickedBySlider);
+    nativeColor.value = '#0057ff';
+    nativeColor.dispatchEvent(new Event('input'));
+    expect(changes).toHaveLength(2);
+    expect(changes.at(-1)).toMatch(/^#[0-9a-f]{6}$/);
+    const picked = changes.at(-1)!;
+
+    // 切回锁定方案只写方案，不写种子色，且保留上次自定义值。
+    trigger.click();
+    document.querySelector<HTMLButtonElement>('.theme-settings-color-panel__menu [data-value="gm3"]')!.click();
+    expect(schemeChanges).toEqual(['tonal-spot', 'gm3']);
+    expect(changes).toHaveLength(2);
+    expect(panel.dataset.locked).toBe('true');
+    expect(trigger.textContent).toContain('Google 官方蓝');
+    trigger.click();
+    document.querySelector<HTMLButtonElement>('.theme-settings-color-panel__menu [data-value="expressive"]')!.click();
+    expect(changes).toHaveLength(2);
+    expect(panel.dataset.locked).toBe('false');
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe(picked);
+  });
+
+  it('自建风格菜单支持方向键导航、Esc 关闭菜单并归还焦点，Enter 选中', () => {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    const schemeChanges: string[] = [];
+    openColorPicker({
+      title: '种子色',
+      value: '#0b57d0',
+      defaultValue: '#0b57d0',
+      anchor,
+      t: (key) => key,
+      onChange: () => undefined,
+      readScheme: () => ({ value: schemeChanges.at(-1) ?? 'tonal-spot' }),
+      schemePicker: {
+        title: '配色风格',
+        options: [
+          { value: 'tonal-spot', label: '柔和', group: '跟随色相' },
+          { value: 'expressive', label: '表现力', group: '跟随色相' },
+          { value: 'gm3', label: 'Google 官方蓝', group: '预设' },
+        ],
+        onChange: (next) => {
+          schemeChanges.push(next);
+          pickerFor(anchor)!.sync('#0b57d0');
+        },
+      },
+    });
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    const trigger = panel.querySelector<HTMLButtonElement>('.theme-settings-color-panel__select-trigger')!;
+    const key = (target: Element, name: string, init: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }));
+
+    trigger.focus();
+    key(trigger, 'ArrowDown');
+    let menu = document.querySelector<HTMLElement>('.theme-settings-color-panel__menu')!;
+    let items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    expect(document.activeElement).toBe(items[0]);
+    key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    key(document.activeElement!, 'End');
+    expect(document.activeElement).toBe(items[2]);
+    key(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement).toBe(items[0]);
+    key(document.activeElement!, 'ArrowUp');
+    expect(document.activeElement).toBe(items[2]);
+    key(document.activeElement!, 'Home');
+    expect(document.activeElement).toBe(items[0]);
+
+    key(document.activeElement!, 'Escape');
+    expect(document.querySelector('.theme-settings-color-panel__menu')).toBeNull();
+    expect(document.querySelector('.theme-settings-color-panel')).toBe(panel);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    // Tab 关闭菜单并从触发按钮继续移交给下一个可用控件。
+    trigger.click();
+    expect(document.querySelector('.theme-settings-color-panel__menu')).not.toBeNull();
+    key(document.activeElement!, 'Tab');
+    expect(document.querySelector('.theme-settings-color-panel__menu')).toBeNull();
+    expect(document.activeElement).toBe(panel.querySelector('.theme-settings-color-panel__hero input[type=color]'));
+
+    // 点击浮层内其它控件（不在触发按钮/菜单内）会先收起菜单但不关闭浮层。
+    trigger.click();
+    const card = panel.querySelector('.theme-settings-color-panel__swatch-card')!;
+    card.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(document.querySelector('.theme-settings-color-panel__menu')).toBeNull();
+    expect(document.querySelector('.theme-settings-color-panel')).toBe(panel);
+
+    trigger.click();
+    menu = document.querySelector<HTMLElement>('.theme-settings-color-panel__menu')!;
+    items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    items[1]!.focus();
+    key(items[1]!, 'Enter');
+    expect(schemeChanges).toEqual(['expressive']);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.textContent).toContain('表现力');
   });
 
   it('层级跟随宿主的递增计数，不能写死被之后打开的弹窗盖住', () => {

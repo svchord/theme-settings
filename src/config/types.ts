@@ -6,17 +6,21 @@ export type I18nText = string | Record<string, string>;
 
 export type TextTable = Record<string, I18nText>;
 
-export interface DomApplyRule {
-  kind: 'attribute' | 'class' | 'variable';
+export type DomApplyRule = ({ kind: 'attribute' } | { kind: 'class' } | { kind: 'variable' }) & {
   name: string;
   on?: string;
   off?: string;
-}
+};
 
 export interface PaletteApplyRule {
   kind: 'palette';
   generator: string;
   schemeFrom?: string;
+  /**
+   * 默认 row：配色风格项单独成行；picker：并入取色浮层。
+   * picker 下种子的 disabledWhen / force 由浮层接管，设置行本身不再禁用。
+   */
+  schemePlacement?: 'row' | 'picker';
   tones?: number[];
 }
 
@@ -24,15 +28,10 @@ export type ApplyRule = DomApplyRule | PaletteApplyRule;
 
 export type ConditionMap = Record<string, SettingValue | SettingValue[]>;
 
-export interface ConfigItem {
+interface ItemFields {
   id: string;
-  type: 'switch' | 'select' | 'color';
   title: I18nText;
   description?: I18nText;
-  default: SettingValue;
-  options?: Array<{ value: string; label: I18nText }>;
-  /** 省略时只参与条件求值（驱动 showWhen / feature.when）；color 类型必须提供 palette apply。 */
-  apply?: ApplyRule;
   showWhen?: ConditionMap;
   /**
    * 条件命中时控件禁用、行保留，并给出原因。
@@ -45,6 +44,23 @@ export interface ConfigItem {
   /** 条件成立时强制使用这个值（不写回存储，条件消失后恢复原选择）。 */
   force?: { value: SettingValue; when: ConditionMap };
 }
+
+export type ConfigItem = ItemFields &
+  (
+    | { type: 'switch'; default: boolean; apply?: DomApplyRule; options?: never }
+    | {
+        type: 'select';
+        default: string;
+        apply?: DomApplyRule;
+        options: Array<{ value: string; label: I18nText; group?: I18nText }>;
+      }
+    | {
+        type: 'color';
+        default: string;
+        apply: PaletteApplyRule | (DomApplyRule & { kind: 'variable' });
+        options?: never;
+      }
+  );
 
 export interface ConfigGroup {
   id?: string;
@@ -67,7 +83,6 @@ export interface FeatureEntry {
 }
 
 export interface ThemeConfig {
-  /** 数组而不是字典：schema 才能用 oneOf 给每个 feature 单独的严格结构。 */
   features?: FeatureEntry[];
   tabs: ConfigTab[];
   texts: TextTable;

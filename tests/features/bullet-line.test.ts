@@ -1,10 +1,10 @@
+import { findItem } from '@/config/items';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bulletLineFeature } from '@/features/bullet-line';
 import { mergeConfigs } from '@/config/merge';
 import { parseThemeConfig } from '@/config/parse';
-import { findItem } from '@/apply/values';
 import { DisposableStore } from '@/lifecycle';
 
 const root = document.documentElement;
@@ -118,6 +118,19 @@ function hasAnyMark(el: HTMLElement): boolean {
 }
 
 describe('bullet-line feature', () => {
+  it('光标不动时，父项纯文本重排也会更新子弹线几何', async () => {
+    const { l1, l2 } = buildNestedList();
+    placeCaret(l2.text);
+    mount();
+    await nextFrame();
+    const before = parseFloat(l1.li.style.getPropertyValue('--ts-bl-height'));
+    mockRect(l2.action.querySelector('svg')!, { x: 144, y: 138, w: 34, h: 30 });
+    l1.text.appendData('longer text');
+    await nextFrame();
+    expect(document.getSelection()?.anchorNode).toBe(l2.text);
+    expect(parseFloat(l1.li.style.getPropertyValue('--ts-bl-height'))).toBe(before + 38);
+  });
+
   it('内置开关默认关闭并驱动 bullet-line 挂载条件，主题不能占用内置项 id', () => {
     const merged = mergeConfigs({ tabs: [], texts: {} });
     const item = merged.tabs[0].groups.flatMap((group) => group.items).find((i) => i.id === 'bulletLine');

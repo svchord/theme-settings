@@ -1,3 +1,4 @@
+import { findItem } from '@/config/items';
 import { describe, expect, it } from 'vitest';
 import {
   baseConfig,
@@ -10,7 +11,7 @@ import {
   TAB_STYLE_CHROME,
   TAB_STYLE_ITEM_ID,
 } from '@/config/merge';
-import { effectiveValue, findItem, isDisabled, isVisible, matchesWhen } from '@/apply/values';
+import { effectiveValue, disabledReason, isVisible, matchesWhen } from '@/apply/values';
 import { ENV_TOOLBAR_MERGE } from '@/env';
 import type { ThemeConfig } from '@/config/types';
 
@@ -74,11 +75,11 @@ describe('mergeConfigs', () => {
     const separate = { [ENV_TOOLBAR_MERGE]: false };
     const merged = { [ENV_TOOLBAR_MERGE]: true };
     expect(isVisible(style, baseConfig, chrome, separate)).toBe(true);
-    expect(isDisabled(style, baseConfig, chrome, separate)).toBe(true);
+    expect(disabledReason(style, baseConfig, chrome, separate)).not.toBeUndefined();
     expect(style.disabledWhen?.[0].reason).toBeTruthy();
     expect(effectiveValue(style, baseConfig, chrome, separate)).toBe('classic');
     expect(isVisible(animation, baseConfig, chrome, separate)).toBe(false);
-    expect(isDisabled(style, baseConfig, chrome, merged)).toBe(false);
+    expect(disabledReason(style, baseConfig, chrome, merged)).toBeUndefined();
     expect(isVisible(animation, baseConfig, chrome, merged)).toBe(true);
     expect(animation.type).toBe('switch');
     expect(animation.apply).toBeUndefined();

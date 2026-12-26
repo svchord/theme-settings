@@ -1,4 +1,5 @@
-import type { LoadResult, TextTable } from './types';
+import { withTimeout } from '../timeout';
+import type { LoadResult } from './types';
 import { parseThemeConfig } from './parse';
 import { parseTextTable } from './text';
 
@@ -21,49 +22,25 @@ export function themeNameFromHref(href: string | null): string | null {
   }
 }
 
-export const CONFIG_FETCH_TIMEOUT_MS = 10_000;
-
-async function fetchWithTimeout(url: string): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(new Error(`请求超时（${CONFIG_FETCH_TIMEOUT_MS}ms）`)),
-    CONFIG_FETCH_TIMEOUT_MS
-  );
-  try {
-    return await fetch(url, { cache: 'no-store', signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function fetchJson(url: string): Promise<unknown | null> {
-  try {
-    const response = await fetchWithTimeout(url);
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
-    return null;
-  }
+function fetchJson(url: string) {
+  return withTimeout(async (signal) => {
+    const response = await fetch(url, { cache: 'no-store', signal });
+    const raw: unknown = response.ok ? await response.json() : null;
+    return { response, raw };
+  }, '请求超时（10000ms）');
 }
 
 export async function loadThemeConfig(themeName: string): Promise<LoadResult> {
-  const textsPromise = fetchJson(textUrl(themeName));
-  let response: Response;
+  const texts = fetchJson(textUrl(themeName))
+    .then(({ raw }) => parseTextTable(raw))
+    .catch(() => ({}));
   try {
-    response = await fetchWithTimeout(configUrl(themeName));
+    const { response, raw } = await fetchJson(configUrl(themeName));
+    if (response.status === 404) return { config: null, warnings: [] };
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return parseThemeConfig(raw, await texts);
   } catch (error) {
-    return { config: null, warnings: [`读取主题配置失败：${String(error)}`] };
+    const reason = error instanceof SyntaxError ? 'theme-setting.json 不是合法 JSON' : '读取主题配置失败';
+    return { config: null, warnings: [reason + '：' + String(error)] };
   }
-  if (response.status === 404) return { config: null, warnings: [] };
-  if (!response.ok) return { config: null, warnings: ['读取主题配置失败，HTTP ' + response.status] };
-
-  let raw: unknown;
-  try {
-    raw = await response.json();
-  } catch (error) {
-    return { config: null, warnings: [`theme-setting.json 不是合法 JSON：${String(error)}`] };
-  }
-
-  const texts: TextTable = parseTextTable(await textsPromise);
-  return parseThemeConfig(raw, texts);
 }

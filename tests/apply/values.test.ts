@@ -1,6 +1,7 @@
+import { allItems } from '@/config/items';
 import { describe, expect, it } from 'vitest';
-import { effectiveValue, forcedValue, isDisabled, isVisible, resolveValue } from '@/apply/values';
-import { allItems, parseThemeConfig } from '@/config/parse';
+import { effectiveValue, forcedValue, disabledReason, isVisible, resolveValue } from '@/apply/values';
+import { parseThemeConfig } from '@/config/parse';
 import { ITEMS, loadConfig, wrap } from '../fixtures';
 
 describe('resolveValue', () => {
@@ -14,6 +15,60 @@ describe('resolveValue', () => {
 });
 
 describe('env 条件与 force', () => {
+  it('同一轮显隐和强制条件引用相同上游只求值一次，下一轮读取新值', () => {
+    const items = Array.from({ length: 14 }, (_, index) => {
+      const when = { ['x' + (index - 1)]: true };
+      return {
+        id: 'x' + index,
+        title: 'X',
+        type: 'switch',
+        default: index === 0,
+        ...(index && { showWhen: when, force: { when, value: true } }),
+      };
+    });
+    const { config, warnings } = parseThemeConfig(wrap(items));
+    expect(warnings).toEqual([]);
+    const last = allItems(config!).at(-1)!;
+    let reads = 0;
+    const values = {
+      get x0() {
+        return ++reads === 1;
+      },
+    };
+    expect(effectiveValue(last, config!, values)).toBe(true);
+    expect(reads).toBe(1);
+    expect(effectiveValue(last, config!, values)).toBe(false);
+    expect(reads).toBe(2);
+  });
+
+  it('颜色条件按 HEX 比较，十六进制形式的普通选项仍区分大小写', () => {
+    const { config, warnings } = parseThemeConfig(
+      wrap([
+        { id: 'c', type: 'color', title: 'Color', default: '#AA0011', apply: { kind: 'variable', name: '--Case' } },
+        {
+          id: 's',
+          type: 'select',
+          title: 'Style',
+          default: '#aa0011',
+          options: [{ value: '#AA0011' }, { value: '#aa0011' }],
+        },
+        {
+          id: 'a',
+          type: 'switch',
+          title: 'A',
+          default: true,
+          showWhen: { c: ['#AA0011', '#BB0011'] },
+          disabledWhen: { when: { s: '#AA0011' }, reason: 'locked' },
+        },
+      ])
+    );
+    expect(warnings).toEqual([]);
+    const item = allItems(config!)[2];
+    expect(isVisible(item, config!, { c: '#bb0011' })).toBe(true);
+    expect(disabledReason(item, config!, {})).toBeUndefined();
+    expect(disabledReason(item, config!, { s: '#AA0011' })).toBe('locked');
+  });
+
   it('env.* 从环境值读取，不看配置项', () => {
     const { config: cfgRaw } = parseThemeConfig(
       wrap([
@@ -146,8 +201,8 @@ describe('disabledWhen', () => {
   it('条件命中时禁用，条件恢复后解除', () => {
     const cfg = build();
     const style = allItems(cfg).find((item) => item.id === 'style')!;
-    expect(isDisabled(style, cfg, { merge: false })).toBe(true);
-    expect(isDisabled(style, cfg, { merge: true })).toBe(false);
+    expect(disabledReason(style, cfg, { merge: false })).not.toBeUndefined();
+    expect(disabledReason(style, cfg, { merge: true })).toBeUndefined();
   });
 
   it('env.* 条件同样生效，缺失按不命中处理', () => {
@@ -165,9 +220,9 @@ describe('disabledWhen', () => {
       ])
     );
     const item = allItems(config!)[0];
-    expect(isDisabled(item, config!, {}, { 'env.merged': false })).toBe(true);
-    expect(isDisabled(item, config!, {}, { 'env.merged': true })).toBe(false);
-    expect(isDisabled(item, config!, {})).toBe(false);
+    expect(disabledReason(item, config!, {}, { 'env.merged': false })).not.toBeUndefined();
+    expect(disabledReason(item, config!, {}, { 'env.merged': true })).toBeUndefined();
+    expect(disabledReason(item, config!, {})).toBeUndefined();
   });
 
   it('被 force 钉住的依赖项按钉住后的值参与条件判断', () => {
@@ -241,7 +296,7 @@ describe('disabledWhen', () => {
 
   it('没写 disabledWhen 的项永远不禁用', () => {
     const cfg = loadConfig();
-    expect(allItems(cfg).every((item) => !isDisabled(item, cfg, {}))).toBe(true);
+    expect(allItems(cfg).every((item) => !disabledReason(item, cfg, {}))).toBe(true);
   });
 
   it('reason 缺失的 disabledWhen 被丢弃并给出警告', () => {

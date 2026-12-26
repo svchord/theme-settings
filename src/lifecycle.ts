@@ -1,11 +1,3 @@
-/*
- * 副作用清理契约，照 VS Code 的 lifecycle.ts 简化。
- *
- * 为什么不是「mount 返回清理函数」：那样每个 feature 得自己记住要撤销什么，
- * 漏一处就残留（曾经漏过注入的 <style> 和 CSS 变量）。注册到 store 后，
- * 卸载时统一回收，结构上不会漏。
- */
-
 export interface IDisposable {
   dispose(): void;
 }
@@ -37,7 +29,6 @@ export class DisposableStore implements IDisposable {
   }
 
   add<T extends IDisposable>(disposable: T): T {
-    if (!disposable) return disposable;
     if (disposable === (this as unknown as IDisposable)) {
       throw new Error('不能把自己注册到自己身上');
     }
@@ -54,7 +45,15 @@ export class DisposableStore implements IDisposable {
     if (this.toDispose.size === 0) return;
     const items = [...this.toDispose];
     this.toDispose.clear();
-    for (const item of items) item.dispose();
+    const errors: unknown[] = [];
+    for (const item of items) {
+      try {
+        item.dispose();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length) throw new AggregateError(errors, errors.map(String).join('、'));
   }
 
   dispose(): void {
@@ -74,4 +73,28 @@ export function insertStyle(id: string, css: string): IDisposable {
   element.textContent = css;
   document.head.append(element);
   return toDisposable(() => element.remove());
+}
+
+// 只撤销自己仍持有的补丁。继承的方法要删掉临时自有属性，让后续原型更新仍然生效。
+export function replaceMethod<T extends object, K extends keyof T>(owner: T, name: K, replacement: T[K]): () => void {
+  const previous = Object.getOwnPropertyDescriptor(owner, name);
+  const original = owner[name];
+  if (typeof original !== 'function' || typeof replacement !== 'function') throw new TypeError(String(name));
+  // 后装的插件可能持有这个函数，卸载后即使它继续调用，也只转发给原方法。
+  let current = replacement;
+  const installed = function (this: unknown, ...args: unknown[]) {
+    return Reflect.apply(current, this, args);
+  };
+  Object.defineProperty(owner, name, {
+    value: installed,
+    configurable: previous?.configurable ?? true,
+    enumerable: previous?.enumerable ?? false,
+    writable: previous?.writable ?? true,
+  });
+  return () => {
+    current = original;
+    if (Object.getOwnPropertyDescriptor(owner, name)?.value !== installed) return;
+    if (previous) Object.defineProperty(owner, name, previous);
+    else Reflect.deleteProperty(owner, name);
+  };
 }

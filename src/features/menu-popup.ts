@@ -40,6 +40,7 @@ function isVisible(el: HTMLElement): boolean {
 function forEachMatch(node: Node, visit: (el: HTMLElement) => void): void {
   if (!(node instanceof HTMLElement)) return;
   if (node.matches(MENU_POPUP_SELECTOR)) visit(node);
+  if (!node.childElementCount) return;
   for (const child of node.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR)) visit(child);
 }
 
@@ -117,13 +118,23 @@ export function mountMenuPopups(): IDisposable {
     if (!entries.has(el) && !shown.has(el)) startEntry(el);
   };
 
+  // class / style 在编辑器内变化频繁，只订阅声明过协议的浮层。
+  const visibility = new MutationObserver((records) => {
+    for (const { target } of records) if (target instanceof HTMLElement) sync(target);
+  });
+  const watch = (el: HTMLElement) => {
+    if (el.hasAttribute(CLONE_ATTR)) return;
+    if (!el.matches(MENU_POPUP_SELECTOR)) return reset(el);
+    visibility.observe(el, { attributeFilter: ['class', 'style', 'hidden'] });
+    sync(el);
+  };
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       if (mutation.type === 'attributes') {
-        if (mutation.target instanceof HTMLElement) sync(mutation.target);
+        if (mutation.target instanceof HTMLElement) watch(mutation.target);
         continue;
       }
-      for (const node of mutation.addedNodes) forEachMatch(node, sync);
+      for (const node of mutation.addedNodes) forEachMatch(node, watch);
       for (const node of mutation.removedNodes) forEachMatch(node, reset);
     }
   });
@@ -131,7 +142,7 @@ export function mountMenuPopups(): IDisposable {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['class', 'style', 'hidden', 'data-ts-popup'],
+    attributeFilter: ['data-ts-popup'],
   });
 
   let disposed = false;
@@ -162,11 +173,12 @@ export function mountMenuPopups(): IDisposable {
     close();
   };
   const closeListener = addDisposableListener(document, MENU_POPUP_CLOSE_EVENT, onClose, true);
-  document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR).forEach(sync);
+  document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR).forEach(watch);
 
   return toDisposable(() => {
     disposed = true;
     observer.disconnect();
+    visibility.disconnect();
     closeListener.dispose();
     for (const el of [...entries.keys()]) reset(el);
     for (const finish of [...exits]) finish();

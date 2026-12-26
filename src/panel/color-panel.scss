@@ -1,0 +1,540 @@
+@keyframes theme-settings-panel-scale {
+  from {
+    scale: var(--ts-from-scale, 0.8);
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes theme-settings-panel-fade {
+  from {
+    opacity: var(--ts-from-opacity, 0);
+  }
+  to {
+    opacity: 1;
+  }
+}
+.theme-settings-color-panel {
+  --cp-bg: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
+  --cp-on-surface: var(--b3-theme-on-surface, var(--b3-theme-on-background));
+  --cp-on-surface-variant: var(
+    --ts-color-panel-on-surface-variant,
+    var(--b3-theme-on-surface-variant, var(--b3-theme-on-surface-light, var(--b3-theme-on-background)))
+  );
+  --cp-primary: var(--b3-theme-primary);
+
+  position: fixed;
+  /* 兜底层级；实际值由 syncLayer() 按宿主当前计数覆盖，写死会被之后打开的弹窗盖住。 */
+  z-index: 30;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+  /* M3 dialog 容器：24dp 内距，组件间 16dp 节奏。 */
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 浮层是菜单式对话框，用 dialog 的 corner-extra-large（28dp），不套设置页 segmented list 卡片。 */
+  border-radius: 28px;
+  background: var(--cp-bg);
+  border: 0;
+  /* 对齐 M3 menu：无描边 + elevation level2。不要从 --b3-theme-on-background 混阴影——暗色下会变发光。 */
+  box-shadow: var(
+    --ts-color-panel-shadow,
+    0 1px 2px 0 color-mix(in oklab, black 30%, transparent),
+    0 2px 6px 2px color-mix(in oklab, black 15%, transparent)
+  );
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--cp-on-surface);
+  /* 容器在打开时 programmatic focus 用于键盘兜底；宿主给可聚焦节点画橙黄 :focus 框，浮层不画容器焦点环。 */
+  outline: none;
+  animation:
+    theme-settings-panel-scale var(--ts-motion-fast-spatial-duration)
+      var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)),
+    theme-settings-panel-fade var(--ts-motion-fast-effects);
+  transform-origin: top left;
+}
+.theme-settings-color-panel::-webkit-scrollbar {
+  display: none;
+}
+.theme-settings-color-panel,
+.theme-settings-color-panel * {
+  box-sizing: border-box;
+}
+.theme-settings-color-panel [hidden] {
+  display: none !important;
+}
+.theme-settings-color-panel__scheme-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* M3 Expressive tonal text field + ExposedDropdownMenu：label 内嵌在字段顶部，字段 56dp 高、12dp 圆角。 */
+.theme-settings-color-panel__select-trigger {
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border: 0;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: color-mix(in oklab, var(--cp-on-surface) 8%, var(--cp-bg));
+  color: var(--cp-on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ts-motion-fast-effects);
+}
+.theme-settings-color-panel__select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.theme-settings-color-panel__select-trigger:enabled:hover {
+  background: color-mix(in oklab, var(--cp-on-surface) 11%, var(--cp-bg));
+}
+.theme-settings-color-panel__select-trigger:focus-visible {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 2px;
+}
+.theme-settings-color-panel__select-trigger[aria-expanded='true'] {
+  background: color-mix(in oklab, var(--cp-on-surface) 11%, var(--cp-bg));
+}
+.theme-settings-color-panel__select-text {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.theme-settings-color-panel__select-label {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--cp-on-surface-variant);
+}
+.theme-settings-color-panel__select-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  color: var(--cp-on-surface);
+}
+.theme-settings-color-panel__select-arrow {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--cp-on-surface-variant);
+  transition: transform var(--ts-motion-fast-spatial);
+}
+.theme-settings-color-panel__select-trigger[aria-expanded='true'] .theme-settings-color-panel__select-arrow {
+  transform: rotate(180deg);
+}
+.theme-settings-color-panel__select-arrow svg {
+  width: 24px;
+  height: 24px;
+}
+/* M3 Expressive DropdownMenuPopup：Popup 本身透明无底面；每个 DropdownMenuGroup 都是独立的
+   surface-container-low 浮层卡片（自带 elevation level2 阴影、外组 16 / 内组 8 圆角、2dp 组间距）。
+   组内容区上下 2dp、左右 0；标题 label-large 14/20、最小高 32dp、起止 12/4；选项触摸行高 48dp，
+   选中/悬停胶囊在行内上下各缩 2dp 形成 44dp 视觉高度、左右各由 4dp margin 内缩；文案 label-large
+   14/20 medium，桌面精度指针内容内距 16/10；选中项 12dp 圆角 + tertiary-container，前置 20dp 勾选槽。 */
+.theme-settings-color-panel__menu {
+  --cp-bg: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
+  --cp-on-surface: var(--b3-theme-on-surface, var(--b3-theme-on-background));
+  --cp-on-surface-variant: var(
+    --ts-color-panel-on-surface-variant,
+    var(--b3-theme-on-surface-variant, var(--b3-theme-on-surface-light, var(--b3-theme-on-background)))
+  );
+  --cp-primary: var(--b3-theme-primary);
+
+  position: fixed;
+  z-index: 31;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: transparent;
+  color: var(--cp-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  /* 菜单从触发字段下方展开；transform-origin 由定位时按可用空间设为 top / bottom left。 */
+  transform-origin: top left;
+  max-height: calc(100dvh - 16px);
+}
+.theme-settings-color-panel__menu-group {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+  border-radius: 8px;
+  background: var(--cp-menu-group-bg, color-mix(in oklab, var(--cp-on-surface) 4%, var(--cp-bg)));
+  box-shadow: var(
+    --ts-color-panel-shadow,
+    0 1px 2px 0 color-mix(in oklab, black 30%, transparent),
+    0 2px 6px 2px color-mix(in oklab, black 15%, transparent)
+  );
+}
+.theme-settings-color-panel__menu-group:first-child {
+  border-radius: 16px 16px 8px 8px;
+}
+.theme-settings-color-panel__menu-group:last-child {
+  border-radius: 8px 8px 16px 16px;
+}
+.theme-settings-color-panel__menu-group:only-child {
+  border-radius: 16px;
+}
+.theme-settings-color-panel__menu-group-label {
+  min-height: 32px;
+  padding: 0 4px 0 12px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--cp-on-surface-variant);
+}
+.theme-settings-color-panel__menu-item {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  align-self: stretch;
+  min-height: 48px;
+  margin: 0 4px;
+  padding: 0 10px 0 16px;
+  border: 0;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  background: transparent;
+  color: var(--cp-on-surface);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+/* Surface 的最小交互尺寸是 48dp，但绘制背景的 Row 只有 44dp；用伪元素画 44dp 胶囊，避免整行高亮显得发胖。 */
+.theme-settings-color-panel__menu-item::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: transparent;
+  transition: background-color var(--ts-motion-fast-effects);
+}
+.theme-settings-color-panel__menu-item:first-of-type {
+  border-radius: 12px 12px 4px 4px;
+}
+.theme-settings-color-panel__menu-item:last-of-type {
+  border-radius: 4px 4px 12px 12px;
+}
+.theme-settings-color-panel__menu-item:only-of-type {
+  border-radius: 4px;
+}
+.theme-settings-color-panel__menu-item:hover::before {
+  background: color-mix(in oklab, var(--cp-on-surface) 8%, transparent);
+}
+.theme-settings-color-panel__menu-item:active::before {
+  background: color-mix(in oklab, var(--cp-on-surface) 12%, transparent);
+}
+.theme-settings-color-panel__menu-item:focus-visible {
+  outline: none;
+}
+.theme-settings-color-panel__menu-item:focus-visible::before {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: -2px;
+}
+.theme-settings-color-panel__menu-item[aria-selected='true'] {
+  border-radius: 12px;
+  color: var(--cp-menu-selected-fg, var(--cp-on-surface));
+}
+.theme-settings-color-panel__menu-item[aria-selected='true']::before {
+  background: var(--cp-menu-selected-bg, color-mix(in oklab, var(--cp-primary) 18%, var(--cp-bg)));
+}
+.theme-settings-color-panel__menu-item[aria-selected='true']:hover::before {
+  background: color-mix(
+    in oklab,
+    currentColor 8%,
+    var(--cp-menu-selected-bg, color-mix(in oklab, var(--cp-primary) 18%, var(--cp-bg)))
+  );
+}
+.theme-settings-color-panel__menu-item[aria-selected='true']:active::before {
+  background: color-mix(
+    in oklab,
+    currentColor 12%,
+    var(--cp-menu-selected-bg, color-mix(in oklab, var(--cp-primary) 18%, var(--cp-bg)))
+  );
+}
+.theme-settings-color-panel__menu-check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity var(--ts-motion-fast-effects),
+    scale var(--ts-motion-fast-spatial);
+}
+.theme-settings-color-panel__menu-item[aria-selected='true'] .theme-settings-color-panel__menu-check {
+  opacity: 1;
+  scale: 1;
+}
+.theme-settings-color-panel__menu-check svg {
+  width: 20px;
+  height: 20px;
+}
+.theme-settings-color-panel__menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.theme-settings-color-panel__hint {
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cp-on-surface-variant);
+}
+.theme-settings-color-panel__hero {
+  position: relative;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  transition:
+    background-color var(--ts-motion-fast-effects),
+    color var(--ts-motion-fast-effects);
+}
+.theme-settings-color-panel__hero:has(input:focus-visible) {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 3px;
+}
+.theme-settings-color-panel__hero-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.theme-settings-color-panel__hero-label {
+  font-size: 12px;
+  line-height: 16px;
+}
+.theme-settings-color-panel__hero-hue {
+  display: none;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.theme-settings-color-panel__hero-hex {
+  font-family: var(--b3-font-family-code, monospace);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.theme-settings-color-panel[data-hue-only='true']:not([data-locked='true']) .theme-settings-color-panel__hero-hue {
+  display: block;
+}
+.theme-settings-color-panel[data-hue-only='true']:not([data-locked='true']) .theme-settings-color-panel__hero-hex {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.theme-settings-color-panel__hero-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  transition:
+    transform var(--ts-motion-fast-spatial),
+    background-color var(--ts-motion-fast-effects);
+}
+.theme-settings-color-panel__hero:hover .theme-settings-color-panel__hero-icon {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  transform: scale(1.05);
+}
+.theme-settings-color-panel__hero:active .theme-settings-color-panel__hero-icon {
+  transform: scale(0.95);
+}
+.theme-settings-color-panel__hero-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.theme-settings-color-panel[data-locked='true'] .theme-settings-color-panel__hero {
+  background-color: color-mix(in oklab, var(--cp-on-surface) 8%, var(--cp-bg));
+  color: var(--cp-on-surface);
+  box-shadow: none;
+}
+.theme-settings-color-panel[data-locked='true']
+  .theme-settings-color-panel__hero:hover
+  .theme-settings-color-panel__hero-icon,
+.theme-settings-color-panel[data-locked='true']
+  .theme-settings-color-panel__hero:active
+  .theme-settings-color-panel__hero-icon {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  transform: none;
+}
+.theme-settings-color-panel[data-locked='true'] .theme-settings-color-panel__color-input {
+  display: none;
+}
+/* 原生取色 input 铺满整块 Hero 横幅：input 矩形与横幅同宽同位置，原生点击即可唤起（无需 JS 转发）。 */
+.theme-settings-color-panel__color-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.theme-settings-color-panel__swatch-row {
+  display: flex;
+  gap: 8px;
+}
+.theme-settings-color-panel__swatch-card {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 64px;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ts-motion-fast-effects),
+    color var(--ts-motion-fast-effects),
+    transform var(--ts-motion-fast-spatial);
+}
+.theme-settings-color-panel__swatch-card:hover {
+  transform: scale(1.02);
+}
+.theme-settings-color-panel__swatch-card:active {
+  transform: scale(0.98);
+}
+.theme-settings-color-panel__swatch-card:focus-visible {
+  outline: 2px solid var(--cp-primary);
+  outline-offset: 2px;
+}
+.theme-settings-color-panel__swatch-name {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+/* 字族与字号统一走宿主正文字体令牌，第二行（HEX 与「已复制」反馈）与第一行同为 12/16，
+   避免「已复制」中文落进等宽英文字体栈而显小、显跳。 */
+.theme-settings-color-panel__swatch-hex {
+  font-family: var(--b3-font-family, inherit);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+.theme-settings-color-panel__swatch-card[data-copied='true'] .theme-settings-color-panel__swatch-hex {
+  opacity: 1;
+  font-weight: 500;
+}
+/* 滑块直接复用宿主 .b3-slider 和插件 slider 功能的 M3 轨道/手柄，不再叠一条独立的渐变色带。 */
+.theme-settings-color-panel__sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.theme-settings-color-panel__slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+  align-items: center;
+}
+.theme-settings-color-panel__slider-name {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--cp-on-surface-variant);
+}
+.theme-settings-color-panel__slider-value {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--cp-on-surface);
+}
+.theme-settings-color-panel__slider .config-range__desktop {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.theme-settings-color-panel__slider input {
+  width: 100%;
+  min-width: 0;
+}
+.theme-settings-color-panel__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+@keyframes theme-settings-panel-exit-scale {
+  from {
+    scale: var(--ts-from-scale, 1);
+  }
+  to {
+    scale: 0.8;
+  }
+}
+@keyframes theme-settings-panel-exit-fade {
+  from {
+    opacity: var(--ts-from-opacity, 1);
+  }
+  to {
+    opacity: 0;
+  }
+}
+.theme-settings-color-panel--closing {
+  pointer-events: none;
+  animation:
+    theme-settings-panel-exit-scale var(--ts-motion-fast-spatial-duration)
+      var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)) both,
+    theme-settings-panel-exit-fade var(--ts-motion-fast-effects) both;
+}

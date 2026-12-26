@@ -1,5 +1,5 @@
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
-import { insertStyle, toDisposable } from '../lifecycle';
+import { insertStyle, toDisposable, replaceMethod } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import submenuAnimCss from './submenu-anim.scss?inline';
 
@@ -117,6 +117,7 @@ export const submenuAnimFeature: ThemeFeature = {
         }
       }
     });
+    context.disposables.add(toDisposable(() => submenuObserver.disconnect()));
     submenuObserver.observe(document.body, {
       subtree: true,
       attributes: true,
@@ -125,7 +126,6 @@ export const submenuAnimFeature: ThemeFeature = {
     });
 
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
-    const disposables: (() => void)[] = [];
     if (menu) {
       const originalShowSubMenu = menu.showSubMenu;
       if (typeof originalShowSubMenu === 'function') {
@@ -150,17 +150,12 @@ export const submenuAnimFeature: ThemeFeature = {
             }
           }
         };
-        menu.showSubMenu = wrapped;
-        disposables.push(() => {
-          if (menu.showSubMenu === wrapped) menu.showSubMenu = originalShowSubMenu;
-        });
+        context.disposables.add(toDisposable(replaceMethod(menu, 'showSubMenu', wrapped)));
       }
     }
 
     context.disposables.add(
       toDisposable(() => {
-        submenuObserver.disconnect();
-        for (const undo of disposables) undo();
         for (const finish of exits.values()) finish();
         for (const submenu of document.querySelectorAll<HTMLElement>('.b3-menu__submenu')) {
           submenu.classList.remove(SUBMENU_ENTERING_CLASS);

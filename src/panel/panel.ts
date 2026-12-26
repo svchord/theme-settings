@@ -1,7 +1,6 @@
+import { disposePicker } from './picker-popup';
 import { motionTiming } from '../features/motion';
 import { Dialog } from 'siyuan';
-import { disposeColorPicker } from './color-panel';
-import { disposeSwatchColorPicker } from './swatch-color';
 import { withoutEmptyGroups } from './tabs';
 
 /**
@@ -26,6 +25,7 @@ export interface PanelTab {
 export interface SettingPanelOptions {
   title: string;
   searchPlaceholder?: string;
+  onClose?(): void;
 }
 
 /** 按思源的前端标识判断：桌面窗口拖窄了仍是桌面布局，只有移动端才用抽屉。 */
@@ -43,7 +43,6 @@ export class SettingPanel {
   private finishDrawer?: () => void;
   private drawer: HTMLElement | null = null;
   private sideList: HTMLElement | null = null;
-  private searchInput: HTMLInputElement | null = null;
   private panes = new Map<string, HTMLElement>();
   private active: string | null = null;
   private searchTerm = '';
@@ -54,49 +53,45 @@ export class SettingPanel {
     this.tabs = withoutEmptyGroups(tabs);
   }
 
-  /**
-   * 必须验活，不能只看引用：Dialog 被用户关掉时是思源自己 destroy 的，我们手上
-   * 那个实例还留着，只看引用会永远认为面板开着，之后任何一次 refresh 都会把它
-   * 重新建出来——表现就是「没点它自己弹出来」。
-   */
+  // 宿主可能先摘除节点再通知销毁。
   isOpen(): boolean {
     return Boolean(this.dialog?.element?.isConnected || this.drawer?.isConnected);
   }
 
-  /**
-   * 只在面板已经打开时原地重绘内容。
-   *
-   * 这里**不能**建面板：refresh 的触发源是主题变化、明暗切换、插件数据变化这些
-   * 和「用户想打开面板」无关的事件。只有 open() 会创建面板，而 open() 只有顶栏
-   * 图标和命令面板两个显式入口——保证面板不会自己冒出来。
-   */
+  // 主题与环境变化也会触发刷新，不能在这里打开面板。
   refresh(): void {
     if (!this.isOpen()) return;
-    disposeColorPicker();
-    disposeSwatchColorPicker();
+    disposePicker();
     if (this.dialog) this.renderDesktop(this.dialog.element);
     else if (this.drawer) this.renderMobile(this.drawer);
   }
 
-  /** 唯一的面板创建入口。每次打开重建 DOM：配置可能已经变了，旧节点不能复用。 */
   open(): void {
-    this.destroy();
+    if (this.isOpen()) return;
+    this.dialog = null;
+    this.finishDrawer?.();
     if (isMobileFrontend()) this.openMobile();
     else this.openDesktop();
   }
 
   destroy(): void {
-    disposeColorPicker();
-    disposeSwatchColorPicker();
-    this.dialog?.destroy();
-    this.dialog = null;
+    const dialog = this.dialog;
+    if (dialog) {
+      this.dialog = null;
+      this.release();
+      dialog.destroy();
+    }
     this.finishDrawer?.();
-    this.drawer?.remove();
-    this.drawer = null;
+  }
+
+  private release(commit = false): void {
+    disposePicker(commit);
+    this.tabs = [];
     this.sideList = null;
     this.panes.clear();
     this.active = null;
     this.searchTerm = '';
+    this.options.onClose?.();
   }
 
   private openDesktop(): void {
@@ -105,12 +100,10 @@ export class SettingPanel {
       content: '<div></div>',
       width: 'min(1120px, 92vw)',
       height: '90vh',
-      /* 用户关掉面板时清掉引用，配合 isOpen 的验活一起兜底。 */
       destroyCallback: () => {
         if (this.dialog === dialog) {
-          disposeColorPicker();
-          disposeSwatchColorPicker();
           this.dialog = null;
+          this.release(true);
         }
       },
     });
@@ -129,13 +122,12 @@ export class SettingPanel {
 
     /* 刷新要保住当前页签和搜索词，否则换个明暗面板就跳回第一个页签。 */
     const active = this.tabs.some((tab) => tab.id === this.active) ? this.active : this.tabs[0]?.id;
-    const term = this.searchTerm;
     this.panes.clear();
     this.sideList = null;
     this.active = null;
 
     const panel = document.createElement('div');
-    panel.className = 'fn__flex-1 fn__flex config__panel';
+    panel.className = 'fn__flex-1 fn__flex config__panel theme-settings-panel';
     panel.style.cssText = 'overflow:hidden;position:relative';
     panel.append(this.buildSide(), this.buildPanels());
 
@@ -143,15 +135,11 @@ export class SettingPanel {
     body.append(panel);
 
     if (active) this.activate(active);
-    if (term && this.searchInput) {
-      this.searchInput.value = term;
-      this.filter(term);
-    }
   }
 
   private openMobile(): void {
     const drawer = document.createElement('div');
-    drawer.className = 'side-panel side-panel--all fn__flex-column';
+    drawer.className = 'side-panel side-panel--all fn__flex-column theme-settings-panel';
     drawer.style.cssText = 'transform:translateX(100%);transition:none';
     const siyuan = window.siyuan;
     drawer.style.zIndex = siyuan && typeof siyuan.zIndex === 'number' ? String(++siyuan.zIndex) : '30';
@@ -174,6 +162,7 @@ export class SettingPanel {
     config.style.flex = '1';
     config.style.minHeight = '0';
     this.fillMobile(config);
+    syncGroupEdges(config);
     main.append(config);
 
     drawer.append(toolbar, main);
@@ -189,26 +178,31 @@ export class SettingPanel {
     void drawer.offsetWidth;
     timing(true);
 
+    let timer: number | undefined;
+    const release = (commit = false) => {
+      if (this.drawer !== drawer) return;
+      document.removeEventListener('keydown', onKeyDown, true);
+      this.drawer = null;
+      this.release(commit);
+    };
+    const finish = () => {
+      release();
+      drawer.removeEventListener('transitionend', onEnd);
+      window.clearTimeout(timer);
+      drawer.remove();
+      this.finishDrawer = undefined;
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === drawer && event.propertyName === 'transform') finish();
+    };
+    this.finishDrawer = finish;
     const close = () => {
-      if (this.finishDrawer) return;
-      disposeColorPicker();
-      disposeSwatchColorPicker();
+      if (this.drawer !== drawer) return;
       drawer.inert = true;
+      // 返回时就提交编辑，退场动画只负责移除旧节点。
+      release(true);
       const duration = timing(false);
-      let timer: number;
-      const finish = () => {
-        drawer.removeEventListener('transitionend', onEnd);
-        document.removeEventListener('keydown', onKeyDown, true);
-        window.clearTimeout(timer);
-        drawer.remove();
-        if (this.drawer === drawer) this.drawer = null;
-        this.finishDrawer = undefined;
-      };
-      const onEnd = (event: TransitionEvent) => {
-        if (event.target === drawer && event.propertyName === 'transform') finish();
-      };
       if (!duration) return finish();
-      this.finishDrawer = finish;
       drawer.addEventListener('transitionend', onEnd);
       timer = window.setTimeout(finish, duration + 50);
     };
@@ -230,7 +224,7 @@ export class SettingPanel {
         search = null;
         if (toolbarText) toolbarText.classList.remove('fn__none');
         searchIcon?.setAttribute('xlink:href', '#iconSearch');
-        this.filterMobile(config, '');
+        this.filterRows(config, '');
         return;
       }
       // 复用宿主主菜单搜索栏的 DOM 结构（.mobile-main-menu__search > input），
@@ -242,7 +236,7 @@ export class SettingPanel {
       input.placeholder = this.options.searchPlaceholder ?? '';
       input.spellcheck = false;
       input.autocomplete = 'off';
-      input.addEventListener('input', () => this.filterMobile(config, input.value));
+      input.addEventListener('input', () => this.filterRows(config, input.value));
       search.append(input);
       if (toolbarText) toolbarText.classList.add('fn__none');
       toolbar.insertBefore(search, toggle ?? null);
@@ -262,7 +256,7 @@ export class SettingPanel {
     if (this.drawer) {
       const config = this.drawer.querySelector<HTMLElement>('.config--mobile');
       const search = this.drawer.querySelector<HTMLInputElement>('.mobile-main-menu__search input');
-      if (config) this.filterMobile(config, search?.value ?? '');
+      if (config) this.filterRows(config, search?.value ?? '');
     } else this.filter(this.searchTerm);
   }
 
@@ -271,7 +265,6 @@ export class SettingPanel {
     for (const tab of this.tabs) {
       for (const group of tab.groups) config.append(this.buildGroup(group));
     }
-    syncGroupEdges(config);
   }
 
   private buildSide(): HTMLElement {
@@ -293,8 +286,8 @@ export class SettingPanel {
     search.className = 'b3-text-field fn__block';
     search.placeholder = this.options.searchPlaceholder ?? '';
     search.spellcheck = false;
+    search.value = this.searchTerm;
     search.addEventListener('input', () => this.filter(search.value));
-    this.searchInput = search;
 
     head.append(title, search);
 
@@ -313,13 +306,16 @@ export class SettingPanel {
       label.textContent = tab.title;
       item.append(createIcon(tab.icon ?? DEFAULT_ICON), label);
       item.addEventListener('click', () => this.activate(tab.id));
+      item.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        this.activate(tab.id);
+      });
       list.append(item);
     }
 
     side.append(head, list);
     this.sideList = list;
-    /* 首屏由 renderDesktop 显式 activate：刷新时要回到用户当时那一页，不能无条件
-     * 切回第一个页签，所以这里不自己排 rAF。 */
     return side;
   }
 
@@ -342,7 +338,6 @@ export class SettingPanel {
 
       for (const group of tab.groups) pane.append(this.buildGroup(group));
 
-      syncGroupEdges(pane);
       wrap.append(pane);
       this.panes.set(tab.id, pane);
     }
@@ -378,12 +373,10 @@ export class SettingPanel {
     return element;
   }
 
-  /** 移动端：过滤所有分组的行，分组可见性与首尾标记统一交给 syncGroupEdges。 */
-  private filterMobile(root: HTMLElement, keyword: string): void {
+  private filterRows(root: HTMLElement, keyword: string): void {
     const needle = keyword.trim().toLowerCase();
     for (const row of Array.from(root.querySelectorAll<HTMLElement>('.config-item'))) {
-      const text = row.textContent?.toLowerCase() ?? '';
-      row.classList.toggle('theme-settings-filtered', Boolean(needle) && !text.includes(needle));
+      row.classList.toggle('config-search-hidden', !!needle && !row.textContent?.toLowerCase().includes(needle));
     }
     syncGroupEdges(root);
   }
@@ -391,14 +384,8 @@ export class SettingPanel {
   /** 搜索只过滤当前页签，和原生设置页一致。 */
   private filter(keyword: string): void {
     this.searchTerm = keyword;
-    const needle = keyword.trim().toLowerCase();
     const pane = this.active ? this.panes.get(this.active) : null;
-    if (!pane) return;
-    for (const row of Array.from(pane.querySelectorAll<HTMLElement>('.config-item'))) {
-      const text = row.textContent?.toLowerCase() ?? '';
-      row.classList.toggle('theme-settings-filtered', Boolean(needle) && !text.includes(needle));
-    }
-    syncGroupEdges(pane);
+    if (pane) this.filterRows(pane, keyword);
   }
 }
 
@@ -409,12 +396,10 @@ function syncGroupEdges(container: HTMLElement): void {
   );
   const visible = groups.filter((group) => {
     const items = group.querySelector(':scope > .config-items');
-    const hasVisible = Array.from(items?.children ?? []).some(
-      (row) =>
-        row instanceof HTMLElement &&
-        !row.classList.contains('fn__none') &&
-        !row.classList.contains('theme-settings-filtered')
-    );
+    const rows = Array.from(items?.children ?? []);
+    const last = rows.findLast((row) => !row.matches('.fn__none, .config-search-hidden'));
+    for (const row of rows) row.classList.toggle('config-item--last-visible', row === last);
+    const hasVisible = !!last;
     group.classList.toggle('fn__none', !hasVisible);
     return hasVisible;
   });

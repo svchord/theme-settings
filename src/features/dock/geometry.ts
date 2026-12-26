@@ -3,8 +3,7 @@
  * 过渡引擎只负责把差异播成动画，不再关心是谁调的宿主方法。
  *
  * size 保留内联原值（宿主把目标尺寸写在内联 width/height 上）；sizeValue 是
- * 用于补间与阈值判断的数值。renderedSize 是布局算出来的实际尺寸，宿主用 CSS
- * 控尺寸（内联为空）时作为回退。
+ * 用于补间与阈值判断的数值。内联尺寸缺失时用实际布局尺寸回退。
  */
 export interface CenterMargins {
   top: number;
@@ -16,9 +15,7 @@ export interface CenterMargins {
 export interface DockSnapshot {
   size: string;
   sizeValue: number;
-  renderedSize: number;
   float: boolean;
-  fixed: boolean;
   opacity: string;
   visible: boolean;
   panels: HTMLElement[];
@@ -32,7 +29,6 @@ export interface DockSnapshot {
 
 export interface DockLook {
   top: number;
-  position: string;
   width: string;
   height: string;
   boxShadow: string;
@@ -42,9 +38,8 @@ export interface DockLook {
 export function captureDock(el: HTMLElement, position: string): DockSnapshot {
   const property = sizeProperty(position);
   const size = el.style[property];
-  const renderedSize = el.getBoundingClientRect()[property];
   const parsed = Number.parseFloat(size);
-  const sizeValue = Number.isFinite(parsed) ? parsed : renderedSize;
+  const sizeValue = Number.isFinite(parsed) ? parsed : el.getBoundingClientRect()[property];
   const float = el.classList.contains('layout--float');
   const look = snapshot(el);
   const panels = visiblePanels(el);
@@ -59,9 +54,7 @@ export function captureDock(el: HTMLElement, position: string): DockSnapshot {
   return {
     size,
     sizeValue,
-    renderedSize,
     float,
-    fixed: look.position === 'fixed',
     opacity,
     /* 浮动态靠透明度显隐；固定态靠内联尺寸收成 0。 */
     visible: float ? opacity !== '0' : sizeValue > 0.5,
@@ -131,7 +124,6 @@ export function snapshot(el: HTMLElement): DockLook {
   const cs = getComputedStyle(el);
   return {
     top: el.getBoundingClientRect().top,
-    position: cs.position,
     width: cs.width,
     height: cs.height,
     boxShadow: cs.boxShadow,

@@ -8,7 +8,7 @@ import {
   type MenuExit,
 } from './menu-motion';
 import { mountMenuPopups } from './menu-popup';
-import { insertStyle, toDisposable } from '../lifecycle';
+import { insertStyle, toDisposable, replaceMethod } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import menuAnimCss from './menu-anim.scss?inline';
 
@@ -32,19 +32,14 @@ import menuAnimCss from './menu-anim.scss?inline';
  */
 const STYLE_ID = 'theme-settings-menu-anim';
 
-function setEntering(menu: HTMLElement, on: boolean): void {
-  menu.classList.toggle(ENTERING_CLASS, on);
-}
-
 export const menuAnimFeature: ThemeFeature = {
   id: 'menu-anim',
   mount(context) {
     context.disposables.add(insertStyle(STYLE_ID, menuAnimCss));
-    const stopPointer = trackMenuPointer();
+    context.disposables.add(trackMenuPointer());
     context.disposables.add(mountMenuPopups());
 
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
-    const disposables: (() => void)[] = [];
     let endEntry: (() => void) | undefined;
     let exit: MenuExit | undefined;
     if (menu) {
@@ -55,10 +50,7 @@ export const menuAnimFeature: ThemeFeature = {
         const original = menu[name];
         if (typeof original !== 'function') return;
         const wrapped = build(original as (...args: unknown[]) => unknown);
-        menu[name] = wrapped;
-        disposables.push(() => {
-          if (menu[name] === wrapped) menu[name] = original;
-        });
+        context.disposables.add(toDisposable(replaceMethod(menu, name, wrapped)));
       };
       const elementOf = (self: { element?: Element }) => (self.element instanceof HTMLElement ? self.element : null);
 
@@ -75,7 +67,7 @@ export const menuAnimFeature: ThemeFeature = {
               const origin = el.style.transformOrigin;
               if (duration && placeMenuOrigin(el, exit?.clone)) {
                 const finish = () => {
-                  setEntering(el, false);
+                  el.classList.remove(ENTERING_CLASS);
                   startFrom(el);
                 };
                 const timer = window.setTimeout(finish, duration + 32);
@@ -129,8 +121,6 @@ export const menuAnimFeature: ThemeFeature = {
 
     context.disposables.add(
       toDisposable(() => {
-        stopPointer();
-        for (const undo of disposables) undo();
         endEntry?.();
         exit?.finish();
       })

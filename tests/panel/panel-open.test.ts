@@ -57,6 +57,27 @@ describe('SettingPanel 开关状态', () => {
     }
   });
 
+  it('移动端点击返回即通知保存，退场期间重开也不会清空新面板', () => {
+    document.documentElement.dataset.frontend = 'mobile';
+    const onClose = vi.fn();
+    const panel = new SettingPanel({ title: '设置', onClose });
+    try {
+      panel.open();
+      document.querySelector('.side-panel--all .toolbar__icon')!.dispatchEvent(new Event('click'));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(panel.isOpen()).toBe(false);
+      const row = document.createElement('div');
+      panel.setTabs([{ id: 'main', title: 'Main', groups: [{ items: [row] }] }]);
+      panel.open();
+      expect(row.isConnected).toBe(true);
+      expect(document.querySelectorAll('.side-panel--all')).toHaveLength(1);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      panel.destroy();
+      delete document.documentElement.dataset.frontend;
+    }
+  });
+
   it('宿主移除对话框后 isOpen 为 false，刷新不重建', () => {
     const panel = makePanel();
     panel.open();
@@ -95,6 +116,33 @@ describe('SettingPanel 开关状态', () => {
     expect(document.querySelector('.b3-list-item--focus')?.getAttribute('data-name')).toBe('__base__');
   });
 
+  it('搜索和条件隐藏共用宿主的可见末行标记', () => {
+    const panel = new SettingPanel({ title: '设置' });
+    const items = ['alpha', 'beta', 'gamma'].map((text) => {
+      const row = document.createElement('div');
+      row.className = 'config-item';
+      row.textContent = text;
+      return row;
+    });
+    panel.setTabs([{ id: 'main', title: 'Main', groups: [{ items }] }]);
+    panel.open();
+    try {
+      const search = document.querySelector<HTMLInputElement>('.config__side input')!;
+      search.value = 'beta';
+      search.dispatchEvent(new Event('input'));
+      panel.refresh();
+      expect(document.querySelector<HTMLInputElement>('.config__side input')!.value).toBe('beta');
+      expect(items.map((row) => row.classList.contains('config-search-hidden'))).toEqual([true, false, true]);
+      expect(items.filter((row) => row.classList.contains('config-item--last-visible'))).toEqual([items[1]]);
+      items[1].classList.add('fn__none');
+      panel.refreshFilter();
+      expect(items[1].classList.contains('config-item--last-visible')).toBe(false);
+      expect(items[0].closest('.config-group')!.classList.contains('fn__none')).toBe(true);
+    } finally {
+      panel.destroy();
+    }
+  });
+
   it('首组全部隐藏时整组隐藏，下一个可见组拿到首/尾标记', () => {
     const panel = new SettingPanel({ title: '设置' });
     const row1 = document.createElement('div');
@@ -123,6 +171,21 @@ describe('SettingPanel 开关状态', () => {
       expect(groups[1].classList.contains('config-group--last')).toBe(true);
     } finally {
       panel.destroy();
+    }
+  });
+
+  it('直接销毁打开的移动抽屉不会残留 Escape 监听', () => {
+    document.documentElement.dataset.frontend = 'mobile';
+    const panel = makePanel();
+    try {
+      panel.open();
+      panel.destroy();
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      panel.destroy();
+      delete document.documentElement.dataset.frontend;
     }
   });
 

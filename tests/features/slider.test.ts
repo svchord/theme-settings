@@ -5,10 +5,10 @@ import { DisposableStore } from '@/lifecycle';
 
 const disposables = new DisposableStore();
 
-function mount() {
+function mount(options = {}) {
   sliderFeature.mount({
     root: document.documentElement,
-    options: {},
+    options,
     disposables,
   });
 }
@@ -54,7 +54,26 @@ describe('sliderFeature', () => {
   });
 
   /* 颜色镜像到父级的 --slider-color，主题再从那里取；thumb 自己不写内联颜色。 */
-  it('任一滑块输入后，其余滑块的颜色也会重读', async () => {
+  it('取色预览和标签更新不扫描整页滑块', async () => {
+    document.body.innerHTML =
+      '<div class="theme-settings-color-panel"><div><input class="b3-slider" type="range" value="2"></div></div>';
+    mount();
+    await waitForSync();
+    const input = document.querySelector('input')!;
+    const scan = vi.spyOn(document.documentElement, 'querySelectorAll');
+    try {
+      input.value = '99';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.parentElement!.setAttribute('aria-label', '99');
+      await waitForSync();
+      expect(scan).not.toHaveBeenCalled();
+      expect(input.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('0.9900');
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
+  it('普通滑块输入后，其余滑块的颜色也会重读', async () => {
     document.body.innerHTML =
       '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>' +
       '<div><input class="b3-slider" type="range" min="0" max="10" value="5" style="color: rgb(1, 2, 3)"></div>';
@@ -89,19 +108,121 @@ describe('sliderFeature', () => {
     expect(host.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
   });
 
-  it('新增的滑块会被补上装饰层', async () => {
-    document.body.innerHTML = '<input class="b3-slider" type="range" min="0" max="10" value="5">';
+  it('自定义选择器跟随整组移动、祖先类名和数据属性变化', async () => {
+    document.body.innerHTML =
+      '<section class="enhance" data-on><div><input class="b3-slider" type="range"></div></section><article data-on></article>';
+    const group = document.querySelector('div')!;
+    const parent = document.querySelector('article')!;
+    mount({ selector: '.enhance[data-on] .b3-slider' });
+    expect(group.querySelectorAll('.theme-slider-track')).toHaveLength(2);
+    parent.append(group);
+    await waitForSync();
+    expect(group.querySelector('.theme-slider-track')).toBeNull();
+    parent.classList.add('enhance');
+    await waitForSync();
+    expect(group.querySelectorAll('.theme-slider-track')).toHaveLength(2);
+    parent.removeAttribute('data-on');
+    await waitForSync();
+    expect(group.querySelector('.theme-slider-track')).toBeNull();
+  });
+
+  it('因装饰导致选择器失配的滑块，移到兼容容器后恢复增强', async () => {
+    document.body.innerHTML = '<div><input type="range"></div><section></section>';
+    const input = document.querySelector('input')!;
+    mount({ selector: 'input:only-child, section input' });
+    await waitForSync();
+    expect(document.querySelector('.theme-slider-track')).toBeNull();
+    document.querySelector('section')!.append(input);
+    await waitForSync();
+    expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(2);
+  });
+
+  it('清理时保留宿主新写的值和优先级，恢复接管前的 important', () => {
+    document.body.innerHTML =
+      '<div style="position:static!important;--slider-ratio:0.2!important"><input class="b3-slider" type="range"></div>';
+    const { style } = document.querySelector('div')!;
     mount();
+    style.setProperty('--slider-x', '21px');
+    style.setProperty('--slider-y', style.getPropertyValue('--slider-y'), 'important');
+    disposables.clear();
+    expect(style.getPropertyValue('--slider-x')).toBe('21px');
+    expect(style.getPropertyPriority('--slider-y')).toBe('important');
+    expect(style.getPropertyValue('--slider-ratio')).toBe('0.2');
+    expect(style.getPropertyPriority('--slider-ratio')).toBe('important');
+    expect(style.position).toBe('static');
+    expect(style.getPropertyPriority('position')).toBe('important');
+  });
+
+  it('不再匹配选择器时移除装饰，重新匹配时恢复', async () => {
+    document.body.innerHTML = '<div><input type="range" max="10" value="5"></div>';
+    mount({ selector: 'input[type="range"][max="10"]' });
+    const input = document.querySelector('input')!;
+    expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
+    input.max = '100';
+    await waitForSync();
+    expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
+    expect(document.querySelector('.theme-slider-track')).toBeNull();
+    expect(input.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('');
+    input.max = '10';
+    await waitForSync();
+    expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
+  });
+
+  it.each(['input:only-child', 'input:not(.theme-slider--enhanced)'])(
+    '装饰会破坏选择器 %s 时保留原生滑块，不反复挂载',
+    async (selector) => {
+      vi.useFakeTimers();
+      try {
+        document.body.innerHTML = '<div><input type="range"></div>';
+        mount({ selector });
+        await vi.advanceTimersByTimeAsync(30);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(document.querySelector('.theme-slider--enhanced, .theme-slider-track')).toBeNull();
+        expect(document.querySelector('input')!.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('');
+      } finally {
+        disposables.clear();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('同级滑块失去或恢复匹配时，重新判断父级能否独占', async () => {
+    document.body.innerHTML = '<div><input type="range" class="b3-slider"><input type="range" class="b3-slider"></div>';
+    mount();
+    const [first, second] = document.querySelectorAll('input');
+    second.classList.remove('b3-slider');
+    await waitForSync();
+    expect(first.classList.contains('theme-slider--enhanced')).toBe(true);
+    second.classList.add('b3-slider');
+    await waitForSync();
+    expect(document.querySelectorAll('.theme-slider--enhanced')).toHaveLength(0);
+    second.type = 'text';
+    await waitForSync();
+    expect(first.classList.contains('theme-slider--enhanced')).toBe(true);
+    expect(second.classList.contains('theme-slider--enhanced')).toBe(false);
+  });
+
+  it('同级多个滑块退回原生，移动至独立父级后分别增强', async () => {
+    document.body.innerHTML = '<div><input class="b3-slider" type="range" min="0" max="10" value="5"></div>';
+    mount();
+    const first = document.querySelector('input')!;
     const added = document.createElement('input');
     added.className = 'b3-slider';
     added.type = 'range';
     added.min = '0';
     added.max = '10';
-    added.value = '5';
+    added.value = '2';
+    first.parentElement!.append(added);
+    await waitForSync();
+    first.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(document.querySelectorAll('.theme-slider--enhanced')).toHaveLength(0);
+    expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(0);
     document.body.append(added);
     await waitForSync();
     expect(added.classList.contains('theme-slider--enhanced')).toBe(true);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
+    expect(first.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
+    expect(added.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('0.2000');
   });
 
   /* 思源的 setCurrentIndex 只写 input.value，不派发事件、也不改 value 属性，
@@ -121,6 +242,21 @@ describe('sliderFeature', () => {
     bar.setAttribute('aria-label', 'Blocks 1/20');
     await waitForSync();
     expect(bar.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
+  });
+
+  it('热重载只清理本插件残留的装饰，保留宿主标记和同名元素', () => {
+    document.body.innerHTML =
+      '<div><input class="b3-slider" type="range" data-slider-owner="host">' +
+      '<span class="theme-slider-track" data-slider-owner="old"></span>' +
+      '<span class="theme-slider-thumb-visual" data-slider-owner="old"></span>' +
+      '<span class="theme-slider-track"></span><span data-slider-owner="other"></span></div>';
+    mount();
+    expect(document.querySelectorAll('[data-slider-owner="old"]')).toHaveLength(0);
+    expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(1);
+    disposables.clear();
+    expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(1);
+    expect(document.querySelector('[data-slider-owner="other"]')).not.toBeNull();
+    expect(document.querySelector('input')!.dataset.sliderOwner).toBe('host');
   });
 
   it('两段轨道是真实元素，随装饰层一起挂载和摘除', () => {

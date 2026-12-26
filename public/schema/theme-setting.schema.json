@@ -16,6 +16,7 @@
     },
     "tabs": {
       "type": "array",
+      "minItems": 1,
       "items": {
         "$ref": "#/definitions/tab"
       }
@@ -260,17 +261,34 @@
               "pattern": "^[A-Za-z0-9_-]+$",
               "description": "提供配色风格的 select 设置项 ID。"
             },
+            "schemePlacement": {
+              "enum": ["row", "picker"],
+              "description": "row：风格项单独成行；picker：并入取色浮层，浮层接管种子的 disabledWhen / force。"
+            },
             "tones": {
               "type": "array",
               "minItems": 1,
               "items": {
-                "type": "number",
+                "type": "integer",
                 "minimum": 0,
                 "maximum": 100
               }
             }
           },
-          "required": ["kind", "generator"]
+          "required": ["kind", "generator"],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "schemePlacement": { "const": "picker" }
+                },
+                "required": ["schemePlacement"]
+              },
+              "then": {
+                "required": ["schemeFrom"]
+              }
+            }
+          ]
         }
       ]
     },
@@ -328,6 +346,10 @@
               "label": {
                 "$ref": "#/definitions/i18n",
                 "description": "省略时显示 value。"
+              },
+              "group": {
+                "$ref": "#/definitions/i18n",
+                "description": "可选的选项分组标题，用于 optgroup 分组。"
               }
             },
             "required": ["value"]
@@ -372,7 +394,12 @@
               "if": { "properties": { "kind": { "const": "variable" } } },
               "then": { "required": ["on", "off"] }
             }
-          }
+          },
+          "if": {
+            "required": ["apply"],
+            "properties": { "apply": { "properties": { "kind": { "const": "class" } } } }
+          },
+          "then": { "properties": { "default": { "const": false } } }
         },
         {
           "properties": {
@@ -392,7 +419,9 @@
             },
             "apply": { "properties": { "kind": { "enum": ["palette", "variable"] } } }
           },
-          "required": ["apply"]
+          "required": ["apply"],
+          "if": { "properties": { "default": { "const": "theme" } } },
+          "then": { "properties": { "apply": { "properties": { "kind": { "const": "variable" } } } } }
         }
       ]
     },

@@ -16,6 +16,7 @@
     "search": "搜尋…",
     "color": {
       "hue": "色相",
+      "seed": "種子色",
       "chroma": "彩度",
       "tone": "明度",
       "confirm": "確定",

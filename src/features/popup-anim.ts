@@ -1,6 +1,6 @@
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 import { pointerOriginFor, trackMenuPointer } from './menu-motion';
-import { insertStyle, toDisposable } from '../lifecycle';
+import { insertStyle, toDisposable, replaceMethod } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import popupAnimCss from './popup-anim.scss?inline';
 
@@ -90,7 +90,7 @@ function hookDialogs(onCreated: (dialog: DialogLike) => void): (() => void) | nu
  * 插件 API 的对话框是 Dialog 的子类（destroy 继承自基类），所以往上找到自己拥有
  * destroy 的那层再打，两种实例都能命中。
  */
-type DestroyFn = ((...args: unknown[]) => unknown) & { __themePatched?: boolean };
+type DestroyFn = (...args: unknown[]) => unknown;
 
 let restoreDestroy: (() => void) | null = null;
 
@@ -99,7 +99,7 @@ function patchDialogDestroy(instance: DialogLike): void {
   let proto = Object.getPrototypeOf(instance) as { destroy?: DestroyFn } | null;
   while (proto && !Object.prototype.hasOwnProperty.call(proto, 'destroy')) proto = Object.getPrototypeOf(proto);
   const original = proto?.destroy;
-  if (!proto || typeof original !== 'function' || original.__themePatched) return;
+  if (!proto || typeof original !== 'function') return;
   const owner = proto;
 
   const patched: DestroyFn = function (this: DialogLike, ...args: unknown[]) {
@@ -115,11 +115,7 @@ function patchDialogDestroy(instance: DialogLike): void {
     }
     return result;
   };
-  patched.__themePatched = true;
-  owner.destroy = patched;
-  restoreDestroy = () => {
-    if (owner.destroy === patched) owner.destroy = original;
-  };
+  restoreDestroy = replaceMethod(owner, 'destroy', patched);
 }
 
 type State = 'hidden' | 'shown' | 'closing';
@@ -352,12 +348,13 @@ export const popupAnimFeature: ThemeFeature = {
   mount(context) {
     context.disposables.add(insertStyle('theme-settings-popup-anim', popupAnimCss));
 
-    const stopTrackPointer = trackMenuPointer();
+    context.disposables.add(trackMenuPointer());
 
     /* 对话框的进出场不走观察器：进场在构造那一刻拿实例，退场在 destroy 里接管。
      * 观察器只负责宿主自己隐藏/显示的那批浮层和 .av__panel。 */
     let disposed = false;
     const restoreDialogs = hookDialogs((dialog) => {
+      if (disposed) return;
       patchDialogDestroy(dialog);
       /* 构造是同步的，微任务里元素已经插入、宿主自己的定位也跑完了。 */
       queueMicrotask(() => {
@@ -374,19 +371,16 @@ export const popupAnimFeature: ThemeFeature = {
       const menu = panel.querySelector<HTMLElement>(PANEL_MENU);
       if (!menu) return;
       const original = panel.remove;
-      const descriptor = Object.getOwnPropertyDescriptor(panel, 'remove');
       const remove = () => {
         playCloneExit(menu);
         panelsInUse.get(panel)?.();
         original.call(panel);
       };
-      panel.remove = remove;
+      const restore = replaceMethod(panel, 'remove', remove);
       panelsInUse.set(panel, () => {
         panelsInUse.delete(panel);
         reset(menu);
-        if (panel.remove !== remove) return;
-        if (descriptor) Object.defineProperty(panel, 'remove', descriptor);
-        else Reflect.deleteProperty(panel, 'remove');
+        restore();
       });
       enter(menu);
     };
@@ -413,7 +407,6 @@ export const popupAnimFeature: ThemeFeature = {
       toDisposable(() => {
         disposed = true;
         observer.disconnect();
-        stopTrackPointer();
         for (const release of panelsInUse.values()) release();
         for (const finish of finishers.values()) finish();
         restoreDialogs?.();

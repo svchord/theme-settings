@@ -33,6 +33,15 @@ function bounds(x: number, width: number, top = 0) {
   return new DOMRect(x, top, width, 100 - top);
 }
 
+it('已有容器异步挂载的嵌套弹窗也能识别', async () => {
+  const wrapper = document.createElement('div');
+  document.body.append(wrapper);
+  mount(dialogIdFeature);
+  wrapper.innerHTML = '<div class="b3-dialog"><div class="config__panel"></div></div>';
+  await nextFrame();
+  expect(wrapper.firstElementChild?.getAttribute('data-theme-dialog-id')).toBe('settings');
+});
+
 function box(element: Element, x: number, width: number, top = 0) {
   return vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(bounds(x, width, top));
 }
@@ -117,6 +126,25 @@ it('更新当前弹窗及新插入的弹窗，避免遍历其他弹窗', async (
   expect(query).not.toHaveBeenCalled();
   disposables.clear();
   expect(second.hasAttribute('data-theme-dialog-id')).toBe(false);
+});
+
+it('初始和动态扫描均跳过编辑器内的默认进度按钮，已挂载按钮移入时立即清理', async () => {
+  document.body.innerHTML =
+    '<div class="protyle-wysiwyg"><button class="b3-button--progress-text">25%</button></div><button class="b3-button--progress-text">50%</button>';
+  const editor = document.querySelector('.protyle-wysiwyg')!;
+  const button = document.body.lastElementChild!;
+  mount(installProgressFeature);
+  expect(editor.querySelector('.theme-install-progress')).toBeNull();
+  expect(button.querySelector('.theme-install-progress')).not.toBeNull();
+  editor.append(button);
+  await nextFrame();
+  expect(editor.querySelector('.theme-install-progress')).toBeNull();
+  document.body.append(button);
+  await nextFrame();
+  expect(button.querySelector('.theme-install-progress')).not.toBeNull();
+  button.remove();
+  await nextFrame();
+  expect(button.querySelector('.theme-install-progress')).toBeNull();
 });
 
 it('自定义安装进度选择器只挂载一次，宿主覆写文本后恢复同一指示器，取消时清理', async () => {

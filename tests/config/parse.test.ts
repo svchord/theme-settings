@@ -1,5 +1,6 @@
+import { allItems } from '@/config/items';
 import { describe, expect, it } from 'vitest';
-import { allItems, parseThemeConfig } from '@/config/parse';
+import { parseThemeConfig } from '@/config/parse';
 import { resolveText } from '@/config/text';
 import { ITEMS, loadConfig, wrap } from '../fixtures';
 
@@ -222,6 +223,152 @@ describe('parseThemeConfig', () => {
     );
     expect(warnings).toEqual([]);
     expect(allItems(config!)[0].options?.[0]).toEqual({ value: 'a', label: 'a' });
+  });
+
+  it('互相矛盾的循环 force 必须一起忽略，保留原值', () => {
+    const { config, warnings } = parseThemeConfig(
+      wrap([
+        { id: 'a', type: 'switch', title: 'A', default: false, force: { value: true, when: { b: false } } },
+        { id: 'b', type: 'switch', title: 'B', default: false, force: { value: true, when: { a: true } } },
+      ])
+    );
+    expect(warnings.filter((w) => w.includes('循环依赖'))).toHaveLength(2);
+    expect(allItems(config!).every((item) => !item.force)).toBe(true);
+  });
+
+  it.each(['menuAnim', 'tabStyle', 'seed', 'missing'])(
+    '错误的 schemeFrom %s 不能接管其他设置或隐藏自己',
+    (schemeFrom) => {
+      const { config, warnings } = parseThemeConfig(
+        wrap([
+          {
+            id: 'seed',
+            title: 'Seed',
+            type: 'color',
+            default: '#112233',
+            apply: { kind: 'palette', generator: 'm3', schemeFrom, schemePlacement: 'picker' },
+          },
+        ])
+      );
+      expect(warnings.join('')).toContain(schemeFrom);
+      expect(allItems(config!)[0].apply).not.toHaveProperty('schemePlacement');
+    }
+  );
+
+  it('解析 palette 的 schemePlacement 与 option group；picker 必须带 schemeFrom', () => {
+    const parsed = parseThemeConfig(
+      wrap([
+        {
+          id: 'scheme',
+          type: 'select',
+          title: 'Scheme',
+          default: 'a',
+          options: [
+            { value: 'a', label: 'A', group: '跟随色相' },
+            { value: 'b', label: 'B', group: '预设' },
+          ],
+        },
+        {
+          id: 'seed',
+          type: 'color',
+          title: 'Seed',
+          default: '#123456',
+          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'scheme', schemePlacement: 'picker' },
+        },
+      ])
+    );
+    expect(parsed.warnings).toEqual([]);
+    const items = allItems(parsed.config!);
+    expect(items[0]!.options?.[0]?.group).toBe('跟随色相');
+    expect(items[1]!.apply).toEqual({
+      kind: 'palette',
+      generator: 'm3',
+      schemeFrom: 'scheme',
+      schemePlacement: 'picker',
+    });
+
+    const bad = parseThemeConfig(
+      wrap([
+        {
+          id: 'seed',
+          type: 'color',
+          title: 'Seed',
+          default: '#123456',
+          apply: { kind: 'palette', generator: 'm3', schemePlacement: 'picker' },
+        },
+      ])
+    );
+    expect(bad.config).toBeNull();
+    expect(bad.warnings[0]).toContain('apply');
+  });
+
+  it('解析 palette 的 schemeFrom / schemePlacement，并校验引用目标', () => {
+    const parsed = parseThemeConfig(
+      wrap([
+        {
+          id: 'scheme',
+          type: 'select',
+          title: 'Scheme',
+          default: 'a',
+          options: [{ value: 'a', label: 'A' }],
+        },
+        {
+          id: 'seed',
+          type: 'color',
+          title: 'Seed',
+          default: '#123456',
+          apply: {
+            kind: 'palette',
+            generator: 'm3',
+            schemeFrom: 'scheme',
+            schemePlacement: 'picker',
+          },
+        },
+      ])
+    );
+    expect(parsed.warnings).toEqual([]);
+    const seed = allItems(parsed.config!).find((item) => item.id === 'seed')!;
+    expect(seed.apply).toEqual({
+      kind: 'palette',
+      generator: 'm3',
+      schemeFrom: 'scheme',
+      schemePlacement: 'picker',
+    });
+
+    const bad = parseThemeConfig(
+      wrap([
+        {
+          id: 'seed',
+          type: 'color',
+          title: 'Seed',
+          default: '#123456',
+          apply: {
+            kind: 'palette',
+            generator: 'm3',
+            schemePlacement: 'picker',
+            schemeFrom: 'missing-scheme',
+          },
+        },
+      ])
+    );
+    expect(bad.warnings).toEqual(expect.arrayContaining([expect.stringContaining('missing-scheme')]));
+    const invalid = parseThemeConfig(
+      wrap([
+        {
+          id: 'seed',
+          type: 'color',
+          title: 'Seed',
+          default: '#123456',
+          apply: {
+            kind: 'palette',
+            generator: 'm3',
+            schemeFrom: 'bad id',
+            schemePlacement: 'picker',
+          },
+        },
+      ])
+    );
+    expect(invalid.config).toBeNull();
   });
 });
 

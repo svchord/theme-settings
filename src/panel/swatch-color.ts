@@ -1,10 +1,11 @@
+import { disposePicker, pickerFor, mountPicker, releasePicker } from './picker-popup';
+import STYLE_TEXT from './swatch-color.scss?inline';
 import { isHexColor } from '../config/util';
 import { insertStyle } from '../lifecycle';
 
 export interface SwatchColorPickerOptions {
   title: string;
   value: string;
-  /** 跟随主题主色等默认态的值（默认 'theme'），点主色圆点时回到这个值。 */
   defaultValue: string;
   labels: {
     primary: string;
@@ -19,135 +20,6 @@ const PANEL_CLASS = 'theme-settings-swatch';
 const STYLE_ID = 'theme-settings-swatch-style';
 
 const PRESET_HEXES = ['#3575f0', '#8a56e8', '#d93d8b', '#e86a17', '#1f9d63', '#de3b40'];
-
-const STYLE_TEXT = `
-@keyframes theme-settings-swatch-scale {
-  from { scale: var(--ts-from-scale, 0.85); }
-  to { scale: 1; }
-}
-@keyframes theme-settings-swatch-fade {
-  from { opacity: var(--ts-from-opacity, 0); }
-  to { opacity: 1; }
-}
-.${PANEL_CLASS} {
-  position: fixed;
-  width: 228px;
-  box-sizing: border-box;
-  padding: 12px;
-  border: 0;
-  border-radius: var(--b3-border-radius-b, 12px);
-  background-color: var(--b3-menu-background, var(--b3-theme-surface));
-  box-shadow: var(--ts-color-panel-shadow, 0 1px 2px 0 color-mix(in oklab, black 30%, transparent), 0 2px 6px 2px color-mix(in oklab, black 15%, transparent));
-  font-size: 12px;
-  color: var(--b3-theme-on-surface);
-  animation:
-    theme-settings-swatch-scale var(--ts-motion-fast-spatial-duration) var(--ts-from-scale-easing, var(--ts-motion-fast-spatial-easing)),
-    theme-settings-swatch-fade var(--ts-motion-fast-effects);
-}
-.${PANEL_CLASS}__dots {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.${PANEL_CLASS}__dot {
-  width: 24px;
-  height: 24px;
-  box-sizing: border-box;
-  padding: 0;
-  border: 1px solid var(--b3-border-color);
-  border-radius: 50%;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: box-shadow var(--ts-motion-fast-effects), transform var(--ts-motion-fast-effects);
-}
-.${PANEL_CLASS}__dot:hover {
-  transform: scale(1.08);
-}
-.${PANEL_CLASS}__dot:focus-visible {
-  outline: 2px solid var(--b3-theme-primary);
-  outline-offset: 3px;
-}
-.${PANEL_CLASS}__dot[data-active='true'] {
-  border-color: transparent;
-  box-shadow:
-    0 0 0 2px var(--b3-menu-background, var(--b3-theme-surface)),
-    0 0 0 4px var(--b3-theme-primary);
-}
-.${PANEL_CLASS}__dot svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--b3-theme-on-primary, #fff);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0;
-  pointer-events: none;
-}
-.${PANEL_CLASS}__dot[data-active='true'] svg {
-  opacity: 1;
-}
-.${PANEL_CLASS}__divider {
-  height: 1px;
-  margin: 10px 0;
-  background-color: var(--b3-theme-surface-lighter);
-}
-.${PANEL_CLASS}__custom {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.${PANEL_CLASS}__label {
-  flex: none;
-  color: var(--b3-theme-on-surface-variant);
-}
-.${PANEL_CLASS}__hex {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  border: 1px solid var(--b3-border-color);
-  border-radius: 6px;
-  background: var(--b3-theme-background);
-  color: var(--b3-theme-on-surface);
-  font-family: var(--b3-font-family-code);
-  font-size: 12px;
-}
-.${PANEL_CLASS}__hex:focus-visible {
-  outline: none;
-  border-color: var(--b3-theme-primary);
-}
-.${PANEL_CLASS}__picker {
-  position: relative;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 50%;
-  border: 1px solid var(--b3-border-color);
-  overflow: hidden;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: box-shadow var(--ts-motion-fast-effects);
-}
-.${PANEL_CLASS}__picker[data-active='true'] {
-  border-color: transparent;
-  box-shadow:
-    0 0 0 2px var(--b3-menu-background, var(--b3-theme-surface)),
-    0 0 0 4px var(--b3-theme-primary);
-}
-.${PANEL_CLASS}__picker input {
-  position: absolute;
-  inset: -50%;
-  width: 200%;
-  height: 200%;
-  padding: 0;
-  border: none;
-  cursor: pointer;
-}
-`;
 
 let swatchCanvasCtx: CanvasRenderingContext2D | null | undefined;
 
@@ -173,47 +45,10 @@ export function themePrimaryHex(): string {
   }
 }
 
-function syncLayer(panel: HTMLElement): void {
-  const siyuan = window.siyuan;
-  if (!siyuan || typeof siyuan.zIndex !== 'number') return;
-  panel.style.zIndex = String(++siyuan.zIndex);
-}
-
-function positionPanel(panel: HTMLElement, anchor: HTMLElement): void {
-  const rect = anchor.getBoundingClientRect();
-  const gap = 8;
-  // 与取色弹窗一致：优先在色块左侧展开并垂直居中于色块，左侧不够再右侧，窄屏居中。
-  const width = panel.offsetWidth;
-  const height = panel.offsetHeight;
-  const left = rect.left - gap - width;
-  const right = rect.right + gap;
-  const fitsLeft = left >= gap;
-  const fitsRight = right + width <= window.innerWidth - gap;
-  const center = rect.top + rect.height / 2;
-  const top = Math.round(Math.min(Math.max(gap, center - height / 2), window.innerHeight - height - gap));
-
-  if (fitsLeft || fitsRight) {
-    panel.style.left = `${Math.round(fitsLeft ? left : right)}px`;
-    panel.style.top = `${top}px`;
-    panel.style.transformOrigin = `${fitsLeft ? 'right' : 'left'} ${Math.round(Math.min(Math.max(0, center - top), height))}px`;
-  } else {
-    panel.style.left = `${Math.round((window.innerWidth - width) / 2)}px`;
-    panel.style.top = `${Math.round((window.innerHeight - height) / 2)}px`;
-    panel.style.transformOrigin = 'center';
-  }
-}
-
-let active: { anchor: HTMLElement; dispose(): void } | undefined;
-
-export function disposeSwatchColorPicker(): void {
-  active?.dispose();
-  active = undefined;
-}
-
 /** 紧凑单色色板：主色/预设色点即点即用，下方自定义 hex 或原生取色；无「确定」按钮。 */
 export function openSwatchColorPicker(options: SwatchColorPickerOptions): void {
-  if (active?.anchor === options.anchor) return;
-  disposeSwatchColorPicker();
+  if (pickerFor(options.anchor)) return;
+  disposePicker();
   const styleHandle = insertStyle(STYLE_ID, STYLE_TEXT);
 
   const panel = document.createElement('div');
@@ -229,8 +64,16 @@ export function openSwatchColorPicker(options: SwatchColorPickerOptions): void {
   const dotRow = document.createElement('div');
   dotRow.className = `${PANEL_CLASS}__dots`;
 
-  const dotSpecs = [{ value: options.defaultValue, label: options.labels.primary, bg: 'var(--b3-theme-primary)' }];
+  const followTheme = options.defaultValue === 'theme';
+  const dotSpecs = [
+    {
+      value: options.defaultValue,
+      label: options.labels.primary,
+      bg: followTheme ? 'var(--b3-theme-primary)' : options.defaultValue,
+    },
+  ];
   PRESET_HEXES.forEach((hex, index) => {
+    if (hex === options.defaultValue.toLowerCase()) return;
     dotSpecs.push({ value: hex, label: options.labels.presets[index] ?? hex, bg: hex });
   });
 
@@ -275,23 +118,20 @@ export function openSwatchColorPicker(options: SwatchColorPickerOptions): void {
   const effectiveHex = () => (isHexColor(current) ? current.toLowerCase() : themePrimaryHex());
 
   const paint = () => {
-    const presetIndex = PRESET_HEXES.findIndex(
-      (hex) => isHexColor(current) && hex.toLowerCase() === current.toLowerCase()
-    );
-    for (const entry of dotButtons) {
-      const activeDot =
-        entry.value === options.defaultValue
-          ? current === options.defaultValue
-          : entry.value === PRESET_HEXES[presetIndex];
-      entry.button.dataset.active = activeDot ? 'true' : 'false';
+    let matched = false;
+    for (const { button, value } of dotButtons) {
+      const selected = current.toLowerCase() === value.toLowerCase();
+      button.dataset.active = String(selected);
+      matched ||= selected;
     }
-    pickerWrap.dataset.active = current !== options.defaultValue && presetIndex === -1 ? 'true' : 'false';
+    pickerWrap.dataset.active = String(!matched);
     const hex = effectiveHex();
     if (document.activeElement !== hexInput || isHexColor(hexInput.value)) hexInput.value = hex;
     colorInput.value = hex;
   };
 
   function select(next: string): void {
+    if (current === next) return;
     current = next;
     paint();
     options.onChange(next);
@@ -301,75 +141,32 @@ export function openSwatchColorPicker(options: SwatchColorPickerOptions): void {
     const next = hexInput.value.trim().toLowerCase();
     if (isHexColor(next)) select(next);
   });
-  const commitHex = () => {
-    const next = hexInput.value.trim().toLowerCase();
-    if (isHexColor(next)) select(next);
-    else hexInput.value = effectiveHex();
+  // 展示主色的解析结果不代表用户选中了一个固定颜色。
+  const restoreHex = () => {
+    hexInput.value = effectiveHex();
   };
-  hexInput.addEventListener('change', commitHex);
-  hexInput.addEventListener('blur', commitHex);
+  hexInput.addEventListener('change', restoreHex);
+  hexInput.addEventListener('blur', restoreHex);
 
   colorInput.addEventListener('input', () => {
     const next = colorInput.value.toLowerCase();
     if (isHexColor(next)) select(next);
   });
 
-  document.body.append(panel);
-  syncLayer(panel);
-  positionPanel(panel, options.anchor);
   paint();
-
   const events = new AbortController();
   const dispose = () => {
-    if (events.signal.aborted) return;
     events.abort();
-    panel.remove();
+    releasePicker(panel);
     styleHandle.dispose();
-    if (active?.dispose === dispose) active = undefined;
   };
-  active = { anchor: options.anchor, dispose };
-
-  const close = (returnFocus: boolean) => {
+  const sync = (next: string) => {
+    if (current === next && next !== 'theme') return;
+    current = next;
+    paint();
+  };
+  mountPicker({ anchor: options.anchor, panel, dispose, sync }, events.signal, (returnFocus) => {
     dispose();
     if (returnFocus) options.anchor.focus({ preventScroll: true });
-  };
-
-  const capture = { capture: true, signal: events.signal };
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      const target = event.target;
-      if (target instanceof Node && (panel.contains(target) || options.anchor.contains(target))) return;
-      close(false);
-    },
-    capture
-  );
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key !== 'Escape' && event.key !== 'Tab') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === 'Escape') {
-        close(true);
-        return;
-      }
-      const controls = Array.from(panel.querySelectorAll<HTMLElement>('input:enabled, button:enabled'));
-      const index = controls.findIndex((item) => item === document.activeElement);
-      const next = event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length;
-      controls[next]?.focus();
-    },
-    capture
-  );
-  const reposition = () => positionPanel(panel, options.anchor);
-  window.addEventListener('resize', reposition, { signal: events.signal });
-  document.addEventListener(
-    'scroll',
-    (event) => {
-      if (event.target instanceof Element && event.target.contains(options.anchor)) reposition();
-    },
-    capture
-  );
-
-  panel.focus({ preventScroll: true });
+  });
 }

@@ -1,8 +1,8 @@
-import { allItems } from '../config/parse';
+import { findItem, itemIndex } from '../config/items';
 import type { SettingValues, ThemeConfig } from '../config/types';
 import type { PaletteExtension } from './types';
 import { ENV_THEME_MODE } from '../env';
-import { effectiveValue, findItem, forcedValue, isVisible, resolveValue } from './values';
+import { effectiveValue, forcedValue, isVisible, resolveValue } from './values';
 
 const STYLE_ID = 'theme-settings-vars';
 
@@ -12,13 +12,11 @@ const STYLE_ID = 'theme-settings-vars';
  */
 export const VARS_CHANGED_EVENT = 'theme-settings:vars-changed';
 
-/**
- * 值等于默认值时什么都不写，主题的 :root:not([data-rc-x]) 默认分支才成立。
- * 变量走注入的 :root:root <style> 而不是内联样式：内联优先级最高，会压住主题自己的 token。
- */
+// 变量通过样式表写入，避免内联优先级压过主题的派生令牌。
 export class ThemeApplier {
-  private attributes = new Map<string, string>();
-  private classes = new Set<string>();
+  private readonly attributes = new Map<string, { before: string | null; written: string }>();
+  private readonly classes = new Set<string>();
+  private style?: HTMLStyleElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -32,7 +30,7 @@ export class ThemeApplier {
     const css: string[] = [];
 
     if (config) {
-      for (const item of allItems(config)) {
+      for (const item of itemIndex(config).items) {
         const rule = item.apply;
         if (!rule) continue;
         // force 命中时即便控件隐藏，属性仍需反映强制值。
@@ -42,10 +40,7 @@ export class ThemeApplier {
         // 显式选择动态风格时，默认种子也参与计算。
         const schemeFrom = rule.kind === 'palette' ? rule.schemeFrom : undefined;
         const schemeItem = schemeFrom ? findItem(config, schemeFrom) : undefined;
-        if (schemeFrom && schemeItem?.type !== 'select') {
-          warnings.push(`"${item.id}" 引用的配色风格 "${schemeFrom}" 不是下拉选项`);
-          continue;
-        }
+        if (schemeFrom && schemeItem?.type !== 'select') continue;
         const scheme = schemeItem ? effectiveValue(schemeItem, config, values, env) : undefined;
         if (value === item.default && scheme === schemeItem?.default) continue;
         switch (rule.kind) {
@@ -64,12 +59,10 @@ export class ThemeApplier {
             if (!extension) warnings.push(`"${item.id}" 使用未知的调色板生成器 "${generator}"`);
             else if (typeof value === 'string') {
               css.push(
-                extension.generate(
-                  value,
-                  rule,
-                  typeof scheme === 'string' ? scheme : undefined,
-                  env[ENV_THEME_MODE] === 'dark'
-                )
+                extension.generate(value, rule, {
+                  scheme: typeof scheme === 'string' ? scheme : undefined,
+                  dark: env[ENV_THEME_MODE] === 'dark',
+                })
               );
             }
             break;
@@ -84,13 +77,31 @@ export class ThemeApplier {
     }
 
     // 根节点属性也由宿主和功能观察，重置再重写会让没有变化的设置重复触发观察器。
-    for (const name of this.attributes.keys()) if (!attributes.has(name)) this.root.removeAttribute(name);
-    for (const [name, value] of attributes)
-      if (this.root.getAttribute(name) !== value) this.root.setAttribute(name, value);
-    for (const name of this.classes) if (!classes.has(name)) this.root.classList.remove(name);
-    for (const name of classes) if (!this.root.classList.contains(name)) this.root.classList.add(name);
-    this.attributes = attributes;
-    this.classes = classes;
+    for (const [name, { before, written }] of this.attributes) {
+      if (attributes.has(name)) continue;
+      if (this.root.getAttribute(name) === written) {
+        if (before === null) this.root.removeAttribute(name);
+        else this.root.setAttribute(name, before);
+      }
+      this.attributes.delete(name);
+    }
+    for (const [name, value] of attributes) {
+      const current = this.root.getAttribute(name);
+      const last = this.attributes.get(name);
+      const before = last && current === last.written ? last.before : current;
+      this.attributes.set(name, { before, written: value });
+      if (current !== value) this.root.setAttribute(name, value);
+    }
+    for (const name of this.classes) {
+      if (classes.has(name)) continue;
+      this.root.classList.remove(name);
+      this.classes.delete(name);
+    }
+    for (const name of classes) {
+      if (this.root.classList.contains(name)) continue;
+      this.root.classList.add(name);
+      this.classes.add(name);
+    }
     this.writeCss(css.join(' '));
     return warnings;
   }
@@ -101,15 +112,16 @@ export class ThemeApplier {
 
   private writeCss(css: string): void {
     const text = css ? `:root:root { ${css} }` : '';
-    const style = document.getElementById(STYLE_ID);
-    if ((style?.textContent ?? '') === text) return;
-    if (!text) style?.remove();
-    else if (style) style.textContent = text;
-    else {
-      const node = document.createElement('style');
-      node.id = STYLE_ID;
-      node.textContent = text;
-      document.head.append(node);
+    if (!text) {
+      if (!this.style) return;
+      this.style.remove();
+      this.style = undefined;
+    } else {
+      const style = (this.style ??= document.createElement('style'));
+      if (style.isConnected && style.textContent === text) return;
+      if (!style.id && !document.getElementById(STYLE_ID)) style.id = STYLE_ID;
+      style.textContent = text;
+      if (!style.isConnected) document.head.append(style);
     }
     document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
   }

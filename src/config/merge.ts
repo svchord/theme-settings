@@ -1,4 +1,4 @@
-import type { ConfigTab, FeatureEntry, TextTable, ThemeConfig } from './types';
+import type { ConfigTab, FeatureEntry, ThemeConfig } from './types';
 import { baseConfig, BASE_TAB_ID } from './base-config';
 
 export {
@@ -20,10 +20,6 @@ function mergeTabs(base: ConfigTab[], theme: ConfigTab[]): ConfigTab[] {
   const extraBase = base.filter((tab) => tab.id !== BASE_TAB_ID && !themeIds.has(tab.id));
   const baseTab = base.find((tab) => tab.id === BASE_TAB_ID);
   return [...(baseTab ? [baseTab] : []), ...extraBase, ...customTheme];
-}
-
-function mergeTexts(base: TextTable, theme: TextTable): TextTable {
-  return { ...base, ...theme };
 }
 
 /**
@@ -56,6 +52,6 @@ export function mergeConfigs(theme: ThemeConfig | null, base: ThemeConfig = base
   return {
     tabs: mergeTabs(base.tabs, theme.tabs),
     features: mergeFeatures(base.features, theme.features),
-    texts: mergeTexts(base.texts, theme.texts),
+    texts: { ...base.texts, ...theme.texts },
   };
 }

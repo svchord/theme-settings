@@ -32,7 +32,7 @@ export function parseText(raw: unknown): I18nText | null {
 
 export function parseTextTable(raw: unknown): TextTable {
   if (!isRecord(raw)) return {};
-  const table: TextTable = {};
+  const table: TextTable = Object.create(null);
   for (const [key, value] of Object.entries(raw)) {
     const parsed = parseText(value);
     if (parsed) table[key] = parsed;

@@ -1,4 +1,5 @@
 import { ENV_TOOLBAR_MERGE } from '../env';
+import { allItems } from './items';
 import type { ThemeConfig } from './types';
 
 /** 内置页签与内置配置项 id 是保留命名空间，主题配置不能占用或整段替换。 */
@@ -142,8 +143,8 @@ export const baseConfig: ThemeConfig = {
               title: { default: 'Bullet line color', 'zh-CN': '子弹线颜色' },
               description: {
                 default:
-                  'Follows the theme primary color by default. Click to pick a custom color, or Reset in the picker to follow the theme again.',
-                'zh-CN': '默认跟随宿主主色；点击色块单独选色，在弹窗里点「重置」恢复跟随主色。',
+                  'Follows the theme primary color by default. Click to pick a custom color, or select Theme primary in the picker to follow the theme again.',
+                'zh-CN': '默认跟随主题主色。点击色块可自定义颜色，选择「主题主色」即可恢复跟随。',
               },
               default: 'theme',
               showWhen: { bulletLine: true },
@@ -168,5 +169,5 @@ export const baseConfig: ThemeConfig = {
 };
 
 export function baseItemIds(base: ThemeConfig = baseConfig): Set<string> {
-  return new Set(base.tabs.flatMap((tab) => tab.groups.flatMap((group) => group.items.map((item) => item.id))));
+  return new Set(allItems(base).map((item) => item.id));
 }

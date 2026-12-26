@@ -63,17 +63,13 @@ interface Binding {
   baseline: DockSnapshot;
   hostTransition: string;
   pointerEvents: string;
-  elObserver: MutationObserver;
-  childObserver: MutationObserver;
   padTarget: HTMLElement | null;
-  children: Set<Element>;
   syncChildren(): void;
   syncPadObserver(): void;
   dispose(): void;
 }
 
 function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule: () => void): Binding {
-  const children = new Set<Element>();
   const elObserver = new MutationObserver((records) => {
     if (records.some((record) => record.type === 'childList' && record.target === el)) binding.syncChildren();
     schedule();
@@ -86,16 +82,11 @@ function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule
     baseline: captureDock(el, position),
     hostTransition: el.style.transition === 'none' ? '' : el.style.transition,
     pointerEvents: el.style.pointerEvents,
-    elObserver,
-    childObserver,
     padTarget: null,
-    children,
     syncChildren() {
       childObserver.disconnect();
-      children.clear();
       for (const child of Array.from(el.children)) {
         childObserver.observe(child, { attributes: true, attributeFilter: ['class'] });
-        children.add(child);
       }
     },
     syncPadObserver() {
@@ -110,7 +101,6 @@ function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule
     dispose() {
       elObserver.disconnect();
       childObserver.disconnect();
-      children.clear();
       stopDock(el);
       el.classList.remove('layout__dock--resizing', 'layout__dock--pinning');
       delete el.dataset.tsDockFreeze;
@@ -122,7 +112,6 @@ function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule
   elObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'], childList: true });
   binding.syncChildren();
   binding.syncPadObserver();
-  binding.baseline = captureDock(el, position);
   syncHiddenState(el, position);
   return binding;
 }
@@ -317,24 +306,18 @@ export function watchDocks(disposables: DisposableStore): void {
 
   // 布局重建可能替换 #layouts 或其中的 dock 容器；只观察直接子节点，避免
   // 进入编辑器/日历面板的深层 DOM 变更。
-  const rootObserver = new MutationObserver((records) => {
-    if (!records.some((record) => record.type === 'childList')) return;
+  const rootObserver = new MutationObserver(() => {
     observeRoots();
-    refresh();
     schedule();
   });
-  const roots = new Set<Element>();
-  const observeRoot = (target: Element | null): void => {
-    if (!target || roots.has(target)) return;
-    rootObserver.observe(target, { childList: true });
-    roots.add(target);
-  };
+  let roots: Element[] = [];
   const observeRoots = (): void => {
-    observeRoot(document.body);
     const layouts = document.getElementById('layouts');
-    if (!layouts) return;
-    observeRoot(layouts);
-    for (const child of Array.from(layouts.children)) observeRoot(child);
+    const next = layouts ? [document.body, layouts, ...layouts.children] : [document.body];
+    if (roots.length === next.length && roots.every((el, index) => el === next[index])) return;
+    rootObserver.disconnect();
+    roots = next;
+    for (const el of roots) rootObserver.observe(el, { childList: true });
   };
   observeRoots();
 

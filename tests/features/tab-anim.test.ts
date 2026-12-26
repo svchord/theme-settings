@@ -17,8 +17,9 @@ function setup() {
   const bar = document.createElement('div');
   bar.className = 'tabs';
   bar.style.columnGap = '6px';
-  const trigger = document.createElement('button');
+  const trigger = document.createElement('li');
   trigger.className = 'b3-list-item';
+  trigger.dataset.type = 'navigation-file';
   document.body.append(bar, trigger);
   const head = document.createElement('div');
   head.className = 'item';
@@ -50,8 +51,22 @@ function setup() {
     width = 72;
     head.style.maxWidth = '0px';
   };
-  return { media, head, animate, callback, open, close };
+  return { media, head, animate, callback, open, close, wnd, trigger, Wnd };
 }
+
+it.each(['settings', 'toggle', 'action'])('无关点击不会让下一次程序化打开延迟初始化 %s', (source) => {
+  const { trigger, wnd, callback } = setup();
+  trigger.click();
+  const child = document.createElement('span');
+  if (source === 'settings') {
+    delete trigger.dataset.type;
+    trigger.dataset.name = 'appearance';
+  } else child.className = 'b3-list-item__' + source;
+  trigger.append(child);
+  child.click();
+  wnd.addTab({ callback });
+  expect(callback).toHaveBeenCalledOnce();
+});
 
 it('文档页签按 Chromium EASE_OUT 开合，只有关闭扣除等待首帧的时间', async () => {
   const { open, close, animate, callback, head } = setup();
@@ -141,4 +156,32 @@ it.each(['dispose', 'reduce'])('卸载或切入减少动态会立即完成仍有
   if (stage === 'dispose') expect(animate).not.toHaveBeenCalled();
   expect(callback).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('其他插件放回旧 addTab 后重新启用，仍会延迟中间页签回调且只执行一次', () => {
+  const { Wnd, open, callback } = setup();
+  const saved = Wnd.prototype.addTab;
+  Wnd.prototype.addTab = vi.fn();
+  disposables.clear();
+  Wnd.prototype.addTab = saved;
+  open();
+  expect(callback).toHaveBeenCalledOnce();
+  callback.mockClear();
+  tabAnimFeature.mount({ root: document.documentElement, options: { selector: '.tabs' }, disposables });
+  open();
+  expect(callback).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(700);
+  expect(callback).toHaveBeenCalledOnce();
+});
+
+it('addTab 返回后还原回调，卸载时保留后来安装的补丁', () => {
+  const { wnd, trigger, Wnd, callback } = setup();
+  const tab = { callback };
+  trigger.click();
+  wnd.addTab(tab);
+  expect(tab.callback).toBe(callback);
+  const other = vi.fn();
+  Wnd.prototype.addTab = other;
+  disposables.clear();
+  expect(wnd.addTab).toBe(other);
 });

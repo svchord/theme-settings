@@ -1,5 +1,6 @@
+import { disposePicker } from '@/panel/picker-popup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { disposeSwatchColorPicker, openSwatchColorPicker, themePrimaryHex } from '@/panel/swatch-color';
+import { openSwatchColorPicker, themePrimaryHex } from '@/panel/swatch-color';
 
 let anchor: HTMLButtonElement;
 
@@ -15,7 +16,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  disposeSwatchColorPicker();
+  disposePicker();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -53,7 +54,7 @@ describe('swatch-color 紧凑色板浮层', () => {
     // 左侧 left = 1000 - 8 - 228 = 764；top = 418 - 48.5 = 369.5 -> 370
     expect([panel.style.left, panel.style.top]).toEqual(['764px', '370px']);
 
-    disposeSwatchColorPicker();
+    disposePicker();
     anchor.getBoundingClientRect = () => new DOMRect(20, 40, 36, 36);
     vi.stubGlobal('innerWidth', 600);
     vi.stubGlobal('innerHeight', 800);
@@ -74,6 +75,9 @@ describe('swatch-color 紧凑色板浮层', () => {
     expect(panel.querySelector('.theme-settings-swatch__hex')?.getAttribute('value')).toBeNull();
     const hexInput = panel.querySelector<HTMLInputElement>('.theme-settings-swatch__hex')!;
     expect(hexInput.value).toBe('#0b57d0');
+    hexInput.focus();
+    hexInput.blur();
+    expect(onChange).not.toHaveBeenCalled();
     expect([...panel.querySelectorAll('button')].every((b) => b.textContent === '')).toBe(true);
 
     dots[3].click();
@@ -114,7 +118,7 @@ describe('swatch-color 紧凑色板浮层', () => {
     expect(pickerWrap.dataset.active).toBe('true');
   });
 
-  it('外部点击/Escape 关闭并把焦点还给锚点；disposeSwatchColorPicker 能回收它', () => {
+  it('外部点击/Escape 关闭并把焦点还给锚点；disposePicker 能回收它', () => {
     const { panel } = mountPicker();
     expect(document.querySelectorAll('.theme-settings-swatch')).toHaveLength(1);
 
@@ -137,8 +141,8 @@ describe('swatch-color 紧凑色板浮层', () => {
     });
     expect(panel.isConnected).toBe(false);
     expect(document.querySelector('.theme-settings-swatch')).not.toBeNull();
-    disposeSwatchColorPicker();
+    disposePicker();
     expect(document.querySelector('.theme-settings-swatch')).toBeNull();
-    disposeSwatchColorPicker();
+    disposePicker();
   });
 });

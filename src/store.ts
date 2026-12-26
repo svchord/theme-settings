@@ -1,36 +1,13 @@
+import { itemIndex } from './config/items';
 import type { Plugin } from 'siyuan';
-import { findItem, resolveValue } from './apply/values';
-import { allItems } from './config/parse';
+import { isRecord } from './config/util';
+import { withTimeout } from './timeout';
+import { resolveValue } from './apply/values';
 import type { SettingValues, ThemeConfig } from './config/types';
 
 export const STORAGE_NAME = 'theme-settings';
 export const BASE_NAMESPACE = '__base__';
 export type Store = Record<string, SettingValues>;
-
-export function normalizeStore(raw: unknown): Store {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  return Object.fromEntries(
-    Object.entries(raw).filter(([, values]) => values && typeof values === 'object' && !Array.isArray(values))
-  );
-}
-
-// 在内存中迁移旧版自动配色，随下次编辑一起保存，避免重置种子后又切回内置预设。
-export function migrateColorScheme(store: Store, theme: string | null, config: ThemeConfig | null): Store {
-  if (!theme || !config || !store[theme]) return store;
-  const local = store[theme];
-  for (const seed of allItems(config)) {
-    const rule = seed.apply;
-    if (rule?.kind !== 'palette' || rule.generator !== 'm3' || !rule.schemeFrom) continue;
-    const id = rule.schemeFrom;
-    if (local[id] !== undefined && local[id] !== 'auto') continue;
-    const style = findItem(config, id);
-    if (style?.default !== 'gm3' || !style.options?.some((option) => option.value === 'tonal-spot')) continue;
-    const builtin = String(resolveValue(seed, local)).toLowerCase() === String(seed.default).toLowerCase();
-    if (builtin && local[id] === undefined) continue;
-    return { ...store, [theme]: { ...local, [id]: builtin ? 'gm3' : 'tonal-spot' } };
-  }
-  return store;
-}
 
 /** 只读本次配置认识的键。配置文件缺失、损坏或临时降级都不能作为清理历史设置的依据。 */
 export function themeValues(
@@ -39,40 +16,56 @@ export function themeValues(
   config: ThemeConfig | null,
   baseIds: ReadonlySet<string> = new Set()
 ): SettingValues {
-  const values: SettingValues = {};
+  const values: SettingValues = Object.create(null);
   if (!config) return values;
   const shared = store[BASE_NAMESPACE] ?? {};
   const local = (theme && store[theme]) || {};
-  for (const item of allItems(config)) {
+  for (const item of itemIndex(config).items) {
     values[item.id] = resolveValue(item, baseIds.has(item.id) ? shared : local);
   }
   return values;
 }
 
-export function defaultValues(config: ThemeConfig): SettingValues {
-  return themeValues({}, null, config);
+export function loadStore(plugin: Plugin): Promise<Store> {
+  // loadData 在读失败和文件不存在时都会返回缓存，无法据此安全地合并写入。
+  return withTimeout(async (signal) => {
+    const response = await fetch('/api/file/getFile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '/data/storage/petal/' + plugin.name + '/' + STORAGE_NAME }),
+      signal,
+    });
+    if (response.status === 202 && (await response.json())?.code === 404) return {};
+    if (response.status !== 200) throw new Error('HTTP ' + response.status);
+    const raw: unknown = await response.json();
+    if (!isRecord(raw) || !Object.values(raw).every(isRecord)) throw new Error('设置文件格式无效');
+    return raw as Store;
+  }, '存储请求超时');
 }
 
-// 宿主请求在某些内核错误下不会兑现也不会拒绝，不能让后续读写一直卡在队列里。
-async function withTimeout<T>(task: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('存储请求超时')), 10000);
-  });
+const WRITE_KEY = 'theme-settings:store';
+
+// 非安全上下文可能没有 Web Locks。用短期占用标记避开其他同源窗口，读盘后再次核对归属。
+// 标记不含设置值。跨来源或长期挂起的窗口仍需宿主提供原子合并才能严格保证一致性。
+export async function withStoreLock(save: (ownsLock: () => boolean) => Promise<void>): Promise<void> {
+  if (navigator.locks) return navigator.locks.request(WRITE_KEY, () => save(() => true));
+  const deadline = Date.now() + 5000;
+  while (Number(localStorage.getItem(WRITE_KEY)?.split(':')[0]) > Date.now()) {
+    if (Date.now() >= deadline) throw new Error('其他窗口正在保存设置。');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  const token = `${Date.now() + 60_000}:${Math.random()}`;
+  const ownsLock = () => localStorage.getItem(WRITE_KEY) === token;
+  localStorage.setItem(WRITE_KEY, token);
   try {
-    return await Promise.race([task, timeout]);
+    await save(ownsLock);
   } finally {
-    clearTimeout(timer);
+    if (ownsLock()) localStorage.removeItem(WRITE_KEY);
   }
 }
 
-export async function loadStore(plugin: Plugin): Promise<Store> {
-  const raw = await withTimeout(plugin.loadData(STORAGE_NAME));
-  if (raw && (typeof raw !== 'object' || Array.isArray(raw))) throw new Error('设置文件格式无效');
-  return normalizeStore(raw);
-}
-
 export async function saveStore(plugin: Plugin, store: Store): Promise<void> {
-  const result = await withTimeout(plugin.saveData(STORAGE_NAME, store));
-  if (result?.code) throw new Error(result.msg || '保存失败，错误码 ' + result.code);
+  // saveData 不支持取消。等真实写入结束后才能释放跨窗口锁。
+  const result = await plugin.saveData(STORAGE_NAME, store);
+  if (result?.code !== 0) throw new Error(result?.msg || '保存失败，错误码 ' + result?.code);
 }

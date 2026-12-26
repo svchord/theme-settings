@@ -9,6 +9,33 @@ function config(features?: ThemeConfig['features']): ThemeConfig {
 }
 
 describe('FeatureManager', () => {
+  it('挂载回滚和卸载时的清理异常不会影响其他功能', () => {
+    const calls: string[] = [];
+    const broken: ThemeFeature = {
+      id: 'broken',
+      mount({ disposables }) {
+        disposables.add(
+          toDisposable(() => {
+            throw new Error('cleanup');
+          })
+        );
+        throw new Error('startup');
+      },
+    };
+    const manager = new FeatureManager(
+      document.createElement('div'),
+      new Map([
+        ['broken', broken],
+        ['demo', trackedFeature(calls)],
+      ])
+    );
+    manager.sync(config([{ id: 'broken' }, { id: 'demo' }]));
+    expect(manager.currentWarnings.join('')).toContain('cleanup');
+    expect(manager.currentWarnings.join('')).toContain('startup');
+    manager.dispose();
+    expect(calls).toEqual(['mount', 'cleanup']);
+  });
+
   it('未知 feature 只产生 warning，不影响其它功能', () => {
     const calls: string[] = [];
     const manager = new FeatureManager(document.createElement('div'), new Map([['demo', trackedFeature(calls)]]));

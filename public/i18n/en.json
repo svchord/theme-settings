@@ -16,6 +16,7 @@
     "search": "Search…",
     "color": {
       "hue": "Hue",
+      "seed": "Seed color",
       "chroma": "Chroma",
       "tone": "Tone",
       "confirm": "OK",

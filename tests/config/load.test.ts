@@ -21,6 +21,18 @@ describe('themeNameFromHref', () => {
 });
 
 describe('loadThemeConfig', () => {
+  it('已收到响应头但正文挂起仍会超时', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', async () => ({ ok: true, json: () => new Promise(() => {}) }));
+      const result = loadThemeConfig('Slow');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await result).warnings.join('')).toContain('超时');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('同时读取配置与文案表', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
@@ -84,7 +96,7 @@ describe('loadThemeConfig', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const result = await pending;
       expect(result.config).toBeNull();
-      expect(result.warnings.join('')).toContain('aborted');
+      expect(result.warnings.join('')).toContain('超时');
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

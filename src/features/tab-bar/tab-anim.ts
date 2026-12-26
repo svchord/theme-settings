@@ -1,5 +1,5 @@
 import { addDisposableListener } from '../../dom';
-import { insertStyle, toDisposable } from '../../lifecycle';
+import { insertStyle, toDisposable, replaceMethod } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
 /**
@@ -54,27 +54,12 @@ const RIGHT_FADE_TO = 0.95;
  */
 const OPEN_FALLBACK_MS = 300;
 
-/**
- * 算「用户主动开页签」的点击目标。只有这些才推迟编辑器创建。
- *
- * 推迟会让 openFileById 的 afterOpen 拿不到 model（思源的契约是 addTab 返回后
- * 立刻读 tab.model），所以默认不推迟、只在认得的手势上推迟：认错最多白卡一次，
- * 认不出就退回原生行为，不会把「打开到指定块」这类定位弄坏。
- *
- * .b3-list-item 是各面板通用的行（文件树、搜索、书签、反链、大纲）。它们要么不传
- * afterOpen，要么传的是不带参数的 afterOpen（只清 data-opening），所以推迟安全。
- * 用到模型参数的三处入口都不在这个选择器里：openFileByURL、块浮窗的图标栏
- * （.block__popover .block__icons）、属性视图行（.av__row）。
- */
-const USER_OPEN_SELECTOR = '.layout-tab-bar [data-type="new"], .b3-list-item';
+// afterOpen 可能同步读取 tab.model，只对新建按钮和文件树文档行延迟初始化。
+const NEW_DOCUMENT = '.layout-tab-bar [data-type="new"]';
+const DOCUMENT_ROW = '.b3-list-item[data-type="navigation-file"]';
 /** 点击到真正插页签之间隔着一次网络往返（openFileById 先取 blockInfo），留足余量。 */
 const USER_OPEN_WINDOW_MS = 600;
 let userOpenDeadline = 0;
-
-/** 记录一次「用户主动开页签」的点击。 */
-function markUserOpen(): void {
-  userOpenDeadline = performance.now() + USER_OPEN_WINDOW_MS;
-}
 
 /** 等展开动画结束后立刻建模型的挂起点，按页签头元素索引。 */
 const openContinuations = new Map<HTMLElement, { resume: () => void; timer: number }>();
@@ -91,7 +76,6 @@ function settleOpen(el: HTMLElement): void {
 /** 思源 Tab 实例里这里用得到的部分。 */
 interface DeferrableTab {
   callback?: (tab: unknown) => void;
-  __themeDeferred?: boolean;
 }
 
 /**
@@ -110,10 +94,10 @@ function deferTabModels(reducedMotion: MediaQueryList | undefined): (() => void)
   const first = center?.children?.[0];
   if (!first) return null;
   const proto = Object.getPrototypeOf(first) as {
-    addTab?: ((tab: DeferrableTab, ...rest: unknown[]) => unknown) & { __themeDeferPatched?: boolean };
+    addTab?: (tab: DeferrableTab, ...rest: unknown[]) => unknown;
   } | null;
   const original = proto?.addTab;
-  if (!proto || typeof original !== 'function' || original.__themeDeferPatched) return null;
+  if (!proto || typeof original !== 'function') return null;
 
   const patched = function (this: unknown, tab: DeferrableTab, ...rest: unknown[]): unknown {
     const callback = tab?.callback;
@@ -124,9 +108,8 @@ function deferTabModels(reducedMotion: MediaQueryList | undefined): (() => void)
     const userInitiated = performance.now() < userOpenDeadline;
     /* 用掉即清：避免这次点击的标记顺延到后面某次程序化打开。 */
     if (userInitiated) userOpenDeadline = 0;
-    if (isCenter && userInitiated && typeof callback === 'function' && !tab.__themeDeferred) {
-      tab.__themeDeferred = true;
-      tab.callback = function (this: unknown, t: unknown): void {
+    if (isCenter && userInitiated && typeof callback === 'function') {
+      const restore = replaceMethod(tab, 'callback', function (this: unknown, t: unknown): void {
         const head = (t as { headElement?: HTMLElement } | null)?.headElement;
         /* 减少动效时不会有插件动画，直接建，别等兜底超时。 */
         if (!head || reducedMotion?.matches) {
@@ -136,15 +119,16 @@ function deferTabModels(reducedMotion: MediaQueryList | undefined): (() => void)
         const resume = (): void => callback.call(this, t);
         const timer = window.setTimeout(() => settleOpen(head), TAB_DURATION + OPEN_FALLBACK_MS);
         openContinuations.set(head, { resume, timer });
-      };
+      });
+      try {
+        return Reflect.apply(original, this, [tab, ...rest]);
+      } finally {
+        restore();
+      }
     }
     return Reflect.apply(original, this, [tab, ...rest]);
   };
-  patched.__themeDeferPatched = true;
-  proto.addTab = patched;
-  return () => {
-    proto.addTab = original;
-  };
+  return replaceMethod(proto, 'addTab', patched);
 }
 
 /** 进度在 [from, to] 区间内线性 0→1，区间外夹住。 */
@@ -184,7 +168,7 @@ export const tabAnimFeature: ThemeFeature = {
     /**
      * 驱动页签两侧内容的不透明度：左侧是左肩和图标，右侧是右肩和关闭按钮。
      *
-     * 页签压到 0 宽时，图标(16×16)和关闭按钮(28×28)不会跟着收缩，而选中态
+     * 页签压到 0 宽时，图标(16×16)和关闭按钮(20×20)不会跟着收缩，而选中态
      * 是 overflow:visible，它们会溢出到页签外面，所以必须一起压暗。
      *
      * 收起是展开的镜像：右边缘先动，所以右侧先隐；左边缘到最后才动，
@@ -321,23 +305,29 @@ export const tabAnimFeature: ThemeFeature = {
       /* 必须开 subtree：要监听的是条子下面每个 .item 的 style，不是条子自己。 */
       observer.observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
       observers.set(bar, observer);
-      disposables.add(toDisposable(() => observer.disconnect()));
     };
 
-    /* 布局树要等思源就绪才有，mount 时可能还拿不到，所以每次 scan 都补一次。 */
-    /* 捕获阶段记录用户的开页签点击，供 deferTabModels 判断该不该推迟。 */
     disposables.add(
       addDisposableListener(
         document,
         'click',
         (event) => {
           const target = event.target;
-          if (target instanceof Element && target.closest(USER_OPEN_SELECTOR)) markUserOpen();
+          userOpenDeadline = 0;
+          if (!(target instanceof Element)) return;
+          if (
+            target.closest(NEW_DOCUMENT) ||
+            (target.closest(DOCUMENT_ROW) &&
+              !target.closest('.b3-list-item__toggle, .b3-list-item__action, .block__icon, button'))
+          ) {
+            userOpenDeadline = performance.now() + USER_OPEN_WINDOW_MS;
+          }
         },
         { capture: true, passive: true }
       )
     );
 
+    // 布局树可能晚于插件就绪，扫描时再尝试绑定。
     let restoreDefer: (() => void) | null = null;
     const ensureDefer = (): void => {
       if (restoreDefer) return;
@@ -381,6 +371,8 @@ export const tabAnimFeature: ThemeFeature = {
         reducedMotion?.removeEventListener?.('change', onPreference);
         if (scheduled) cancelAnimationFrame(scheduled);
         userOpenDeadline = 0;
+        for (const observer of observers.values()) observer.disconnect();
+        observers.clear();
         finishAll();
       })
     );

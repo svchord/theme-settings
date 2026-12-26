@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ThemeSettingsPlugin from '@/plugin/theme-settings-plugin';
 import { dialogInstances } from '../mocks/siyuan';
 import { ITEMS, wrap } from '../fixtures';
+import { themeFixture } from '../config/theme-fixture';
 
 vi.mock('@/features/registry', () => ({
   featureRegistry: new Map(
@@ -31,12 +32,13 @@ it('面板按需创建，重开重读配置但内容不变时复用控件，明�
   document.head.append(link);
   document.documentElement.setAttribute('data-frontend', 'desktop');
   const config = wrap([{ ...ITEMS[0], force: { when: { 'env.themeMode': 'dark' }, value: 'compact' } }]);
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(config)));
-  vi.stubGlobal('fetch', fetchMock);
+  const fetchMock = vi.fn(async (_input: string) => new Response(JSON.stringify(config)));
+  vi.stubGlobal('fetch', (input: string) =>
+    input === '/api/file/getFile' ? Promise.resolve(new Response('{}')) : fetchMock(input)
+  );
   const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
-  const loadData = vi.fn(async () => ({}));
   const saveData = vi.fn(async () => ({ code: 0 }));
-  Object.assign(plugin, { i18n: {}, addCommand: vi.fn(), addTopBar: vi.fn(), loadData, saveData });
+  Object.assign(plugin, { i18n: {}, addCommand: vi.fn(), addTopBar: vi.fn(), saveData });
   const created = vi.spyOn(document, 'createElement');
   await plugin.onload();
   try {
@@ -60,12 +62,12 @@ it('面板按需创建，重开重读配置但内容不变时复用控件，明�
     expect(fetchMock).toHaveBeenCalledTimes(6);
     await vi.advanceTimersByTimeAsync(0);
     expect(document.querySelector('.b3-select')).toBe(select);
-    expect(loadData).toHaveBeenCalledTimes(1);
     expect(saveData).not.toHaveBeenCalled();
 
     link.href = '/appearance/themes/B/theme.css';
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(document.querySelector('.b3-select')).not.toBe(select);
   } finally {
     await plugin.onunload();
   }
@@ -74,6 +76,119 @@ it('面板按需创建，重开重读配置但内容不变时复用控件，明�
   link.href = '/appearance/themes/C/theme.css';
   await vi.advanceTimersByTimeAsync(200);
   expect(fetchMock).toHaveBeenCalledTimes(8);
+});
+
+it.each(['neutral', 'gm3'])('存储告警消失时不把拖动预览写回远端颜色 %s', async (colorScheme) => {
+  vi.useFakeTimers();
+  const link = document.createElement('link');
+  link.id = 'themeStyle';
+  link.href = '/appearance/themes/A/theme.css';
+  document.head.append(link);
+  document.documentElement.dataset.frontend = 'desktop';
+  let disk = { A: { seed: '#00867c', colorScheme: 'neutral' } };
+  let offline = false;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url !== '/api/file/getFile') return Response.json(url.endsWith('i18n.json') ? {} : themeFixture);
+    if (offline) throw new Error('offline');
+    return Response.json(disk);
+  });
+  const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
+  const saveData = vi.fn(async () => ({ code: 0 }));
+  Object.assign(plugin, { i18n: {}, addCommand: vi.fn(), addTopBar: vi.fn(), saveData });
+  await plugin.onload();
+  try {
+    plugin.openPanel();
+    await vi.advanceTimersByTimeAsync(0);
+    offline = true;
+    await plugin.onDataChanged();
+    expect(document.body.textContent).toContain('offline');
+    document.querySelector<HTMLElement>('.config__side [data-name="main"]')!.click();
+    const anchor = document.querySelector<HTMLButtonElement>('[aria-label="Seed"]')!;
+    anchor.click();
+    const hue = document.querySelector<HTMLInputElement>('.theme-settings-color-panel input[type="range"]')!;
+    hue.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, bubbles: true }));
+    hue.value = '80';
+    hue.dispatchEvent(new Event('input'));
+    offline = false;
+    disk = { A: { seed: '#c55522', colorScheme } };
+    await plugin.onDataChanged();
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(saveData).not.toHaveBeenCalled();
+    expect(plugin['session']!.currentValues.seed).toBe('#c55522');
+    expect(document.body.textContent).not.toContain('offline');
+    expect(anchor.isConnected).toBe(true);
+    expect(hue.disabled).toBe(colorScheme === 'gm3');
+  } finally {
+    await plugin.onunload();
+  }
+});
+
+it.each(['close', 'pagehide', 'hidden'])('在防抖到期前主动保存 %s', async (action) => {
+  vi.useFakeTimers();
+  const link = document.createElement('link');
+  link.id = 'themeStyle';
+  link.href = '/appearance/themes/A/theme.css';
+  document.head.append(link);
+  document.documentElement.dataset.frontend = 'desktop';
+  vi.stubGlobal('fetch', async () => Response.json({}));
+  const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
+  const saveData = vi.fn(async () => ({ code: 0 }));
+  Object.assign(plugin, { i18n: {}, addCommand: vi.fn(), addTopBar: vi.fn(), saveData });
+  await plugin.onload();
+  try {
+    plugin.openPanel();
+    await vi.advanceTimersByTimeAsync(0);
+    document.querySelector<HTMLInputElement>('.config-item .b3-switch')!.click();
+    if (action === 'close') dialogInstances.at(-1)!.destroy();
+    if (action === 'pagehide') window.dispatchEvent(new Event('pagehide'));
+    if (action === 'hidden') {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await vi.advanceTimersByTimeAsync(1);
+    expect(saveData).toHaveBeenCalledOnce();
+    if (action === 'close') {
+      expect(plugin['settingRows']).toHaveLength(0);
+      expect(plugin['panel']!['tabs']).toHaveLength(0);
+      expect(plugin['panel']!['panes'].size).toBe(0);
+    }
+  } finally {
+    await plugin.onunload();
+  }
+});
+
+it('首次读取期间打开面板，没有主题时也能从加载提示切换到最终提示', async () => {
+  let release!: (response: Response) => void;
+  document.documentElement.setAttribute('data-frontend', 'desktop');
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn(async () => new Response('{}'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = resolve;
+          })
+      )
+  );
+  const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
+  Object.assign(plugin, {
+    i18n: { loading: '加载中', noTheme: { title: '无主题' } },
+    addCommand: vi.fn(),
+    addTopBar: vi.fn(),
+  });
+  const ready = plugin.onload();
+  await Promise.resolve();
+  plugin.openPanel();
+  release(new Response('{}'));
+  await ready;
+  try {
+    expect(document.querySelector('.b3-dialog')?.textContent).toContain('无主题');
+    expect(document.querySelector('.b3-dialog')?.textContent).not.toContain('加载中');
+  } finally {
+    await plugin.onunload();
+  }
 });
 
 it('首次配置请求未完成时顶栏入口和命令已挂载，面板显示加载态', async () => {
@@ -91,7 +206,9 @@ it('首次配置请求未完成时顶栏入口和命令已挂载，面板显示�
       releases.push(resolve);
     });
   });
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', (input: string) =>
+    input === '/api/file/getFile' ? Promise.resolve(new Response('{}')) : fetchMock(input)
+  );
   const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
   const addTopBar = vi.fn();
   const addCommand = vi.fn();
@@ -99,7 +216,6 @@ it('首次配置请求未完成时顶栏入口和命令已挂载，面板显示�
     i18n: { loading: '正在读取主题配置…' },
     addCommand,
     addTopBar,
-    loadData: vi.fn(async () => ({})),
     saveData: vi.fn(async () => ({ code: 0 })),
   });
   const loading = plugin.onload();
@@ -128,7 +244,9 @@ it('主题无 theme-setting.json 时展示内置页与说明，补放文件后�
     if (String(input).endsWith('theme-setting.i18n.json')) return new Response('{}');
     return hasFile ? new Response(JSON.stringify(themeJson)) : new Response('', { status: 404 });
   });
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', (input: string) =>
+    input === '/api/file/getFile' ? Promise.resolve(new Response('{}')) : fetchMock(input)
+  );
   const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
   Object.assign(plugin, {
     i18n: {
@@ -136,7 +254,6 @@ it('主题无 theme-setting.json 时展示内置页与说明，补放文件后�
     },
     addCommand: vi.fn(),
     addTopBar: vi.fn(),
-    loadData: vi.fn(async () => ({})),
     saveData: vi.fn(async () => ({ code: 0 })),
   });
   await plugin.onload();

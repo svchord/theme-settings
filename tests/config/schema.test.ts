@@ -1,12 +1,16 @@
+import { allItems } from '@/config/items';
+import { disposePicker } from '@/panel/picker-popup';
+import { themeFixture, fixtureTexts } from './theme-fixture';
 import { Ajv } from 'ajv';
 import { ITEMS, wrap } from '../fixtures';
-import { allItems, parseThemeConfig } from '@/config/parse';
+import { parseThemeConfig } from '@/config/parse';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { baseConfig, baseItemIds, mergeConfigs } from '@/config/merge';
-import { effectiveValue, isDisabled, isVisible, matchesWhen } from '@/apply/values';
-import { migrateColorScheme, themeValues, type Store } from '@/store';
+import { effectiveValue, disabledReason, isVisible, matchesWhen } from '@/apply/values';
+import { migrateColorScheme } from '@/features/m3-scheme';
+import { themeValues, type Store } from '@/store';
 import { createSettingRows } from '@/panel/rows';
 import { ThemeApplier } from '@/apply/applier';
 import { paletteExtensions, featureRegistry } from '@/features/registry';
@@ -67,6 +71,16 @@ describe('公开 JSON 配置与运行时', () => {
     expect(parseThemeConfig(data).warnings).toEqual([]);
   });
 
+  it.each([
+    { tones: [0, 12, 100], valid: true },
+    { tones: [0, 12.5, 100], valid: false },
+    { tones: [-1, 30, 101], valid: false },
+  ])('只接受 0 到 100 的整数色阶 $tones', ({ tones, valid }) => {
+    const data = wrap([{ ...color, apply: { ...color.apply, tones } }]);
+    expect(validate(data)).toBe(valid);
+    expect(!!parseThemeConfig(data).config).toBe(valid);
+  });
+
   it('纯条件开关和下拉可以省略 apply，但 color 必须带 palette 或 variable apply', () => {
     const switchOnly = { id: 'motionOnly', type: 'switch', title: 'Motion', default: true };
     const selectOnly = { id: 'selectOnly', type: 'select', title: 'Select', default: 'a', options: [{ value: 'a' }] };
@@ -106,7 +120,7 @@ describe('公开 JSON 配置与运行时', () => {
     expect(parseThemeConfig(wrap([themeDefault])).warnings).toEqual([]);
     expect(parseThemeConfig(wrap([themeDefault])).config?.tabs[0].groups[0].items[0].default).toBe('theme');
 
-    // palette 种子色不能用 'theme' 作为 default
+    expect(validate(wrap([{ ...color, default: 'theme' }]))).toBe(false);
     expect(parseThemeConfig(wrap([{ ...color, default: 'theme' }])).warnings.length).toBeGreaterThan(0);
 
     const badApply = { ...lineColor, apply: { kind: 'attribute', name: 'data-c' } };
@@ -143,6 +157,8 @@ describe('公开 JSON 配置与运行时', () => {
     }
 
     const invalidCases = [
+      { tabs: [] },
+      wrap([{ ...ITEMS[3], default: true }]),
       wrap([{ ...validSwitch, id: 'menuAnim' }]),
       { tabs: [{ id: '__base__', title: 'T', groups: [{ items: [validSwitch] }] }] },
       { tabs: [{ id: 't', title: 'T', icon: '1bad', groups: [{ items: [validSwitch] }] }] },
@@ -180,9 +196,21 @@ describe('公开 JSON 配置与运行时', () => {
     expect(parsed.config?.features).toBeUndefined();
     expect(parsed.warnings.join('')).toContain('when');
   });
+});
 
-  it.skipIf(!existsSync(themeConfig))('侧窗合并独立于顶栏融合，只有页签几何跟随顶栏', () => {
-    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')));
+const examples = [{ name: '独立配置样例', raw: themeFixture, texts: fixtureTexts }];
+if (existsSync(themeConfig)) {
+  examples.push({
+    name: 'Rem Craft Dev',
+    raw: JSON.parse(readFileSync(themeConfig, 'utf8')),
+    texts: JSON.parse(readFileSync(resolve(remCraft, 'public/theme-setting.i18n.json'), 'utf8')),
+  });
+}
+
+describe.each(examples)('$name', ({ raw, texts }) => {
+  afterEach(disposePicker);
+  it('侧窗合并独立于顶栏融合，只有页签几何跟随顶栏', () => {
+    const { config } = parseThemeConfig(raw);
     const merged = mergeConfigs(config);
     for (const toolbar of [true, false]) {
       const active = (id: string, values = {}) =>
@@ -194,8 +222,8 @@ describe('公开 JSON 配置与运行时', () => {
     }
   });
 
-  it.skipIf(!existsSync(themeConfig))('顶栏思源图标暂仅 Windows 可见和挂载', () => {
-    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')));
+  it('顶栏思源图标暂仅 Windows 可见和挂载', () => {
+    const { config } = parseThemeConfig(raw);
     const merged = mergeConfigs(config);
     const item = allItems(merged).find((entry) => entry.id === 'topbarLogo')!;
     const feature = merged.features!.find((entry) => entry.id === 'topbar-logo')!;
@@ -206,8 +234,8 @@ describe('公开 JSON 配置与运行时', () => {
     }
   });
 
-  it.skipIf(!existsSync(themeConfig))('独立 GM3 兼容旧版自动风格，保留手动风格和种子色', () => {
-    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')));
+  it('独立 GM3 兼容旧版自动与已移除变体，保留手动风格和种子色', () => {
+    const { config } = parseThemeConfig(raw);
     const seed = allItems(config!).find((item) => item.id === 'seed')!;
     const variants = allItems(config!).find((item) => item.id === 'colorScheme')!;
     expect(variants.default).toBe('gm3');
@@ -217,8 +245,6 @@ describe('公开 JSON 配置与运行时', () => {
       'expressive',
       'vibrant',
       'neutral',
-      'fidelity',
-      'monochrome',
     ]);
     const cases: [Store[string], string][] = [
       [{}, 'gm3'],
@@ -227,6 +253,8 @@ describe('公开 JSON 配置与运行时', () => {
       [{ seed: '#410606', colorScheme: 'auto' }, 'tonal-spot'],
       [{ seed: '#410606', colorScheme: 'gm3' }, 'gm3'],
       [{ seed: '#410606', colorScheme: 'expressive' }, 'expressive'],
+      [{ seed: '#410606', colorScheme: 'fidelity' }, 'expressive'],
+      [{ seed: '#410606', colorScheme: 'monochrome' }, 'neutral'],
     ];
     for (const [saved, expected] of cases) {
       const store = { A: saved, B: { seed: '#badbad' } };
@@ -235,42 +263,112 @@ describe('公开 JSON 配置与运行时', () => {
       expect(migrateColorScheme(migrated, 'A', config)).toBe(migrated);
       const values = themeValues(migrated, 'A', config);
       expect(values.colorScheme).toBe(expected);
-      expect(values.seed).toBe(saved.seed ?? seed.default);
+      expect(migrated.A.seed).toBe(saved.seed);
+      expect(values.seed).toBe(String(saved.seed ?? seed.default).toLowerCase());
     }
     const values = { seed: '#410606', colorScheme: 'gm3' };
-    expect(isDisabled(seed, config!, values)).toBe(true);
+    expect(disabledReason(seed, config!, values)).not.toBeUndefined();
     expect(effectiveValue(seed, config!, values)).toBe('#0b57d0');
-    values.colorScheme = 'monochrome';
-    expect(isDisabled(seed, config!, values)).toBe(true);
-    values.colorScheme = 'tonal-spot';
-    expect(isDisabled(seed, config!, values)).toBe(false);
+    values.colorScheme = 'neutral';
+    expect(disabledReason(seed, config!, values)).toBeUndefined();
     expect(effectiveValue(seed, config!, values)).toBe('#410606');
   });
 
-  it.skipIf(!existsSync(themeConfig))('切换风格时更新种子色提示，恢复编辑时清除提示', () => {
-    const texts = JSON.parse(readFileSync(resolve(remCraft, 'public/theme-setting.i18n.json'), 'utf8'));
-    const { config } = parseThemeConfig(JSON.parse(readFileSync(themeConfig, 'utf8')), texts);
-    const seed = allItems(config!).find((item) => item.id === 'seed')!;
+  it('配色风格并入取色浮层，锁定逻辑与色相滑杆在弹窗内', () => {
+    const { config } = parseThemeConfig(raw, texts);
+    const colorGroup = config!.tabs[0]!.groups.find((group) => group.id === 'color')!;
+    const changes: Array<[string, unknown]> = [];
+    let current = { seed: '#410606', colorScheme: 'gm3' };
     const rows = createSettingRows({
       config: config!,
-      items: [seed],
-      values: {},
+      items: colorGroup.items,
+      values: current,
       env: {},
       lang: 'zh-CN',
       t: (key) => key,
-      onChange: () => undefined,
+      onChange: (id, value) => {
+        changes.push([id, value]);
+        current = { ...current, [id]: value };
+        rows.update(current);
+      },
     });
-    const hint = rows.elements[0].querySelector('.config-item__hint')!;
-    expect(hint.textContent).toBe(texts['seed.gm3Reason']['zh-CN']);
-    rows.update({ colorScheme: 'monochrome' });
-    expect(hint.textContent).toBe(texts['seed.monochromeReason']['zh-CN']);
-    rows.update({ colorScheme: 'neutral' });
-    expect(hint.textContent).toBe('');
-    expect(hint.classList.contains('fn__none')).toBe(true);
+    // 配色风格不再单独成行，种子色行在没有其他 showWhen 命中时保留且不被禁用。
+    const ids = rows.elements.map((row) => row.querySelector('.config-name')?.textContent);
+    expect(ids).not.toContain(texts['colorScheme.title']['zh-CN']);
+    const seedRow = rows.elements[0]!;
+    const seedButton = seedRow.querySelector<HTMLButtonElement>('.theme-settings-color')!;
+    expect(seedButton.disabled).toBe(false);
+    expect(seedRow.classList.contains('config-item--disabled')).toBe(false);
+    expect(seedRow.querySelector('.config-item__hint')?.textContent).toBe('');
+
+    seedButton.click();
+    const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    // 先选配色方案，再调种子色（Hero + 滑杆），最后看角色预览。
+    expect(Array.from(panel.children).map((el) => el.className)).toEqual([
+      'theme-settings-color-panel__scheme-section',
+      'theme-settings-color-panel__hero',
+      'theme-settings-color-panel__sliders',
+      'theme-settings-color-panel__swatch-row',
+      'theme-settings-color-panel__actions',
+    ]);
+    const trigger = panel.querySelector<HTMLButtonElement>('.theme-settings-color-panel__select-trigger')!;
+    expect(trigger.textContent).toContain(texts['colorScheme.gm3']['zh-CN']);
+    expect(panel.dataset.locked).toBe('true');
+    expect(panel.querySelector('.theme-settings-color-panel__hint')?.textContent).toBe(
+      texts['seed.gm3Reason']['zh-CN']
+    );
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__sliders')!.hidden).toBe(true);
+    expect(panel.querySelector<HTMLButtonElement>('.b3-button--text')!.disabled).toBe(true);
+
+    trigger.click();
+    const menu = document.querySelector<HTMLElement>('.theme-settings-color-panel__menu')!;
+    expect(menu.dataset.tsPopup).toBe('menu');
+    expect(
+      Array.from(menu.querySelectorAll('.theme-settings-color-panel__menu-group-label')).map((el) => el.textContent)
+    ).toEqual([texts['colorScheme.groupPreset']['zh-CN'], texts['colorScheme.groupFollowHue']['zh-CN']]);
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    expect(options.map((option) => option.dataset.value)).toEqual([
+      'gm3',
+      'tonal-spot',
+      'expressive',
+      'vibrant',
+      'neutral',
+    ]);
+    expect(options[0]!.getAttribute('aria-selected')).toBe('true');
+
+    options[1]!.click();
+    expect(changes).toEqual([['colorScheme', 'tonal-spot']]);
+    expect(menu.isConnected).toBe(false);
+    expect(trigger.textContent).toContain(texts['colorScheme.tonalSpot']['zh-CN']);
+    expect(panel.dataset.locked).toBe('false');
+    expect(panel.querySelector('.theme-settings-color-panel__hint')!.classList.contains('fn__none')).toBe(true);
+    const sliders = Array.from(panel.querySelectorAll<HTMLInputElement>('.b3-slider'));
+    expect(sliders).toHaveLength(1);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#410606');
+    rows.update({ seed: '#ff0000', colorScheme: 'gm3' });
+    expect(panel.dataset.locked).toBe('true');
+    expect(trigger.textContent).toContain(texts['colorScheme.gm3']['zh-CN']);
+    rows.update({ seed: '#123456', colorScheme: 'expressive' });
+    expect(panel.dataset.locked).toBe('false');
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#123456');
+    expect(changes).toHaveLength(1);
   });
 
-  it.skipIf(!existsSync(themeConfig))('配套主题的配置、功能、色阶和选项能被插件识别', () => {
-    const raw = JSON.parse(readFileSync(themeConfig, 'utf8'));
+  it('主题配置只用 picker 内嵌风格，不再声明对比度与平台项', () => {
+    const parsed = parseThemeConfig(raw);
+    const seed = allItems(parsed.config!).find((item) => item.id === 'seed')!;
+    if (seed.apply?.kind !== 'palette') throw new Error('seed 必须是 palette apply');
+    expect(seed.apply).toEqual({
+      kind: 'palette',
+      generator: 'm3',
+      schemeFrom: 'colorScheme',
+      schemePlacement: 'picker',
+    });
+    expect(allItems(parsed.config!).find((item) => item.id === 'contrastLevel')).toBeUndefined();
+    expect(allItems(parsed.config!).find((item) => item.id === 'platform')).toBeUndefined();
+  });
+
+  it('配套主题的配置、功能、色阶和选项能被插件识别', () => {
     expect(validate(raw), JSON.stringify(validate.errors)).toBe(true);
     const { config, warnings } = parseThemeConfig(raw);
     expect(warnings).toEqual([]);
@@ -280,11 +378,14 @@ describe('公开 JSON 配置与运行时', () => {
     if (seed.apply?.kind !== 'palette') throw new Error('seed 必须是 palette apply');
     const generator = paletteExtensions.get(seed.apply.generator)!;
     expect(seed.apply.schemeFrom).toBe('colorScheme');
-    const css = generator.generate(String(seed.default), seed.apply, 'neutral');
-    const roles = readFileSync(resolve(remCraft, 'src/tokens/m3/_sys-color.scss'), 'utf8');
-    const refs = new Set([...roles.matchAll(/'([a-z-]+)':/g)].map((m) => m[1]));
-    expect(refs.size).toBe(48);
-    for (const ref of refs) expect(css).toContain('--md-sys-color-' + ref + ':');
+    const css = generator.generate(String(seed.default), seed.apply, { scheme: 'neutral' });
+    expect(css.match(/--md-sys-color-/g)).toHaveLength(48);
+    if (raw !== themeFixture) {
+      const roles = readFileSync(resolve(remCraft, 'src/tokens/m3/_sys-color.scss'), 'utf8');
+      const refs = new Set([...roles.matchAll(/'([a-z-]+)':/g)].map((m) => m[1]));
+      expect(refs.size).toBe(48);
+      for (const ref of refs) expect(css).toContain('--md-sys-color-' + ref + ':');
+    }
     const applier = new ThemeApplier(document.createElement('div'), paletteExtensions);
     const style = () => document.getElementById('theme-settings-vars')?.textContent ?? '';
     expect(applier.apply(config, {})).toEqual([]);

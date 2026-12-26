@@ -127,6 +127,22 @@ it('水波纹卸载还原插件写入的内联样式，不覆盖宿主后来改�
   expect(custom.style.overflow).toBe('visible');
 });
 
+it('宿主覆盖波纹标记再移除整个容器也会回收', async () => {
+  const box = document.createElement('div');
+  box.innerHTML = '<button class="b3-button">OK</button>';
+  document.body.append(box);
+  rippleFeature.mount(context);
+  const button = box.querySelector('button')!;
+  button.dispatchEvent(new PointerEvent('pointerenter', { isPrimary: true }));
+  expect(button.querySelector('.theme-ripple-surface')).not.toBeNull();
+  button.className = 'b3-button';
+  box.remove();
+  await Promise.resolve();
+  expect(button.querySelector('.theme-ripple-surface')).toBeNull();
+  expect(button.style.position).toBe('');
+  expect(button.style.overflow).toBe('');
+});
+
 it('水波纹宿主节点移出 DOM 后主动回收 surface 与内联样式', async () => {
   const item = document.createElement('div');
   item.className = 'b3-menu__item';

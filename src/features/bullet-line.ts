@@ -157,11 +157,18 @@ export const bulletLineFeature: ThemeFeature = {
     }
 
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    // 不监听 class/style：我们自己的标记与几何变量不会回流触发 observer；fold/子类型切换与打字重排都能覆盖。
-    const mutations = new MutationObserver(schedule);
+    // 光标不动时，祖先项的文本变化也可能推移子项。排除自身写入的标记和样式。
+    const mutations = new MutationObserver((records) => {
+      if (
+        observedEditor &&
+        (!observedEditor.isConnected || records.some(({ target }) => observedEditor?.contains(target)))
+      )
+        schedule();
+    });
     if (document.body) {
       mutations.observe(document.body, {
         childList: true,
+        characterData: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['fold', 'data-subtype'],

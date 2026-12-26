@@ -1,7 +1,9 @@
+import { findItem, itemIndex } from '../config/items';
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { disabledReason, effectiveValue, findItem, isVisible } from '../apply/values';
-import { openColorPicker } from './color-panel';
+import { disabledReason, effectiveValue, forcedValue, isVisible, resolveValue } from '../apply/values';
+import { openColorPicker, type ColorPickerSchemePicker } from './color-panel';
+import { pickerFor, disposePicker } from './picker-popup';
 import { openSwatchColorPicker } from './swatch-color';
 
 export interface SettingRowsOptions {
@@ -28,7 +30,7 @@ interface CreatedControl {
   setDisabled?: (disabled: boolean) => void;
 }
 
-interface LiveRow extends CreatedControl {
+interface LiveRow extends Omit<CreatedControl, 'element'> {
   item: ConfigItem;
   row: HTMLElement;
   hint: HTMLElement;
@@ -39,21 +41,23 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
   let currentValues = options.values;
   let currentEnv = options.env;
   const readContext = () => ({ values: currentValues, env: currentEnv });
-  const elements = options.items.map((item) => {
-    const created = createControl(item, options.values, options, readContext);
-    const { row, hint } = buildRow(item, created.element, options);
-    live.push({ item, row, hint, ...created });
-    return row;
-  });
+  const embeddedIds = itemIndex(options.config).embedded;
+  const elements = options.items
+    .filter((item) => !embeddedIds.has(item.id))
+    .map((item) => {
+      const { element, ...created } = createControl(item, options, readContext);
+      const { row, hint } = buildRow(item, element, options);
+      live.push({ item, row, hint, ...created });
+      return row;
+    });
 
   const update = (values: SettingValues, env?: SettingValues) => {
     /* session 每次写值都换新的 values 对象，弹窗点击回调必须读最新引用，不能只用构造时的 options.values。 */
     currentValues = values;
     if (env) currentEnv = env;
     for (const entry of live) {
-      /* 显示生效值而不是存储值：force 命中时要看到强制后的结果，
-         否则会出现「面板显示 chrome、实际渲染 classic」的错位。 */
-      const value = effectiveValue(entry.item, options.config, values, currentEnv);
+      const forced = forcedValue(entry.item, options.config, values, currentEnv);
+      const value = forced ?? resolveValue(entry.item, values);
       if (entry.control) {
         if (entry.control instanceof HTMLInputElement && entry.control.type === 'checkbox') {
           entry.control.checked = value === true;
@@ -65,35 +69,47 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
       const visible = isVisible(entry.item, options.config, values, currentEnv);
       entry.row.classList.toggle('fn__none', !visible);
 
-      /* disabledWhen 命中：行保留、控件禁用、原因写在描述下面。
-         隐藏行上的禁用没有意义，所以只在可见时算。 */
-      const match = visible ? disabledReason(entry.item, options.config, values, currentEnv) : undefined;
-      const disabled = match !== undefined;
+      // 内嵌风格时仍需通过种子行打开浮层来解除锁定。
+      const embeddedScheme = entry.item.apply?.kind === 'palette' && entry.item.apply.schemePlacement === 'picker';
+      const match =
+        visible && !embeddedScheme ? disabledReason(entry.item, options.config, values, currentEnv) : undefined;
+      const disabled = !embeddedScheme && (match !== undefined || forced !== undefined);
       if (entry.control) entry.control.disabled = disabled;
-      entry.setDisabled?.(disabled);
+      entry.setDisabled?.(disabled || !visible);
       entry.row.classList.toggle('config-item--disabled', disabled);
       const reason = resolveText(match, options.lang, options.config.texts);
-      entry.hint.textContent = reason;
+      if (entry.hint.textContent !== reason) entry.hint.textContent = reason;
       entry.hint.classList.toggle('fn__none', !reason);
-    }
-    let lastVisible: LiveRow | undefined;
-    for (const entry of live) {
-      if (!entry.row.classList.contains('fn__none')) lastVisible = entry;
-    }
-    for (const entry of live) {
-      entry.row.classList.toggle('config-item--last-visible', entry === lastVisible);
     }
   };
 
-  const handle = { elements, update };
-  handle.update(options.values);
-
-  return handle;
+  update(options.values);
+  return { elements, update };
 }
 
 /** 非配置项的提示行：无控件，只显示标题和说明。 */
 export function createMessageRow(title: string, description = ''): HTMLElement {
-  const row = document.createElement('div');
+  return rowBody(title, description).row;
+}
+
+export function createWarningRow() {
+  const { row, name, main } = rowBody('', '');
+  const detail = document.createElement('div');
+  detail.className = 'b3-label__text theme-settings-message';
+  main.append(detail);
+  return {
+    row,
+    update(title: string, description: string) {
+      row.classList.toggle('fn__none', !description);
+      const heading = description ? title : '';
+      if (name.textContent !== heading) name.textContent = heading;
+      if (detail.textContent !== description) detail.textContent = description;
+    },
+  };
+}
+
+function rowBody(title: string, description: string, type?: ConfigItem['type']) {
+  const row = document.createElement(type === 'switch' ? 'label' : 'div');
   row.className = 'fn__flex b3-label config-item';
   const main = document.createElement('div');
   main.className = 'fn__flex-1 config-item__main';
@@ -103,14 +119,14 @@ export function createMessageRow(title: string, description = ''): HTMLElement {
   main.append(name);
   if (description) {
     const desc = document.createElement('div');
-    desc.className = 'b3-label__text theme-settings-message';
+    desc.className = type ? 'b3-label__text' : 'b3-label__text theme-settings-message';
     desc.textContent = description;
     main.append(desc);
   }
   const space = document.createElement('span');
   space.className = 'fn__space';
   row.append(main, space);
-  return row;
+  return { row, main, name };
 }
 
 interface RowContext {
@@ -118,42 +134,47 @@ interface RowContext {
   env: SettingValues;
 }
 
-function createControl(
-  item: ConfigItem,
-  values: SettingValues,
-  options: SettingRowsOptions,
-  readContext: () => RowContext
-): CreatedControl {
+function createControl(item: ConfigItem, options: SettingRowsOptions, readContext: () => RowContext): CreatedControl {
   if (item.type === 'switch') {
-    const input = createSwitch(item, values, options);
+    const input = createSwitch(item, options);
     return { element: input, control: input };
   }
-  if (item.type === 'color') return createColor(item, values, options, readContext);
-  const select = createSelect(item, values, options);
+  if (item.type === 'color') return createColor(item, options, readContext);
+  const select = createSelect(item, options);
   return { element: select, control: select };
 }
 
-function createSwitch(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): HTMLInputElement {
+function createSwitch(item: ConfigItem, options: SettingRowsOptions): HTMLInputElement {
   const input = document.createElement('input');
   input.className = 'b3-switch';
   input.type = 'checkbox';
-  input.checked = (values[item.id] ?? item.default) === true;
   input.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
   input.addEventListener('change', () => options.onChange(item.id, input.checked));
   return input;
 }
 
-function createSelect(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): HTMLSelectElement {
+function createSelect(item: Extract<ConfigItem, { type: 'select' }>, options: SettingRowsOptions): HTMLSelectElement {
   const select = document.createElement('select');
   select.className = 'b3-select fn__size200';
   select.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-  for (const option of item.options ?? []) {
+  let group: HTMLOptGroupElement | undefined;
+  for (const option of item.options) {
     const element = document.createElement('option');
     element.value = option.value;
     element.textContent = resolveText(option.label, options.lang, options.config.texts);
-    select.append(element);
+    const groupLabel = option.group ? resolveText(option.group, options.lang, options.config.texts) : '';
+    if (groupLabel) {
+      if (group?.label !== groupLabel) {
+        group = document.createElement('optgroup');
+        group.label = groupLabel;
+        select.append(group);
+      }
+      group.append(element);
+    } else {
+      group = undefined;
+      select.append(element);
+    }
   }
-  select.value = String(values[item.id] ?? item.default);
   select.addEventListener('change', () => options.onChange(item.id, select.value));
   return select;
 }
@@ -167,119 +188,96 @@ const PRESET_LABELS: Array<Record<string, string>> = [
   { default: 'Red', 'zh-CN': '红色' },
 ];
 
-function createSwatchColor(item: ConfigItem, values: SettingValues, options: SettingRowsOptions): CreatedControl {
-  const wrap = document.createElement('div');
-  wrap.className = 'fn__flex theme-settings-color-row';
-
-  let current = String(values[item.id] ?? item.default);
-
-  const swatch = document.createElement('button');
-  swatch.type = 'button';
-  swatch.className = 'theme-settings-color';
-  swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-
-  function paint(value: string) {
-    // 'theme' 态直接交给 CSS 变量解析，不要 themePrimaryHex() 插探针调 getComputedStyle：
-    // 种子色拖动时每帧都会走到行 sync，探针会在换完调色板后强制全文档同步样式重算。
-    swatch.style.backgroundColor = value === String(item.default) ? 'var(--b3-theme-primary)' : value;
-  }
-  paint(current);
-
-  swatch.addEventListener('click', () => {
-    const label = (text: Record<string, string>) => resolveText(text, options.lang, options.config.texts);
-    openSwatchColorPicker({
-      title: resolveText(item.title, options.lang, options.config.texts),
-      value: current,
-      defaultValue: String(item.default),
-      labels: {
-        primary: label({ default: 'Theme primary', 'zh-CN': '主题主色' }),
-        custom: label({ default: 'Custom', 'zh-CN': '自定义' }),
-        presets: PRESET_LABELS.map((preset) => label(preset)),
-      },
-      anchor: swatch,
-      onChange: (next) => {
-        current = next;
-        paint(next);
-        options.onChange(item.id, next);
-      },
-    });
-  });
-
-  wrap.append(swatch);
-
-  return {
-    element: wrap,
-    control: null,
-    sync: (value) => {
-      const next = String(value);
-      if (next === current) return;
-      current = next;
-      paint(current);
-    },
-    setDisabled: (disabled) => {
-      swatch.disabled = disabled;
-    },
-  };
-}
-
 function createColor(
-  item: ConfigItem,
-  values: SettingValues,
+  item: Extract<ConfigItem, { type: 'color' }>,
   options: SettingRowsOptions,
   readContext: () => RowContext
 ): CreatedControl {
-  if (item.apply?.kind === 'variable') return createSwatchColor(item, values, options);
-
+  const { config, lang, onChange } = options;
   const wrap = document.createElement('div');
   wrap.className = 'fn__flex theme-settings-color-row';
-
-  let current = String(values[item.id] ?? item.default);
-
   const swatch = document.createElement('button');
   swatch.type = 'button';
   swatch.className = 'theme-settings-color';
-  swatch.style.backgroundColor = current;
-  swatch.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-  swatch.addEventListener('click', () => {
-    const rule = item.apply;
-    const schemeFrom = rule?.kind === 'palette' ? rule.schemeFrom : undefined;
-    const schemeItem = schemeFrom ? findItem(options.config, schemeFrom) : undefined;
-    const context = readContext();
-    const schemeValue = schemeItem
-      ? effectiveValue(schemeItem, options.config, context.values, context.env)
-      : undefined;
-    openColorPicker({
-      title: resolveText(item.title, options.lang, options.config.texts),
-      value: current,
-      defaultValue: String(item.default),
-      scheme: typeof schemeValue === 'string' ? schemeValue : undefined,
-      anchor: swatch,
-      t: options.t,
-      onChange: (next) => {
-        current = next;
-        paint(next);
-        options.onChange(item.id, next);
-      },
-    });
-  });
-
-  const paint = (value: string) => {
-    swatch.style.backgroundColor = value;
-  };
-
+  const title = resolveText(item.title, lang, config.texts);
+  swatch.setAttribute('aria-label', title);
   wrap.append(swatch);
+
+  let current = '';
+  const paint = (next: string) => {
+    if (next === current) return;
+    current = next;
+    swatch.style.backgroundColor = next === 'theme' ? 'var(--b3-theme-primary)' : next;
+  };
+  swatch.addEventListener('click', () => {
+    const shared = {
+      title,
+      value: current,
+      defaultValue: item.default,
+      anchor: swatch,
+      onChange: (next: string) => {
+        paint(next);
+        onChange(item.id, next);
+      },
+    };
+    const rule = item.apply;
+    if (rule.kind === 'variable') {
+      const label = (text: Record<string, string>) => resolveText(text, lang, config.texts);
+      openSwatchColorPicker({
+        ...shared,
+        labels: {
+          primary:
+            item.default === 'theme'
+              ? label({ default: 'Theme primary', 'zh-CN': '主题主色' })
+              : options.t('settings.reset'),
+          custom: label({ default: 'Custom', 'zh-CN': '自定义' }),
+          presets: PRESET_LABELS.map(label),
+        },
+      });
+      return;
+    }
+    const schemeItem = rule.schemeFrom ? findItem(config, rule.schemeFrom) : undefined;
+    const readScheme = () => {
+      const { values, env } = readContext();
+      if (schemeItem?.type !== 'select') return;
+      const value = String(effectiveValue(schemeItem, config, values, env));
+      if (rule.schemePlacement !== 'picker') return { value };
+      const disabled = disabledReason(schemeItem, config, values, env);
+      const locked = disabledReason(item, config, values, env);
+      return {
+        value,
+        hidden: !isVisible(schemeItem, config, values, env),
+        disabled: disabled !== undefined || forcedValue(schemeItem, config, values, env) !== undefined,
+        disabledReason: resolveText(disabled, lang, config.texts),
+        locked: locked !== undefined || forcedValue(item, config, values, env) !== undefined,
+        lockedReason: resolveText(locked, lang, config.texts),
+      };
+    };
+    let schemePicker: ColorPickerSchemePicker | undefined;
+    if (rule.schemePlacement === 'picker' && schemeItem?.type === 'select') {
+      schemePicker = {
+        title: resolveText(schemeItem.title, lang, config.texts),
+        options: schemeItem.options.map((option) => ({
+          value: option.value,
+          label: resolveText(option.label, lang, config.texts),
+          ...(option.group ? { group: resolveText(option.group, lang, config.texts) } : {}),
+        })),
+        onChange: (next) => onChange(schemeItem.id, next),
+      };
+    }
+    openColorPicker({ ...shared, schemePicker, readScheme, t: options.t });
+  });
 
   return {
     element: wrap,
     control: null,
-    sync: (value) => {
-      const next = String(value);
-      if (next === current) return;
-      current = next;
-      paint(current);
+    sync(value) {
+      paint(String(value));
+      pickerFor(swatch)?.sync(current);
     },
-    setDisabled: (disabled) => {
+    setDisabled(disabled) {
       swatch.disabled = disabled;
+      if (disabled && pickerFor(swatch)) disposePicker();
     },
   };
 }
@@ -289,33 +287,15 @@ function buildRow(
   control: HTMLElement,
   options: SettingRowsOptions
 ): { row: HTMLElement; hint: HTMLElement } {
-  const row = document.createElement(item.type === 'switch' ? 'label' : 'div');
-  row.className = 'fn__flex b3-label config-item';
-
-  const main = document.createElement('div');
-  main.className = 'fn__flex-1 config-item__main';
-
-  const name = document.createElement('div');
-  name.className = 'config-name';
-  name.textContent = resolveText(item.title, options.lang, options.config.texts);
-  main.append(name);
-
-  if (item.description) {
-    const desc = document.createElement('div');
-    desc.className = 'b3-label__text';
-    desc.textContent = resolveText(item.description, options.lang, options.config.texts);
-    main.append(desc);
-  }
-
-  /* 禁用原因单独一行：描述讲「这项是什么」，这里讲「为什么现在不能用、怎么恢复」，
-     两者都要留着，所以不能覆盖描述。 */
+  const { row, main } = rowBody(
+    resolveText(item.title, options.lang, options.config.texts),
+    resolveText(item.description, options.lang, options.config.texts),
+    item.type
+  );
   const hint = document.createElement('div');
   hint.className = 'b3-label__text config-item__hint fn__none';
   main.append(hint);
 
-  const space = document.createElement('span');
-  space.className = 'fn__space';
-
-  row.append(main, space, control);
+  row.append(control);
   return { row, hint };
 }

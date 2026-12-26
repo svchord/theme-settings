@@ -1,6 +1,6 @@
 import { reducedMotion } from './motion';
 import { addDisposableListener } from '../dom';
-import { insertStyle, toDisposable, type DisposableStore } from '../lifecycle';
+import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const DEFAULT_SELECTOR = '.b3-button, .b3-list-item, .b3-menu__item';
@@ -98,11 +98,6 @@ interface HostRipple {
 
 const EVENTS = ['click', 'contextmenu', 'pointercancel', 'pointerdown', 'pointerenter', 'pointerleave', 'pointerup'];
 
-/** 样式表按 id 共享，引用计数由 insertStyle 管，卸载时自动移除。 */
-function ensureStyle(disposables: DisposableStore): void {
-  disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
-}
-
 function isTouch(event: PointerEvent): boolean {
   return event.pointerType === 'touch';
 }
@@ -126,7 +121,7 @@ export const rippleFeature: ThemeFeature = {
         ? Math.min(2000, Math.max(100, options.duration))
         : PRESS_GROW_MS;
 
-    ensureStyle(disposables);
+    disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
 
     const forcedColors = window.matchMedia?.('(forced-colors: active)');
     const hosts = new Map<HTMLElement, HostRipple>();
@@ -183,7 +178,10 @@ export const rippleFeature: ThemeFeature = {
 
     const getHostRipple = (host: HTMLElement): HostRipple => {
       const existing = hosts.get(host);
-      if (existing) return existing;
+      if (existing) {
+        if (existing.surface.parentElement !== host || !host.classList.contains(HOST_CLASS)) mountSurface(existing);
+        return existing;
+      }
       const entry: HostRipple = {
         host,
         surface: document.createElement('span'),
@@ -203,7 +201,7 @@ export const rippleFeature: ThemeFeature = {
       if (!event.isPrimary) return false;
       if (entry.startEvent && entry.startEvent.pointerId !== event.pointerId) return false;
       if (event.type === 'pointerenter' || event.type === 'pointerleave') return !isTouch(event);
-      return isTouch(event) || event.buttons === 1;
+      return event.type !== 'pointerdown' || isTouch(event) || event.buttons === 1;
     };
 
     const determineRippleSize = (entry: HostRipple): { size: number; scale: number } => {
@@ -389,8 +387,18 @@ export const rippleFeature: ThemeFeature = {
 
     /* 菜单项这类宿主节点移除后不会再触发指针事件，需主动回收，不能靠 Map 强引用留住。 */
     const structureObserver = new MutationObserver((records) => {
-      if (!records.some((record) => record.removedNodes.length > 0)) return;
-      for (const entry of [...hosts.values()]) if (!entry.host.isConnected) releaseHost(entry);
+      if (!hosts.size) return;
+      let checkNested = false;
+      for (const { removedNodes } of records) {
+        for (const node of removedNodes) {
+          if (!(node instanceof HTMLElement) || root.contains(node)) continue;
+          const entry = hosts.get(node);
+          if (entry) releaseHost(entry);
+          if (node.childElementCount) checkNested = true;
+        }
+      }
+      // 宿主重写 className 会抹掉标记。只有整棵子树被移走时才核对已挂载的按钮。
+      if (checkNested) for (const entry of hosts.values()) if (!root.contains(entry.host)) releaseHost(entry);
     });
     structureObserver.observe(root, { childList: true, subtree: true });
 
