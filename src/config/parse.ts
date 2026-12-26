@@ -5,12 +5,12 @@ import type {
   ConfigItem,
   ConfigTab,
   FeatureEntry,
+  ForceRule,
   I18nText,
   LoadResult,
-  SettingValue,
   TextTable,
 } from './types';
-import { allItems } from './items';
+import { allItems, itemForceRules } from './items';
 import { parseText } from './text';
 import { ID_PATTERN, isHexColor, isRecord } from './util';
 import { ENV_ALLOWED_VALUES, ENV_PREFIX } from '../env';
@@ -26,9 +26,6 @@ function parseApply(raw: unknown): ApplyRule | null {
     if (typeof generator !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(generator)) return null;
     const schemeFrom = raw['schemeFrom'];
     if (schemeFrom !== undefined && (typeof schemeFrom !== 'string' || !ID_PATTERN.test(schemeFrom))) return null;
-    const schemePlacement = raw['schemePlacement'];
-    if (schemePlacement !== undefined && schemePlacement !== 'row' && schemePlacement !== 'picker') return null;
-    if (schemePlacement === 'picker' && !schemeFrom) return null;
     const tonesRaw = raw['tones'];
     let tones: number[] | undefined;
     if (tonesRaw !== undefined) {
@@ -46,7 +43,6 @@ function parseApply(raw: unknown): ApplyRule | null {
       kind,
       generator,
       ...(schemeFrom ? { schemeFrom } : {}),
-      ...(schemePlacement ? { schemePlacement } : {}),
       ...(tones ? { tones } : {}),
     };
   }
@@ -105,12 +101,28 @@ function parseDisabledWhen(raw: unknown, label: string, warnings: string[]): Con
   return parsed.length ? parsed : undefined;
 }
 
-function parseForce(raw: unknown): { value: SettingValue; when: ConditionMap } | undefined {
-  if (!isRecord(raw)) return undefined;
-  const when = parseShowWhen(raw['when']);
-  const value = raw['value'];
-  if (!when || (typeof value !== 'string' && typeof value !== 'boolean')) return undefined;
-  return { value, when };
+function parseForce(raw: unknown, label: string, warnings: string[]): ForceRule[] | undefined {
+  if (raw === undefined) return undefined;
+  const rules = Array.isArray(raw) ? raw : [raw];
+  if (!rules.length) {
+    warnings.push(`${label} 的 force 为空，已忽略`);
+    return undefined;
+  }
+  const parsed: ForceRule[] = [];
+  for (const rule of rules) {
+    const when = isRecord(rule) ? parseShowWhen(rule['when']) : undefined;
+    const value = isRecord(rule) ? rule['value'] : undefined;
+    if (!when || (typeof value !== 'string' && typeof value !== 'boolean')) {
+      warnings.push(`${label} 的 force 缺少合法的 when 或 value，已忽略该规则`);
+      continue;
+    }
+    parsed.push({ value, when });
+  }
+  return parsed.length ? parsed : undefined;
+}
+
+function shapeForce(rules: ForceRule[]): ForceRule | ForceRule[] {
+  return rules.length === 1 ? rules[0]! : rules;
 }
 
 function parseItem(
@@ -157,9 +169,8 @@ function parseItem(
   const description = parseText(raw['description']) ?? undefined;
   const showWhen = parseOptionalWhen(raw['showWhen'], label, 'showWhen', warnings);
   const disabledWhen = parseDisabledWhen(raw['disabledWhen'], label, warnings);
-  const parsedForce = parseForce(raw['force']);
-  if (parsedForce) forceWhens.push([label + ' 的 force', parsedForce.when]);
-  if (raw['force'] !== undefined && !parsedForce) warnings.push(`${label} 的 force 无效，已忽略 force`);
+  const forceRules = parseForce(raw['force'], label, warnings);
+  for (const rule of forceRules ?? []) forceWhens.push([label + ' 的 force', rule.when]);
 
   const baseFields = {
     id,
@@ -183,12 +194,21 @@ function parseItem(
       );
       return null;
     }
-    const force =
-      parsedForce && typeof parsedForce.value === 'string' && isHexColor(parsedForce.value)
-        ? { when: parsedForce.when, value: parsedForce.value.toLowerCase() }
-        : undefined;
-    if (parsedForce && !force) warnings.push(`${label} 的 force.value 不是合法颜色值，已忽略 force`);
-    return { ...baseFields, type, default: fallback.toLowerCase(), ...(force ? { force } : {}), apply };
+    const forces = (forceRules ?? []).flatMap((rule) =>
+      typeof rule.value === 'string' && isHexColor(rule.value)
+        ? [{ when: rule.when, value: rule.value.toLowerCase() }]
+        : []
+    );
+    if (forceRules && forces.length !== forceRules.length) {
+      warnings.push(`${label} 的 force.value 不是合法颜色值，已忽略无效规则`);
+    }
+    return {
+      ...baseFields,
+      type,
+      default: fallback.toLowerCase(),
+      ...(forces.length ? { force: shapeForce(forces) } : {}),
+      apply,
+    };
   }
 
   if (apply?.kind === 'palette') {
@@ -202,9 +222,13 @@ function parseItem(
     const defaultValue = isClass ? false : typeof fallback === 'boolean' ? fallback : true;
     if (isClass && fallback !== false) warnings.push(label + ' 的 class 开关默认值必须是 false，按 false 处理');
     else if (typeof fallback !== 'boolean') warnings.push(label + ' 的 default 不是布尔值，按 true 处理');
-    const force = typeof parsedForce?.value === 'boolean' ? parsedForce : undefined;
-    if (parsedForce && !force) warnings.push(`${label} 的 force.value 必须是布尔值，已忽略 force`);
-    return { ...fields, type, default: defaultValue, ...(force ? { force } : {}) };
+    const forces = (forceRules ?? []).flatMap((rule) =>
+      typeof rule.value === 'boolean' ? [{ when: rule.when, value: rule.value }] : []
+    );
+    if (forceRules && forces.length !== forceRules.length) {
+      warnings.push(`${label} 的 force.value 必须是布尔值，已忽略无效规则`);
+    }
+    return { ...fields, type, default: defaultValue, ...(forces.length ? { force: shapeForce(forces) } : {}) };
   }
 
   const optionsRaw = raw['options'];
@@ -234,9 +258,11 @@ function parseItem(
     warnings.push(`${label} 的 default "${fallbackValue}" 不在 options 里，取第一个选项`);
   }
   const value = validDefault ? fallbackValue : options[0].value;
-  const force = parsedForce && options.some((option) => option.value === parsedForce.value) ? parsedForce : undefined;
-  if (parsedForce && !force) warnings.push(`${label} 的 force.value 不在 options 里，已忽略 force`);
-  return { ...fields, type, default: value, options, ...(force ? { force } : {}) };
+  const forces = (forceRules ?? []).filter((rule) => options.some((option) => option.value === rule.value));
+  if (forceRules && forces.length !== forceRules.length) {
+    warnings.push(`${label} 的 force.value 不在 options 里，已忽略无效规则`);
+  }
+  return { ...fields, type, default: value, options, ...(forces.length ? { force: shapeForce(forces) } : {}) };
 }
 
 function parseFeatures(raw: unknown, warnings: string[]): FeatureEntry[] | undefined {
@@ -289,27 +315,24 @@ function checkCycles(items: ConfigItem[], byId: Map<string, ConfigItem>, warning
       const dep = byId.get(id);
       if (!dep) continue;
       for (const key of Object.keys(dep.showWhen ?? {})) queue.add(key);
-      for (const key of Object.keys(dep.force?.when ?? {})) queue.add(key);
+      for (const rule of itemForceRules(dep)) {
+        for (const key of Object.keys(rule.when)) queue.add(key);
+      }
     }
     return false;
   };
   const cyclicForces: ConfigItem[] = [];
   for (const item of items) {
-    if (item.force && reaches(item.force.when, item.id)) {
+    if (itemForceRules(item).some((rule) => reaches(rule.when, item.id))) {
       cyclicForces.push(item);
       warnings.push(item.id + ' 的 force 存在循环依赖，已忽略 force');
     }
     if (!item.showWhen) continue;
     if (reaches(item.showWhen, item.id)) warnings.push(item.id + ' 的 showWhen 存在循环依赖');
     const rule = item.apply;
-    if (
-      rule?.kind === 'palette' &&
-      rule.schemePlacement === 'picker' &&
-      rule.schemeFrom &&
-      reaches(item.showWhen, rule.schemeFrom)
-    ) {
-      warnings.push(item.id + ' 的显隐依赖内嵌风格 ' + rule.schemeFrom + '，已恢复独立设置行');
-      delete rule.schemePlacement;
+    if (rule?.kind === 'palette' && rule.schemeFrom && reaches(item.showWhen, rule.schemeFrom)) {
+      warnings.push(item.id + ' 的显隐依赖内嵌配色风格 ' + rule.schemeFrom + '，已忽略 schemeFrom');
+      delete rule.schemeFrom;
     }
   }
   for (const item of cyclicForces) delete item.force;
@@ -408,7 +431,6 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
 
   const items = allItems({ tabs, texts });
   const byId = new Map([...allItems(baseConfig), ...items].map((item) => [item.id, item]));
-  const owners = new Map<string, ConfigItem[]>();
   const attributes = new Map<string, string>();
   for (const item of byId.values()) {
     if (item.apply?.kind !== 'attribute') continue;
@@ -444,22 +466,8 @@ export function parseThemeConfig(raw: unknown, texts: TextTable = {}): LoadResul
       if (!target) warnings.push(`"${item.id}" 的 schemeFrom 引用的设置项 "${targetId}" 不存在`);
       else if (target.type !== 'select')
         warnings.push(`"${item.id}" 的 schemeFrom 引用的 "${targetId}" 不是下拉选项（配色风格）`);
-      if (item.apply.schemePlacement === 'picker') {
-        if (target?.type !== 'select' || reservedIds.has(targetId)) {
-          if (target?.type === 'select') warnings.push(item.id + ' 不能内嵌内置项 ' + targetId);
-          delete item.apply.schemePlacement;
-        } else {
-          const group = owners.get(targetId) ?? [];
-          group.push(item);
-          owners.set(targetId, group);
-        }
-      }
+      else if (reservedIds.has(targetId)) warnings.push(item.id + ' 不能内嵌内置项 ' + targetId);
     }
-  }
-  for (const [id, seeds] of owners) {
-    if (seeds.length < 2) continue;
-    warnings.push(id + ' 被多个种子内嵌，已恢复独立设置行');
-    for (const seed of seeds) if (seed.apply?.kind === 'palette') delete seed.apply.schemePlacement;
   }
   checkCycles(items, byId, warnings);
   for (const entry of features ?? []) checkWhen(`功能 "${entry.id}" 的 when`, entry.when ?? undefined);

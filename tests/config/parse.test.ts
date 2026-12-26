@@ -1,4 +1,4 @@
-import { allItems } from '@/config/items';
+import { allItems, itemIndex } from '@/config/items';
 import { describe, expect, it } from 'vitest';
 import { parseThemeConfig } from '@/config/parse';
 import { resolveText } from '@/config/text';
@@ -246,16 +246,16 @@ describe('parseThemeConfig', () => {
             title: 'Seed',
             type: 'color',
             default: '#112233',
-            apply: { kind: 'palette', generator: 'm3', schemeFrom, schemePlacement: 'picker' },
+            apply: { kind: 'palette', generator: 'm3', schemeFrom },
           },
         ])
       );
       expect(warnings.join('')).toContain(schemeFrom);
-      expect(allItems(config!)[0].apply).not.toHaveProperty('schemePlacement');
+      expect(itemIndex(config!).embedded.has(schemeFrom)).toBe(false);
     }
   );
 
-  it('解析 palette 的 schemePlacement 与 option group；picker 必须带 schemeFrom', () => {
+  it('解析 palette 的 schemeFrom 与 option group，并校验引用目标', () => {
     const parsed = parseThemeConfig(
       wrap([
         {
@@ -273,7 +273,7 @@ describe('parseThemeConfig', () => {
           type: 'color',
           title: 'Seed',
           default: '#123456',
-          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'scheme', schemePlacement: 'picker' },
+          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'scheme' },
         },
       ])
     );
@@ -284,8 +284,8 @@ describe('parseThemeConfig', () => {
       kind: 'palette',
       generator: 'm3',
       schemeFrom: 'scheme',
-      schemePlacement: 'picker',
     });
+    expect(itemIndex(parsed.config!).embedded.has('scheme')).toBe(true);
 
     const bad = parseThemeConfig(
       wrap([
@@ -294,60 +294,7 @@ describe('parseThemeConfig', () => {
           type: 'color',
           title: 'Seed',
           default: '#123456',
-          apply: { kind: 'palette', generator: 'm3', schemePlacement: 'picker' },
-        },
-      ])
-    );
-    expect(bad.config).toBeNull();
-    expect(bad.warnings[0]).toContain('apply');
-  });
-
-  it('解析 palette 的 schemeFrom / schemePlacement，并校验引用目标', () => {
-    const parsed = parseThemeConfig(
-      wrap([
-        {
-          id: 'scheme',
-          type: 'select',
-          title: 'Scheme',
-          default: 'a',
-          options: [{ value: 'a', label: 'A' }],
-        },
-        {
-          id: 'seed',
-          type: 'color',
-          title: 'Seed',
-          default: '#123456',
-          apply: {
-            kind: 'palette',
-            generator: 'm3',
-            schemeFrom: 'scheme',
-            schemePlacement: 'picker',
-          },
-        },
-      ])
-    );
-    expect(parsed.warnings).toEqual([]);
-    const seed = allItems(parsed.config!).find((item) => item.id === 'seed')!;
-    expect(seed.apply).toEqual({
-      kind: 'palette',
-      generator: 'm3',
-      schemeFrom: 'scheme',
-      schemePlacement: 'picker',
-    });
-
-    const bad = parseThemeConfig(
-      wrap([
-        {
-          id: 'seed',
-          type: 'color',
-          title: 'Seed',
-          default: '#123456',
-          apply: {
-            kind: 'palette',
-            generator: 'm3',
-            schemePlacement: 'picker',
-            schemeFrom: 'missing-scheme',
-          },
+          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'missing-scheme' },
         },
       ])
     );
@@ -363,7 +310,6 @@ describe('parseThemeConfig', () => {
             kind: 'palette',
             generator: 'm3',
             schemeFrom: 'bad id',
-            schemePlacement: 'picker',
           },
         },
       ])

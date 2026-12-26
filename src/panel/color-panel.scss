@@ -115,9 +115,10 @@
 }
 .theme-settings-color-panel__select-label {
   max-width: 100%;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 500;
+  letter-spacing: 0.5px;
   color: var(--cp-on-surface-variant);
 }
 .theme-settings-color-panel__select-value {
@@ -128,6 +129,7 @@
   font-size: 16px;
   line-height: 24px;
   font-weight: 400;
+  letter-spacing: 0.5px;
   color: var(--cp-on-surface);
 }
 .theme-settings-color-panel__select-arrow {
@@ -148,9 +150,12 @@
 }
 /* M3 Expressive DropdownMenuPopup：Popup 本身透明无底面；每个 DropdownMenuGroup 都是独立的
    surface-container-low 浮层卡片（自带 elevation level2 阴影、外组 16 / 内组 8 圆角、2dp 组间距）。
-   组内容区上下 2dp、左右 0；标题 label-large 14/20、最小高 32dp、起止 12/4；选项触摸行高 48dp，
-   选中/悬停胶囊在行内上下各缩 2dp 形成 44dp 视觉高度、左右各由 4dp margin 内缩；文案 label-large
-   14/20 medium，桌面精度指针内容内距 16/10；选中项 12dp 圆角 + tertiary-container，前置 20dp 勾选槽。 */
+   组内容区上下 2dp、左右 0；标题沿用 Section Label 骨架：外左右 4dp + 内容左右 12dp，共 16dp，
+   与选项前导勾选槽起点对齐（无前置图标）；labelLarge 14/20 medium、字距 0.1px、最小高 32dp；
+   选项触摸行高 48dp，外层上下各 2dp、左右各 4dp；内部 State Layer 高 44dp、四边内距 12dp，
+   选中/悬停胶囊即此 44dp 区域；前置 20dp 勾选槽 + 8dp 间距使文案左起 4 + 12 + 20 + 8 = 44dp；
+   文案 labelLarge 14/20 medium、字距 0.1px；
+   未选中与悬停胶囊 4dp 圆角，选中项 12dp 圆角 + tertiary-container 底与 on-tertiary-container 前景。 */
 .theme-settings-color-panel__menu {
   --cp-bg: var(--ts-color-panel-background, var(--b3-menu-background, var(--b3-theme-surface)));
   --cp-on-surface: var(--b3-theme-on-surface, var(--b3-theme-on-background));
@@ -200,12 +205,13 @@
 }
 .theme-settings-color-panel__menu-group-label {
   min-height: 32px;
-  padding: 0 4px 0 12px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
+  letter-spacing: 0.1px;
   color: var(--cp-on-surface-variant);
 }
 .theme-settings-color-panel__menu-item {
@@ -215,19 +221,20 @@
   align-self: stretch;
   min-height: 48px;
   margin: 0 4px;
-  padding: 0 10px 0 16px;
+  padding: 0 12px;
   border: 0;
   border-radius: 4px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 12px;
+  gap: 8px;
   background: transparent;
   color: var(--cp-on-surface);
   font: inherit;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
+  letter-spacing: 0.1px;
   text-align: left;
   cursor: pointer;
 }
@@ -240,15 +247,6 @@
   border-radius: inherit;
   background: transparent;
   transition: background-color var(--ts-motion-fast-effects);
-}
-.theme-settings-color-panel__menu-item:first-of-type {
-  border-radius: 12px 12px 4px 4px;
-}
-.theme-settings-color-panel__menu-item:last-of-type {
-  border-radius: 4px 4px 12px 12px;
-}
-.theme-settings-color-panel__menu-item:only-of-type {
-  border-radius: 4px;
 }
 .theme-settings-color-panel__menu-item:hover::before {
   background: color-mix(in oklab, var(--cp-on-surface) 8%, transparent);
@@ -311,8 +309,10 @@
 }
 .theme-settings-color-panel__hint {
   padding: 0 16px;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
   color: var(--cp-on-surface-variant);
 }
 .theme-settings-color-panel__hero {
@@ -342,14 +342,6 @@
   font-size: 12px;
   line-height: 16px;
 }
-.theme-settings-color-panel__hero-hue {
-  display: none;
-  font-size: 28px;
-  line-height: 34px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
 .theme-settings-color-panel__hero-hex {
   font-family: var(--b3-font-family-code, monospace);
   font-size: 16px;
@@ -357,15 +349,6 @@
   font-weight: 600;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
-}
-.theme-settings-color-panel[data-hue-only='true']:not([data-locked='true']) .theme-settings-color-panel__hero-hue {
-  display: block;
-}
-.theme-settings-color-panel[data-hue-only='true']:not([data-locked='true']) .theme-settings-color-panel__hero-hex {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
 }
 .theme-settings-color-panel__hero-icon {
   width: 36px;

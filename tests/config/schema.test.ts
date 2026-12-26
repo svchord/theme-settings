@@ -9,8 +9,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { baseConfig, baseItemIds, mergeConfigs } from '@/config/merge';
 import { effectiveValue, disabledReason, isVisible, matchesWhen } from '@/apply/values';
-import { migrateColorScheme } from '@/features/m3-scheme';
-import { themeValues, type Store } from '@/store';
+import { themeValues } from '@/store';
 import { createSettingRows } from '@/panel/rows';
 import { ThemeApplier } from '@/apply/applier';
 import { paletteExtensions, featureRegistry } from '@/features/registry';
@@ -172,6 +171,35 @@ describe('公开 JSON 配置与运行时', () => {
     }
   });
 
+  it('schema 与解析器支持多条 force 规则', () => {
+    const style = {
+      id: 'style',
+      type: 'select',
+      title: 'Style',
+      default: 'a',
+      options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }],
+    };
+    const force = [
+      { when: { style: 'b' }, value: 'c' },
+      { when: { style: 'c' }, value: 'b' },
+    ];
+    const data = wrap([
+      style,
+      {
+        id: 'scheme',
+        type: 'select',
+        title: 'Scheme',
+        default: 'a',
+        options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }],
+        force,
+      },
+    ]);
+    expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+    const parsed = parseThemeConfig(data);
+    expect(parsed.warnings).toEqual([]);
+    expect(allItems(parsed.config!)[1].force).toEqual(force);
+  });
+
   it('滑块支持自定义 selector，旧的 place 不再写入新配置', () => {
     const entry = { id: 'slider', options: { selector: '.custom-range' } };
     const data = {
@@ -234,41 +262,33 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     }
   });
 
-  it('独立 GM3 兼容旧版自动与已移除变体，保留手动风格和种子色', () => {
+  it('配色风格只识别当前选项，旧值不再迁移而回落到默认 gm3', () => {
     const { config } = parseThemeConfig(raw);
     const seed = allItems(config!).find((item) => item.id === 'seed')!;
     const variants = allItems(config!).find((item) => item.id === 'colorScheme')!;
     expect(variants.default).toBe('gm3');
     expect(variants.options?.map((option) => option.value)).toEqual([
       'gm3',
+      'baseline',
       'tonal-spot',
       'expressive',
       'vibrant',
       'neutral',
     ]);
-    const cases: [Store[string], string][] = [
-      [{}, 'gm3'],
-      [{ seed: '#0B57D0', colorScheme: 'auto' }, 'gm3'],
-      [{ seed: '#410606' }, 'tonal-spot'],
-      [{ seed: '#410606', colorScheme: 'auto' }, 'tonal-spot'],
-      [{ seed: '#410606', colorScheme: 'gm3' }, 'gm3'],
-      [{ seed: '#410606', colorScheme: 'expressive' }, 'expressive'],
-      [{ seed: '#410606', colorScheme: 'fidelity' }, 'expressive'],
-      [{ seed: '#410606', colorScheme: 'monochrome' }, 'neutral'],
-    ];
-    for (const [saved, expected] of cases) {
-      const store = { A: saved, B: { seed: '#badbad' } };
-      const migrated = migrateColorScheme(store, 'A', config);
-      expect(migrated.B).toBe(store.B);
-      expect(migrateColorScheme(migrated, 'A', config)).toBe(migrated);
-      const values = themeValues(migrated, 'A', config);
-      expect(values.colorScheme).toBe(expected);
-      expect(migrated.A.seed).toBe(saved.seed);
-      expect(values.seed).toBe(String(saved.seed ?? seed.default).toLowerCase());
+    for (const saved of ['auto', 'fidelity', 'monochrome', 'unknown']) {
+      const values = themeValues({ A: { seed: '#410606', colorScheme: saved } }, 'A', config);
+      expect(values.colorScheme).toBe('gm3');
+      expect(values.seed).toBe('#410606');
     }
+    expect(themeValues({ A: { seed: '#410606', colorScheme: 'expressive' } }, 'A', config).colorScheme).toBe(
+      'expressive'
+    );
     const values = { seed: '#410606', colorScheme: 'gm3' };
     expect(disabledReason(seed, config!, values)).not.toBeUndefined();
     expect(effectiveValue(seed, config!, values)).toBe('#0b57d0');
+    values.colorScheme = 'baseline';
+    expect(disabledReason(seed, config!, values)).not.toBeUndefined();
+    expect(effectiveValue(seed, config!, values)).toBe('#6750a4');
     values.colorScheme = 'neutral';
     expect(disabledReason(seed, config!, values)).toBeUndefined();
     expect(effectiveValue(seed, config!, values)).toBe('#410606');
@@ -303,11 +323,11 @@ describe.each(examples)('$name', ({ raw, texts }) => {
 
     seedButton.click();
     const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
-    // 先选配色方案，再调种子色（Hero + 滑杆），最后看角色预览。
+    // 先选方案、调色相，再展示种子色与角色预览，滑块不夹在色块之间。
     expect(Array.from(panel.children).map((el) => el.className)).toEqual([
       'theme-settings-color-panel__scheme-section',
-      'theme-settings-color-panel__hero',
       'theme-settings-color-panel__sliders',
+      'theme-settings-color-panel__hero',
       'theme-settings-color-panel__swatch-row',
       'theme-settings-color-panel__actions',
     ]);
@@ -329,6 +349,7 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
     expect(options.map((option) => option.dataset.value)).toEqual([
       'gm3',
+      'baseline',
       'tonal-spot',
       'expressive',
       'vibrant',
@@ -336,7 +357,7 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     ]);
     expect(options[0]!.getAttribute('aria-selected')).toBe('true');
 
-    options[1]!.click();
+    options[2]!.click();
     expect(changes).toEqual([['colorScheme', 'tonal-spot']]);
     expect(menu.isConnected).toBe(false);
     expect(trigger.textContent).toContain(texts['colorScheme.tonalSpot']['zh-CN']);
@@ -348,13 +369,20 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     rows.update({ seed: '#ff0000', colorScheme: 'gm3' });
     expect(panel.dataset.locked).toBe('true');
     expect(trigger.textContent).toContain(texts['colorScheme.gm3']['zh-CN']);
+    rows.update({ seed: '#ff0000', colorScheme: 'baseline' });
+    expect(panel.dataset.locked).toBe('true');
+    expect(trigger.textContent).toContain(texts['colorScheme.baseline']['zh-CN']);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#6750a4');
+    expect(panel.querySelector('.theme-settings-color-panel__hint')?.textContent).toBe(
+      texts['seed.baselineReason']['zh-CN']
+    );
     rows.update({ seed: '#123456', colorScheme: 'expressive' });
     expect(panel.dataset.locked).toBe('false');
     expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#123456');
     expect(changes).toHaveLength(1);
   });
 
-  it('主题配置只用 picker 内嵌风格，不再声明对比度与平台项', () => {
+  it('主题配置把配色风格内嵌到取色浮层，不再声明对比度与平台项', () => {
     const parsed = parseThemeConfig(raw);
     const seed = allItems(parsed.config!).find((item) => item.id === 'seed')!;
     if (seed.apply?.kind !== 'palette') throw new Error('seed 必须是 palette apply');
@@ -362,7 +390,6 @@ describe.each(examples)('$name', ({ raw, texts }) => {
       kind: 'palette',
       generator: 'm3',
       schemeFrom: 'colorScheme',
-      schemePlacement: 'picker',
     });
     expect(allItems(parsed.config!).find((item) => item.id === 'contrastLevel')).toBeUndefined();
     expect(allItems(parsed.config!).find((item) => item.id === 'platform')).toBeUndefined();
@@ -397,6 +424,12 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     expect(style()).toContain('--md-sys-color-surface-container-low: #131314;');
     applier.apply(config, { seed: '#410606', colorScheme: 'gm3' });
     expect(style()).not.toContain('--md-sys-color');
+    applier.apply(config, { seed: '#410606', colorScheme: 'baseline' });
+    expect(style()).toContain('--md-sys-color-primary: #6750a4;');
+    expect(style()).toContain('--md-sys-color-surface-container-low: #f7f2fa;');
+    applier.apply(config, { seed: '#410606', colorScheme: 'baseline' }, { 'env.themeMode': 'dark' });
+    expect(style()).toContain('--md-sys-color-primary: #d0bcff;');
+    expect(style()).toContain('--md-sys-color-surface-container-low: #1d1b20;');
     applier.apply(config, { seed: '#0b57d0', colorScheme: 'tonal-spot' });
     expect(style()).toContain('--md-sys-color-primary: #4d5e8b;');
     applier.apply(config, { ...values, style: 'fluent' });

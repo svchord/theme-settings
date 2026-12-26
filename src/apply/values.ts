@@ -1,5 +1,5 @@
 import type { ConditionMap, ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { findItem } from '../config/items';
+import { findItem, itemForceRules } from '../config/items';
 import { ENV_PREFIX } from '../env';
 import { isHexColor } from '../config/util';
 
@@ -32,7 +32,14 @@ export function matchesWhen(
     // 尚未完成的依赖再次出现时按不可见处理。
     seen.set(id, undefined);
     if (item.showWhen && !matches(item.showWhen)) return;
-    const value = item.force && matches(item.force.when) ? item.force.value : resolveValue(item, values);
+    let value: SettingValue | undefined;
+    for (const rule of itemForceRules(item)) {
+      if (matches(rule.when)) {
+        value = rule.value;
+        break;
+      }
+    }
+    if (value === undefined) value = resolveValue(item, values);
     seen.set(id, value);
     return value;
   };
@@ -60,7 +67,10 @@ export function forcedValue(
   values: SettingValues,
   env: SettingValues = {}
 ): SettingValue | undefined {
-  return item.force && matchesWhen(item.force.when, config, values, env, item.id) ? item.force.value : undefined;
+  for (const rule of itemForceRules(item)) {
+    if (matchesWhen(rule.when, config, values, env, item.id)) return rule.value;
+  }
+  return undefined;
 }
 
 export function effectiveValue(

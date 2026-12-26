@@ -19,16 +19,6 @@ describe('m3RoleCss', () => {
     }
   });
 
-  it('已移除的 2021 变体在运行时映射到 2025 变体，gm3 不输出动态角色', () => {
-    expect(m3RoleCss('#0b57d0', 'fidelity', false)).toBe(m3RoleCss('#0b57d0', 'expressive', false));
-    expect(m3RoleCss('#0b57d0', 'monochrome', false)).toBe(m3RoleCss('#0b57d0', 'neutral', false));
-    expect(m3RoleCss('#0b57d0', 'gm3', false)).toBe('');
-  });
-
-  it('旧版自动方案的自定义种子使用 Tonal Spot', () => {
-    expect(m3RoleCss('#410606', 'auto', false)).toBe(m3RoleCss('#410606', 'tonal-spot', false));
-  });
-
   it('m3SchemeRoles 与实际注入的角色 CSS 同源', () => {
     for (const [variant, dark] of [
       ['tonal-spot', false],
@@ -43,6 +33,45 @@ describe('m3RoleCss', () => {
       }
     }
     expect(m3SchemeRoles('#0b57d0', undefined, false)).toEqual(m3SchemeRoles('#0b57d0', 'tonal-spot', false));
+  });
+
+  it('baseline 使用 Figma M3 集合的静态基线角色，不随种子和变体映射变化', () => {
+    const light = m3RoleCss('#000000', 'baseline', false);
+    const dark = m3RoleCss('#ffffff', 'baseline', true);
+    expect(m3RoleCss('#6750a4', 'baseline', false)).toBe(light);
+    for (const css of [light, dark]) {
+      expect(css.match(/--md-sys-color-[a-z-]+: #[0-9a-f]{6};/g)).toHaveLength(48);
+      expect(css).not.toContain('surface-tint');
+    }
+    expect(light).toContain('--md-sys-color-primary: #6750a4;');
+    expect(light).toContain('--md-sys-color-on-primary-container: #4f378a;');
+    expect(light).toContain('--md-sys-color-surface-container-low: #f7f2fa;');
+    expect(light).toContain('--md-sys-color-surface-container-highest: #e6e0e9;');
+    expect(dark).toContain('--md-sys-color-primary: #d0bcff;');
+    expect(dark).toContain('--md-sys-color-surface-container-low: #1d1b20;');
+    expect(dark).toContain('--md-sys-color-surface-container-highest: #36343b;');
+    expect(m3SchemeRoles('#000000', 'baseline', false)).toEqual({
+      primary: '#6750a4',
+      onPrimary: '#ffffff',
+      secondary: '#625b71',
+      onSecondary: '#ffffff',
+      tertiary: '#7d5260',
+      onTertiary: '#ffffff',
+      surfaceContainerLow: '#f7f2fa',
+      tertiaryContainer: '#ffd8e4',
+      onTertiaryContainer: '#633b48',
+    });
+    expect(m3SchemeRoles('#ffffff', 'baseline', true)).toEqual({
+      primary: '#d0bcff',
+      onPrimary: '#381e72',
+      secondary: '#ccc2dc',
+      onSecondary: '#332d41',
+      tertiary: '#efb8c8',
+      onTertiary: '#492532',
+      surfaceContainerLow: '#1d1b20',
+      tertiaryContainer: '#633b48',
+      onTertiaryContainer: '#ffd8e4',
+    });
   });
 
   it('gm3 预览使用静态基线角色，不受种子影响', () => {
@@ -86,8 +115,11 @@ describe('onSeedTextColor', () => {
       expect(ratio(seed, fg)).toBeGreaterThanOrEqual(4.5);
     }
     for (let hue = 0; hue < 360; hue++) {
-      const seed = hexFromArgb(Hct.from(hue, 60, 50).toInt());
-      expect(ratio(seed, onSeedTextColor(seed)), seed).toBeGreaterThanOrEqual(4.5);
+      const seed = hexFromArgb(Hct.from(hue, 60, 45).toInt());
+      const fg = onSeedTextColor(seed);
+      expect(fg, seed).not.toBe('#000000');
+      expect(fg, seed).not.toBe('#ffffff');
+      expect(ratio(seed, fg), seed).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

@@ -3,8 +3,6 @@ import { ThemeSession, type ThemeSessionHost } from '@/plugin/theme-session';
 import type { LoadResult, ThemeConfig } from '@/config/types';
 import type { Store } from '@/store';
 import { loadConfig } from '../fixtures';
-import { themeFixture } from '../config/theme-fixture';
-import { parseThemeConfig } from '@/config/parse';
 
 function setup(store: Store = {}, config: ThemeConfig = loadConfig()) {
   const host = {
@@ -22,56 +20,6 @@ function setup(store: Store = {}, config: ThemeConfig = loadConfig()) {
 }
 
 describe('ThemeSession', () => {
-  it('重试前换配置再编辑普通项不会覆盖待迁移的配色规则', async () => {
-    const { host, session } = setup(
-      { A: { seed: '#111111', colorScheme: 'auto' } },
-      parseThemeConfig(themeFixture).config!
-    );
-    await session.reload();
-    session.setValue('seed', '#0b57d0');
-    host.saveStore.mockRejectedValueOnce(new Error('offline'));
-    await session.flush();
-    host.loadConfig.mockResolvedValueOnce({ config: loadConfig(), warnings: [] });
-    await session.refresh();
-    session.setValue('motion', false);
-    await session.flush();
-    await session.refresh();
-    expect((await host.loadStore()).A).toEqual({ seed: '#0b57d0', colorScheme: 'tonal-spot', motion: false });
-    expect(session.currentValues.colorScheme).toBe('tonal-spot');
-  });
-
-  it('保存前同一主题移除了调色板，仍按修改时的配置迁移旧风格', async () => {
-    const { host, session } = setup(
-      { A: { seed: '#111111', colorScheme: 'auto' } },
-      parseThemeConfig(themeFixture).config!
-    );
-    await session.reload();
-    session.setValue('seed', '#0b57d0');
-    host.loadConfig.mockResolvedValueOnce({ config: null, warnings: [] });
-    await session.refresh();
-    await session.flush();
-    expect((await host.loadStore()).A).toEqual({ seed: '#0b57d0', colorScheme: 'tonal-spot' });
-  });
-
-  it.each(['auto', 'expressive'])('切主题后重试按原主题旧种子迁移，保留外部风格 %s', async (scheme) => {
-    const disk = { A: { seed: '#111111', colorScheme: 'auto' } };
-    const { host, session } = setup(disk, parseThemeConfig(themeFixture).config!);
-    await session.reload();
-    expect(session.currentValues.colorScheme).toBe('tonal-spot');
-    session.setValue('seed', '#0b57d0');
-    host.saveStore.mockRejectedValueOnce(new Error('offline'));
-    host.getThemeName = () => 'B';
-    await session.refresh();
-    expect(session.currentStorageWarning).toContain('保存设置失败');
-    disk.A.colorScheme = scheme;
-    await session.flush();
-    host.getThemeName = () => 'A';
-    await session.refresh();
-    const expected = { seed: '#0b57d0', colorScheme: scheme === 'auto' ? 'tonal-spot' : scheme };
-    expect((await host.loadStore()).A).toEqual(expected);
-    expect(session.currentValues).toMatchObject(expected);
-  });
-
   it('渲染异常不影响防抖保存、保存后同步或后续队列', async () => {
     vi.useFakeTimers();
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});

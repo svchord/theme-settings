@@ -117,6 +117,35 @@ describe('env 条件与 force', () => {
     expect(effectiveValue(item, cfg!, values, { 'env.merged': true })).toBe('chrome');
     expect(values.style).toBe('chrome');
   });
+
+  it('force 支持多条规则，按顺序命中第一条匹配的', () => {
+    const { config: cfgRaw, warnings } = parseThemeConfig(
+      wrap([
+        {
+          id: 'style',
+          type: 'select',
+          title: 'style',
+          default: 'chrome',
+          options: [
+            { value: 'chrome', label: 'c' },
+            { value: 'classic', label: 'k' },
+            { value: 'silk', label: 's' },
+          ],
+          force: [
+            { value: 'classic', when: { 'env.toolbarMerge': false } },
+            { value: 'silk', when: { 'env.themeMode': 'dark' } },
+          ],
+          apply: { kind: 'attribute', name: 'data-style' },
+        },
+      ])
+    );
+    expect(warnings).toEqual([]);
+    const cfg = cfgRaw!;
+    const item = allItems(cfg)[0];
+    expect(forcedValue(item, cfg, {}, { 'env.toolbarMerge': false, 'env.themeMode': 'dark' })).toBe('classic');
+    expect(forcedValue(item, cfg, {}, { 'env.toolbarMerge': true, 'env.themeMode': 'dark' })).toBe('silk');
+    expect(forcedValue(item, cfg, {}, { 'env.toolbarMerge': true, 'env.themeMode': 'light' })).toBeUndefined();
+  });
 });
 
 describe('isVisible', () => {

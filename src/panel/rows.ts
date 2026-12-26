@@ -70,7 +70,8 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
       entry.row.classList.toggle('fn__none', !visible);
 
       // 内嵌风格时仍需通过种子行打开浮层来解除锁定。
-      const embeddedScheme = entry.item.apply?.kind === 'palette' && entry.item.apply.schemePlacement === 'picker';
+      const rule = entry.item.apply;
+      const embeddedScheme = rule?.kind === 'palette' && !!rule.schemeFrom && embeddedIds.has(rule.schemeFrom);
       const match =
         visible && !embeddedScheme ? disabledReason(entry.item, options.config, values, currentEnv) : undefined;
       const disabled = !embeddedScheme && (match !== undefined || forced !== undefined);
@@ -241,7 +242,6 @@ function createColor(
       const { values, env } = readContext();
       if (schemeItem?.type !== 'select') return;
       const value = String(effectiveValue(schemeItem, config, values, env));
-      if (rule.schemePlacement !== 'picker') return { value };
       const disabled = disabledReason(schemeItem, config, values, env);
       const locked = disabledReason(item, config, values, env);
       return {
@@ -254,7 +254,7 @@ function createColor(
       };
     };
     let schemePicker: ColorPickerSchemePicker | undefined;
-    if (rule.schemePlacement === 'picker' && schemeItem?.type === 'select') {
+    if (schemeItem?.type === 'select') {
       schemePicker = {
         title: resolveText(schemeItem.title, lang, config.texts),
         options: schemeItem.options.map((option) => ({

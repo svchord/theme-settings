@@ -2,7 +2,6 @@ import { findItem } from '../config/items';
 import { resolveValue } from '../apply/values';
 import { baseItemIds, mergeConfigs } from '../config/merge';
 import type { LoadResult, SettingValue, SettingValues, ThemeConfig } from '../config/types';
-import { migrateColorScheme } from '../features/m3-scheme';
 import { BASE_NAMESPACE, themeValues, withStoreLock, type Store } from '../store';
 import { withTimeout } from '../timeout';
 
@@ -227,13 +226,8 @@ export class ThemeSession {
   }
 
   private snapshot(): Store {
-    // 保存前主题可能已切换或重载。旧版 auto 取决于编辑时的配色规则和写入前的磁盘种子。
-    let next = this.store;
-    if (this.themeName && !this.pending.has(this.themeName)) {
-      next = migrateColorScheme(next, this.themeName, this.config);
-    }
-    for (const [bucket, { config, values }] of this.pending) {
-      if (bucket !== BASE_NAMESPACE) next = migrateColorScheme(next, bucket, config);
+    let next: Store = this.store;
+    for (const [bucket, { values }] of this.pending) {
       next = { ...next, [bucket]: { ...next[bucket], ...values } };
     }
     return next;

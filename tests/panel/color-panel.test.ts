@@ -441,6 +441,13 @@ describe('openColorPicker', () => {
     });
 
     const panel = document.querySelector<HTMLElement>('.theme-settings-color-panel')!;
+    expect(Array.from(panel.children).map((child) => child.className)).toEqual([
+      'theme-settings-color-panel__scheme-section',
+      'theme-settings-color-panel__sliders',
+      'theme-settings-color-panel__hero',
+      'theme-settings-color-panel__swatch-row',
+      'theme-settings-color-panel__actions',
+    ]);
     const trigger = panel.querySelector<HTMLButtonElement>('.theme-settings-color-panel__select-trigger')!;
     expect(trigger.textContent).toContain('Google 官方蓝');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -466,7 +473,7 @@ describe('openColorPicker', () => {
     expect(
       Array.from(menu.querySelectorAll('.theme-settings-color-panel__menu-group-label')).map((el) => el.textContent)
     ).toEqual(['跟随色相', '预设']);
-    // M3 Expressive DropdownMenuPopup：每个分组是独立卡片，组内选项按首/尾/唯一取 12/4 圆角，勾选槽在 leading。
+    // M3 Expressive DropdownMenuPopup：每个分组是独立卡片，未选中项 4dp 圆角、选中项 12dp 圆角，勾选槽在 leading。
     const groups = Array.from(menu.querySelectorAll<HTMLElement>('.theme-settings-color-panel__menu-group'));
     expect(groups.map((group) => getComputedStyle(group).borderRadius)).toEqual([
       '16px 16px 8px 8px',
@@ -474,11 +481,7 @@ describe('openColorPicker', () => {
     ]);
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
     expect(options.map((option) => option.dataset.value)).toEqual(['tonal-spot', 'expressive', 'gm3']);
-    expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual([
-      '12px 12px 4px 4px',
-      '4px 4px 12px 12px',
-      '12px',
-    ]);
+    expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual(['4px', '4px', '12px']);
     expect(
       options.every((option) => option.firstElementChild?.classList.contains('theme-settings-color-panel__menu-check'))
     ).toBe(true);
@@ -498,7 +501,9 @@ describe('openColorPicker', () => {
     expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__sliders')!.hidden).toBe(false);
     expect(panel.querySelector('.theme-settings-color-panel__hero-hex')?.textContent).toBe('#c85043');
     expect(panel.querySelector('.theme-settings-color-panel__hero-label')?.textContent).toBe('Seed color');
-    expect(panel.querySelector('.theme-settings-color-panel__hero-hue')?.textContent).toMatch(/^\d+°$/);
+    expect(panel.querySelector('.theme-settings-color-panel__hero-hue')).toBeNull();
+    expect(panel.querySelector('.theme-settings-color-panel__slider-value')?.textContent).toMatch(/^\d+°$/);
+    expect(panel.querySelector('.theme-settings-color-panel__hero')?.textContent).toBe('Seed color#c85043');
 
     // 只取色相：滑杆值规范化为固定彩度/明度的 hex，角色卡按该色相预览。
     const hue = sliders[0]!;
@@ -508,6 +513,9 @@ describe('openColorPicker', () => {
     expect(changes.at(-1)).not.toBe('#c85043');
     expect(changes.at(-1)).toMatch(/^#[0-9a-f]{6}$/);
     expect(hue.parentElement?.getAttribute('aria-label')).toContain('120°');
+    const hero = panel.querySelector<HTMLElement>('.theme-settings-color-panel__hero')!;
+    expect(hero.style.color).not.toBe('rgb(0, 0, 0)');
+    expect(hero.style.color).not.toBe('rgb(255, 255, 255)');
 
     // 白/黑/灰没有稳定色相，原生取色里选到近似灰时忽略，保持当前色相。
     const nativeColor = panel.querySelector<HTMLInputElement>('input[type=color]')!;
@@ -588,11 +596,13 @@ describe('openColorPicker', () => {
     expect(document.activeElement).toBe(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
-    // Tab 关闭菜单并从触发按钮继续移交给下一个可用控件。
+    // Tab 关闭菜单并从触发按钮继续移交给下一个可用控件（现在是色相滑杆，再到原生取色 input）。
     trigger.click();
     expect(document.querySelector('.theme-settings-color-panel__menu')).not.toBeNull();
     key(document.activeElement!, 'Tab');
     expect(document.querySelector('.theme-settings-color-panel__menu')).toBeNull();
+    expect(document.activeElement).toBe(panel.querySelector('.theme-settings-color-panel__sliders input[type=range]'));
+    key(document.activeElement!, 'Tab');
     expect(document.activeElement).toBe(panel.querySelector('.theme-settings-color-panel__hero input[type=color]'));
 
     // 点击浮层内其它控件（不在触发按钮/菜单内）会先收起菜单但不关闭浮层。

@@ -54,8 +54,9 @@ const PALETTE_ICON =
 const CHEVRON_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
 // 2025 四变体只读种子色相；规范化 hex 只作色相载体，固定彩度/明度避免灰白黑色相漂移。
+// tone 45 让 Hero 文字取 tone 98 时仍有 5:1 以上对比度，不落入纯黑/白兜底。
 const HUE_SEED_CHROMA = 60;
-const HUE_SEED_TONE = 50;
+const HUE_SEED_TONE = 45;
 const ACHROMATIC_THRESHOLD = 4;
 
 function hexFromHct(hue: number, chroma: number, tone: number): string {
@@ -136,7 +137,6 @@ export function openColorPicker(options: ColorPickerOptions): void {
   panel.setAttribute('aria-label', options.title);
 
   const hueOnly = Boolean(options.schemePicker);
-  if (hueOnly) panel.dataset.hueOnly = 'true';
   const seedLabel = text('settings.color.seed', 'Seed color');
   let schemeValue = '';
   let locked = false;
@@ -153,11 +153,9 @@ export function openColorPicker(options: ColorPickerOptions): void {
   const heroLabel = document.createElement('span');
   heroLabel.className = `${PANEL_CLASS}__hero-label`;
   heroLabel.textContent = hueOnly ? seedLabel : options.title;
-  const heroHue = document.createElement('span');
-  heroHue.className = `${PANEL_CLASS}__hero-hue`;
   const hexText = document.createElement('span');
   hexText.className = `${PANEL_CLASS}__hero-hex`;
-  heroTxt.append(heroLabel, heroHue, hexText);
+  heroTxt.append(heroLabel, hexText);
 
   const heroIcon = document.createElement('div');
   heroIcon.className = `${PANEL_CLASS}__hero-icon`;
@@ -269,12 +267,11 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   actions.append(reset, done);
   if (schemeSection) panel.append(schemeSection);
-  panel.append(hero);
   if (schemeSection) {
-    // 内嵌风格：先选方案，再调种子色（Hero + 滑杆），最后看角色预览。
-    panel.append(sliders, swatchRow);
+    // 内嵌风格：先选方案和调整色相，再看种子色与角色预览，最后确认。
+    panel.append(sliders, hero, swatchRow);
   } else {
-    panel.append(swatchRow, sliders);
+    panel.append(hero, swatchRow, sliders);
   }
   panel.append(actions);
 
@@ -364,10 +361,6 @@ export function openColorPicker(options: ColorPickerOptions): void {
   };
 
   const paint = () => {
-    if (hueOnly) {
-      const hueLabel = `${Math.round(hue)}°`;
-      if (heroHue.textContent !== hueLabel) heroHue.textContent = hueLabel;
-    }
     if (hexText.textContent !== value) hexText.textContent = value;
     if (locked) {
       if (lastHeroBg !== '') {

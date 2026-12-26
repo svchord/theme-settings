@@ -165,7 +165,7 @@ function mountResponsive(options: { leftFloating?: boolean; rightFloating?: bool
   return { left, right, leftEl, rightEl, center, leftAnimate, rightAnimate, centerAnimate, state, control };
 }
 
-it('固定侧窗优先使用布局时序', async () => {
+it('固定侧窗使用布局时序，旧 --ts-dock-resize-* 不再生效', async () => {
   const { el, dock, animate } = mountDock();
   el.style.setProperty('--ts-dock-resize-duration', '90ms');
   el.style.setProperty('--ts-dock-resize-easing', 'ease-in');

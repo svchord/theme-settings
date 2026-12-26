@@ -184,7 +184,7 @@ describe('createSettingRows', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['colorScheme', 'indirect'])('种子显隐依赖风格时保留独立入口，依赖 %s', (id) => {
+  it.each(['colorScheme', 'indirect'])('种子显隐依赖风格时不能内嵌，保留独立入口，依赖 %s', (id) => {
     const [seed, style] = parseThemeConfig(themeFixture).config!.tabs[0].groups[0].items;
     const { config, warnings } = parseThemeConfig(
       wrap([
@@ -194,7 +194,8 @@ describe('createSettingRows', () => {
       ])
     );
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('恢复独立设置行');
+    expect(warnings[0]).toContain('schemeFrom');
+    expect(allItems(config!)[0].apply).not.toHaveProperty('schemeFrom');
     const rows = createSettingRows({
       config: config!,
       items: allItems(config!),
@@ -269,12 +270,12 @@ describe('createSettingRows', () => {
       colorScheme: change === 'lock' ? 'gm3' : 'expressive',
     });
     const hex = document.querySelector('.theme-settings-color-panel__hero-hex')!.textContent;
-    expect(hex).toBe(change === 'lock' ? '#0b57d0' : change === 'seed' ? '#654321' : '#c55522');
+    expect(hex).toBe(change === 'lock' ? '#0b57d0' : change === 'seed' ? '#654321' : '#b44916');
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
     if (change === 'style') {
-      expect(onChange).toHaveBeenCalledExactlyOnceWith('seed', '#c55522');
+      expect(onChange).toHaveBeenCalledExactlyOnceWith('seed', '#b44916');
       expect(document.querySelector<HTMLElement>('[data-role=primary]')!.title).toBe(
-        m3SchemeRoles('#c55522', 'expressive', false).primary
+        m3SchemeRoles('#b44916', 'expressive', false).primary
       );
     } else expect(onChange).not.toHaveBeenCalled();
   });
@@ -326,7 +327,7 @@ describe('createSettingRows', () => {
           type: 'color',
           title: 'Seed',
           default: '#123456',
-          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'scheme', schemePlacement: 'picker' },
+          apply: { kind: 'palette', generator: 'm3', schemeFrom: 'scheme' },
         },
       ])
     );
@@ -450,7 +451,7 @@ describe('createSettingRows', () => {
     });
     // 模拟 session.setValue 不可变替换 values 后同步行状态
     handle.update({ ...initialValues, colorScheme: 'expressive' });
-    handle.elements[1].querySelector('button')!.click();
+    handle.elements[0].querySelector('button')!.click();
     const primary = document.querySelector<HTMLElement>(
       '.theme-settings-color-panel__swatch-card[data-role="primary"]'
     )!;

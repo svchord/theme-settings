@@ -9,7 +9,6 @@ import {
   argbFromHex,
   hexFromArgb,
 } from '@material/material-color-utilities';
-import { normalizeVariant } from './m3-scheme';
 import type { PaletteExtension } from '../apply/types';
 
 const DEFAULT_TONES = [0, 4, 6, 10, 12, 17, 20, 22, 24, 30, 40, 50, 60, 70, 80, 87, 90, 92, 94, 95, 96, 98, 99, 100];
@@ -19,7 +18,7 @@ const MAX_CACHE = 64;
 
 const cache = new Map<string, string>();
 
-// 未声明 schemeFrom 的旧主题只消费原始色阶。
+// 未声明 schemeFrom 的调色板只消费原始色阶。
 export function m3PaletteCss(seed: string, tones: readonly number[] = DEFAULT_TONES): string {
   const key = seed.toLowerCase() + '|' + tones.join(',');
   const cached = cache.get(key);
@@ -104,6 +103,113 @@ const ROLES = [
   'tertiaryFixedDim',
 ] as const;
 
+type ColorRole = (typeof ROLES)[number];
+
+// Figma Material 3 Design Kit `M3` 集合的 Light / Dark 基线值（不含已弃用的 Surface Tint）。
+// MCU 0.4.0 的 2021 与 2025 规范都生成不出这组基线紫，按 Figma 数据静态固化。
+const BASELINE_COLORS: Record<'light' | 'dark', Record<ColorRole, string>> = {
+  light: {
+    background: '#fef7ff',
+    error: '#b3261e',
+    errorContainer: '#f9dedc',
+    inverseOnSurface: '#f5eff7',
+    inversePrimary: '#d0bcff',
+    inverseSurface: '#322f35',
+    onBackground: '#1d1b20',
+    onError: '#ffffff',
+    onErrorContainer: '#852221',
+    onPrimary: '#ffffff',
+    onPrimaryContainer: '#4f378a',
+    onPrimaryFixed: '#21005d',
+    onPrimaryFixedVariant: '#4f378b',
+    onSecondary: '#ffffff',
+    onSecondaryContainer: '#4a4459',
+    onSecondaryFixed: '#1d192b',
+    onSecondaryFixedVariant: '#4a4458',
+    onSurface: '#1d1b20',
+    onSurfaceVariant: '#49454f',
+    onTertiary: '#ffffff',
+    onTertiaryContainer: '#633b48',
+    onTertiaryFixed: '#31111d',
+    onTertiaryFixedVariant: '#633b48',
+    outline: '#79747e',
+    outlineVariant: '#cac4d0',
+    primary: '#6750a4',
+    primaryContainer: '#eaddff',
+    primaryFixed: '#eaddff',
+    primaryFixedDim: '#d0bcff',
+    scrim: '#000000',
+    secondary: '#625b71',
+    secondaryContainer: '#e8def8',
+    secondaryFixed: '#e8def8',
+    secondaryFixedDim: '#ccc2dc',
+    shadow: '#000000',
+    surface: '#fef7ff',
+    surfaceBright: '#fef7ff',
+    surfaceContainer: '#f3edf7',
+    surfaceContainerHigh: '#ece6f0',
+    surfaceContainerHighest: '#e6e0e9',
+    surfaceContainerLow: '#f7f2fa',
+    surfaceContainerLowest: '#ffffff',
+    surfaceDim: '#ded8e1',
+    surfaceVariant: '#e7e0ec',
+    tertiary: '#7d5260',
+    tertiaryContainer: '#ffd8e4',
+    tertiaryFixed: '#ffd8e4',
+    tertiaryFixedDim: '#efb8c8',
+  },
+  dark: {
+    background: '#141218',
+    error: '#f2b8b5',
+    errorContainer: '#8c1d18',
+    inverseOnSurface: '#322f35',
+    inversePrimary: '#6750a4',
+    inverseSurface: '#e6e0e9',
+    onBackground: '#e6e0e9',
+    onError: '#601410',
+    onErrorContainer: '#f9dedc',
+    onPrimary: '#381e72',
+    onPrimaryContainer: '#eaddff',
+    onPrimaryFixed: '#21005d',
+    onPrimaryFixedVariant: '#4f378b',
+    onSecondary: '#332d41',
+    onSecondaryContainer: '#e8def8',
+    onSecondaryFixed: '#1d192b',
+    onSecondaryFixedVariant: '#4a4458',
+    onSurface: '#e6e0e9',
+    onSurfaceVariant: '#cac4d0',
+    onTertiary: '#492532',
+    onTertiaryContainer: '#ffd8e4',
+    onTertiaryFixed: '#31111d',
+    onTertiaryFixedVariant: '#633b48',
+    outline: '#938f99',
+    outlineVariant: '#49454f',
+    primary: '#d0bcff',
+    primaryContainer: '#4f378b',
+    primaryFixed: '#eaddff',
+    primaryFixedDim: '#d0bcff',
+    scrim: '#000000',
+    secondary: '#ccc2dc',
+    secondaryContainer: '#4a4458',
+    secondaryFixed: '#e8def8',
+    secondaryFixedDim: '#ccc2dc',
+    shadow: '#000000',
+    surface: '#141218',
+    surfaceBright: '#3b383e',
+    surfaceContainer: '#211f26',
+    surfaceContainerHigh: '#2b2930',
+    surfaceContainerHighest: '#36343b',
+    surfaceContainerLow: '#1d1b20',
+    surfaceContainerLowest: '#0f0d13',
+    surfaceDim: '#141218',
+    surfaceVariant: '#49454f',
+    tertiary: '#efb8c8',
+    tertiaryContainer: '#633b48',
+    tertiaryFixed: '#ffd8e4',
+    tertiaryFixedDim: '#efb8c8',
+  },
+};
+
 // MCU 0.4.0 只有这四个变体支持 2025 规范；平台与对比度使用规范默认值（phone / 0）。
 const schemes = new Map<string, typeof SchemeTonalSpot>([
   ['tonal-spot', SchemeTonalSpot],
@@ -132,12 +238,22 @@ function getScheme(seed: string, variant: string, dark: boolean) {
 export function m3RoleCss(seed: string, variant: string, dark: boolean): string {
   // gm3 是主题内置静态预设，不生成任何动态角色变量，避免覆盖主题默认配色。
   if (variant === 'gm3') return '';
-  const normalized = normalizeVariant(variant);
-  const key = `roles|${schemeKey(seed, normalized, dark)}`;
+  if (variant === 'baseline') {
+    const key = `roles|baseline|${dark}`;
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    const colors = BASELINE_COLORS[dark ? 'dark' : 'light'];
+    const css = ROLES.map((role) => {
+      const name = role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+      return `--md-sys-color-${name}: ${colors[role]};`;
+    });
+    return remember(cache, key, css.join(' '));
+  }
+  const key = `roles|${schemeKey(seed, variant, dark)}`;
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
 
-  const scheme = getScheme(seed, normalized, dark);
+  const scheme = getScheme(seed, variant, dark);
   const css = ROLES.map((role) => {
     const name = role.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
     return `--md-sys-color-${name}: ${hexFromArgb(scheme[role])};`;
@@ -188,6 +304,23 @@ const GM3_ROLES: Record<'light' | 'dark', M3SchemeRoles> = {
   },
 };
 
+function baselineRoles(dark: boolean): M3SchemeRoles {
+  const colors = BASELINE_COLORS[dark ? 'dark' : 'light'];
+  return {
+    primary: colors.primary,
+    onPrimary: colors.onPrimary,
+    secondary: colors.secondary,
+    onSecondary: colors.onSecondary,
+    tertiary: colors.tertiary,
+    onTertiary: colors.onTertiary,
+    surfaceContainerLow: colors.surfaceContainerLow,
+    tertiaryContainer: colors.tertiaryContainer,
+    onTertiaryContainer: colors.onTertiaryContainer,
+  };
+}
+
+const BASELINE_ROLES = { light: baselineRoles(false), dark: baselineRoles(true) };
+
 const onSeedCache = new Map<string, string>();
 
 function wcagLuminance(hex: string): number {
@@ -199,7 +332,7 @@ function wcagLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-// 浮层的 12px 小字需要 4.5 对比度，色相滑杆固定的 tone 50 恰好落在两档都不够的区间。
+// 浮层的 12px 小字需要 4.5 对比度，优先取种子色调的 tone 20 / 98，两者都不够时退回纯黑或纯白。
 export function onSeedTextColor(hex: string): string {
   const key = hex.toLowerCase();
   const cached = onSeedCache.get(key);
@@ -219,11 +352,12 @@ export function onSeedTextColor(hex: string): string {
 /** 取色面板内的色板预览：与实际注入的 scheme 同源，避免预览色和生效色两套算法。 */
 export function m3SchemeRoles(seed: string, variant: string | undefined, dark: boolean): M3SchemeRoles {
   if (variant === 'gm3') return GM3_ROLES[dark ? 'dark' : 'light'];
-  const normalized = normalizeVariant(variant);
-  const key = `preview|${schemeKey(seed, normalized, dark)}`;
+  if (variant === 'baseline') return BASELINE_ROLES[dark ? 'dark' : 'light'];
+  const selected = variant ?? 'tonal-spot';
+  const key = `preview|${schemeKey(seed, selected, dark)}`;
   const cached = previewCache.get(key);
   if (cached) return cached;
-  const scheme = getScheme(seed, normalized, dark);
+  const scheme = getScheme(seed, selected, dark);
   const roles: M3SchemeRoles = {
     primary: hexFromArgb(scheme.primary),
     onPrimary: hexFromArgb(scheme.onPrimary),

@@ -15,18 +15,22 @@ export type DomApplyRule = ({ kind: 'attribute' } | { kind: 'class' } | { kind: 
 export interface PaletteApplyRule {
   kind: 'palette';
   generator: string;
-  schemeFrom?: string;
   /**
-   * 默认 row：配色风格项单独成行；picker：并入取色浮层。
-   * picker 下种子的 disabledWhen / force 由浮层接管，设置行本身不再禁用。
+   * 提供配色风格的 select 设置项 ID；该下拉项并入取色浮层，不再单独成行，
+   * 种子的 disabledWhen / force 由浮层接管，设置行本身不再禁用。
    */
-  schemePlacement?: 'row' | 'picker';
+  schemeFrom?: string;
   tones?: number[];
 }
 
 export type ApplyRule = DomApplyRule | PaletteApplyRule;
 
 export type ConditionMap = Record<string, SettingValue | SettingValue[]>;
+
+export interface ForceRule {
+  value: SettingValue;
+  when: ConditionMap;
+}
 
 interface ItemFields {
   id: string;
@@ -41,8 +45,11 @@ interface ItemFields {
     when: ConditionMap;
     reason: I18nText;
   }>;
-  /** 条件成立时强制使用这个值（不写回存储，条件消失后恢复原选择）。 */
-  force?: { value: SettingValue; when: ConditionMap };
+  /**
+   * 条件成立时强制使用这个值（不写回存储，条件消失后恢复原选择）。
+   * 可声明多条规则按顺序匹配第一条命中的，用于同一项在不同条件下锁定为不同值。
+   */
+  force?: ForceRule | ForceRule[];
 }
 
 export type ConfigItem = ItemFields &
