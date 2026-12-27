@@ -1,5 +1,6 @@
-/* M3 Expressive Select：field（Figma 56dp 容器，含 16dp label 行）与 compact（去掉 label 行后的 40dp，
-   所有平台统一）两种场景共用同一套菜单；宿主 input[data-menu] 触发字段复用 compact 的无 label 外观。 */
+/* M3 Expressive Select：field（Figma 56dp 容器，含 16dp label 行）与 compact（默认桌面按 ChromeOS
+   36px / 8px 圆角 / 13-20 字；移动端保持 Figma 40px / 12px 圆角 / 16-24 字）两种场景共用同一套菜单；
+   宿主 input[data-menu] 触发字段复用 compact 的无 label 外观。 */
 .theme-select-native {
   display: none !important;
 }
@@ -83,20 +84,28 @@
 
 .theme-select-trigger--compact {
   min-width: 0;
-  height: 40px;
+  height: 36px;
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   background: var(--theme-select-surface);
   color: var(--theme-select-on-surface);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
+body:is(.body--android, .body--ios, .body--harmony) .theme-select-trigger--compact {
+  height: 40px;
+  border-radius: 12px;
   font-size: 16px;
   line-height: 24px;
-  font-weight: 400;
   letter-spacing: 0.5px;
-  white-space: nowrap;
 }
 
 .theme-select-trigger--compact:enabled:hover {
@@ -264,8 +273,9 @@
    中间组 8dp；单组时整卡 16dp。组内容区上下 2dp、左右 0；标题最小高
    32dp、左右内距 16dp，与选项前导 20dp 勾选槽起点对齐；labelLarge 14/20 medium、字距 0.1px。
    选项触摸行高 48dp，外层上下各 2dp、左右各 4dp；内部 State Layer 高 44dp、四边内距 12dp，
-   前置 20dp 勾选槽 + 8dp 间距使文案左起 44dp；未选中与悬停胶囊 4dp 圆角，选中项 12dp 圆角 +
-   tertiary-container 底与 on-tertiary-container 前景。 */
+   前置 20dp 勾选槽 + 8dp 间距使文案左起 44dp；未选中与悬停胶囊移动端 8dp 圆角（比选中项 12dp
+   小一档），选中项 12dp 圆角 + tertiary-container 底与 on-tertiary-container 前景。桌面按 select
+   收起一档：分组卡片外圈 12dp / 内角 4dp，未选中 4dp、选中与边缘悬停 8dp。 */
 .theme-select-menu {
   --theme-select-menu-bg: var(--ts-select-surface-low, var(--b3-menu-background, var(--theme-select-surface)));
   --theme-select-group-bg: var(--ts-select-menu-group-bg, var(--theme-select-menu-bg));
@@ -346,7 +356,7 @@
   align-self: stretch;
   min-height: 48px;
   margin: 0 4px;
-  padding: 0 12px;
+  padding: 12px 12px;
   border: 0;
   border-radius: 4px;
   display: flex;
@@ -489,9 +499,9 @@
   border-radius: 16px;
   background: var(--theme-select-group-bg);
   box-shadow: var(
-    --ts-select-menu-shadow,
-    0 1px 3px 0 color-mix(in oklab, black 30%, transparent),
-    0 4px 8px 3px color-mix(in oklab, black 15%, transparent)
+    --ts-select-group-shadow,
+    0 1px 2px 0 color-mix(in oklab, black 30%, transparent),
+    0 2px 6px 2px color-mix(in oklab, black 15%, transparent)
   );
   overflow: hidden;
 
@@ -567,10 +577,12 @@
   .b3-list-item {
     position: relative;
     isolation: isolate;
-    height: 48px;
+    /* 宿主字体行带固定 height（content-box），不改成 border-box 会被 padding 撑到 52px。 */
+    box-sizing: border-box;
+    height: auto;
     min-height: 48px;
     margin: 0 4px;
-    padding: 0 12px 0 40px;
+    padding: 12px 12px 12px 40px;
     border-radius: 4px;
     background: transparent;
     color: var(--theme-select-on-surface);
@@ -654,6 +666,112 @@
       color: inherit;
       opacity: 1;
       visibility: visible;
+    }
+  }
+}
+
+/* 桌面端尺寸：菜单项按 ChromeOS select 的 36px 高与 8px 垂直 padding 对齐，最低高度不写死；
+   字体搜索菜单沿用 270px 总高上限，字号统一 13/20；圆角、水平内距、状态层和分组卡片继续沿用 Figma / Compose 规格。 */
+body:is(.body--windows, .body--linux, .body--mac) {
+  .theme-select-menu {
+    font-size: 13px;
+    line-height: 20px;
+
+    .theme-select-menu__group {
+      border-radius: 4px;
+
+      &:first-child:not(:only-child) {
+        border-radius: 12px 12px 4px 4px;
+      }
+
+      &:last-child:not(:only-child) {
+        border-radius: 4px 4px 12px 12px;
+      }
+
+      &:only-child {
+        border-radius: 12px;
+      }
+    }
+
+    .theme-select-menu__item {
+      border-radius: 4px;
+    }
+
+    > .theme-select-menu__group
+      > .theme-select-menu__item:first-of-type:not([aria-selected='true']):is(:hover, :active)::before {
+      border-radius: 8px 8px 4px 4px;
+    }
+
+    > .theme-select-menu__group
+      > .theme-select-menu__item:last-of-type:not([aria-selected='true']):is(:hover, :active)::before {
+      border-radius: 4px 4px 8px 8px;
+    }
+
+    > .theme-select-menu__group
+      > .theme-select-menu__item:first-of-type:last-of-type:not([aria-selected='true']):is(:hover, :active)::before {
+      border-radius: 8px;
+    }
+
+    .theme-select-menu__item[aria-selected='true'] {
+      border-radius: 8px;
+    }
+  }
+
+  .theme-select-menu__group-label,
+  .theme-select-menu__item {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .theme-select-menu__item {
+    min-height: 36px;
+    padding: 8px 12px;
+  }
+
+  .b3-menu.theme-select-host-menu {
+    font-size: 13px;
+    line-height: 20px;
+    border-radius: 12px;
+
+    &:not(.b3-menu--fullscreen) {
+      max-height: min(270px, calc(var(--theme-select-host-menu-max-height, 276px) + 4px));
+
+      .b3-menu__items {
+        max-height: min(266px, var(--theme-select-host-menu-max-height, 276px)) !important;
+      }
+    }
+
+    .theme-select-host-empty,
+    .b3-list-item,
+    .b3-list-item .b3-menu__label {
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    .theme-select-host-empty {
+      min-height: 36px;
+    }
+
+    .b3-list-item {
+      min-height: 36px;
+      padding: 8px 12px 8px 40px;
+      border-radius: 4px;
+
+      &.theme-select-host-first:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+        border-radius: 8px 8px 4px 4px;
+      }
+
+      &.theme-select-host-last:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+        border-radius: 4px 4px 8px 8px;
+      }
+
+      &.theme-select-host-first.theme-select-host-last:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+        border-radius: 8px;
+      }
+
+      &:has(.b3-menu__checked) {
+        border-radius: 8px;
+      }
     }
   }
 }

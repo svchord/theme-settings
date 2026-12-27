@@ -41,6 +41,7 @@ describe('select component', () => {
   afterEach(() => {
     for (const handle of handles.splice(0)) handle.destroy();
     disposables.clear();
+    document.body.className = '';
     document.body.replaceChildren();
     vi.restoreAllMocks();
   });
@@ -111,6 +112,34 @@ describe('select component', () => {
     expect(handle.trigger.querySelector('.theme-select-trigger__value')?.textContent).toBe('表现力');
   });
 
+  it('菜单圆角以 select 为基准分档：未选中 < 选中 < 菜单，桌面与移动端各一档', () => {
+    const handle = mountHandle({
+      variant: 'field',
+      label: '配色风格',
+      value: 'a',
+      options: [
+        { value: 'a', label: 'A', group: '分组' },
+        { value: 'b', label: 'B', group: '分组' },
+      ],
+      onChange: vi.fn(),
+    });
+    document.body.append(handle.trigger);
+    handle.trigger.click();
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    const group = menu.querySelector<HTMLElement>('.theme-select-menu__group')!;
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+
+    // jsdom 默认无平台类，按移动端档位解析：Figma 普通/分组菜单未选中项保持 4px。
+    expect(getComputedStyle(group).borderRadius).toBe('16px');
+    expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual(['12px', '4px']);
+    expect(getComputedStyle(options[0]!).minHeight).toBe('48px');
+
+    document.body.className = 'body--windows';
+    expect(getComputedStyle(group).borderRadius).toBe('12px');
+    expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual(['8px', '4px']);
+    expect(getComputedStyle(options[0]!).minHeight).toBe('36px');
+  });
+
   it('compact 场景同步 value、disabled、hidden 与动态 options，菜单主题可刷新', () => {
     const changes: string[] = [];
     let selectedBg = '#ffd8e4';
@@ -132,6 +161,17 @@ describe('select component', () => {
     expect(handle.trigger.className).toContain('fn__size200');
     expect(handle.trigger.getAttribute('aria-label')).toBe('样式');
     expect(handle.trigger.textContent).toBe('A');
+
+    document.body.className = 'body--windows';
+    expect(getComputedStyle(handle.trigger).paddingLeft).toBe('16px');
+    expect(getComputedStyle(handle.trigger).paddingRight).toBe('16px');
+    expect(getComputedStyle(handle.trigger).height).toBe('36px');
+    expect(getComputedStyle(handle.trigger).borderRadius).toBe('8px');
+    const arrow = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    expect(getComputedStyle(arrow).width).toBe('24px');
+    expect(getComputedStyle(arrow).height).toBe('24px');
+    expect(getComputedStyle(arrow.querySelector<SVGElement>('svg')!).display).not.toBe('none');
+    document.body.className = '';
 
     handle.trigger.click();
     const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
@@ -289,6 +329,13 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(wrapper.querySelector('.theme-select-trigger__arrow svg')).not.toBeNull();
     expect(input.value).toBe('HarmonyOS Sans SC');
     expect(document.querySelectorAll('.theme-select-host-field')).toHaveLength(1);
+    document.body.className = 'body--windows';
+    expect(getComputedStyle(input).paddingRight).toBe('56px');
+    const hostArrow = wrapper.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    expect(getComputedStyle(hostArrow).width).toBe('24px');
+    expect(getComputedStyle(hostArrow).height).toBe('24px');
+    expect(getComputedStyle(hostArrow.querySelector<SVGElement>('svg')!).display).not.toBe('none');
+    document.body.className = '';
 
     const skipped = document.querySelector<HTMLInputElement>('[data-theme-select-skip]')!;
     expect(skipped.parentElement).toBe(document.body);
