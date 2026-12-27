@@ -112,6 +112,32 @@ describe('select component', () => {
     expect(handle.trigger.querySelector('.theme-select-trigger__value')?.textContent).toBe('表现力');
   });
 
+  it('field 排版移动端保持 Figma 16/24 与 11/16，桌面端值对齐普通 select 13/20、label 小一档 10/14', () => {
+    const handle = mountHandle({
+      variant: 'field',
+      label: '配色风格',
+      value: 'tonal-spot',
+      options: [{ value: 'tonal-spot', label: '柔和' }],
+      onChange: vi.fn(),
+    });
+    document.body.append(handle.trigger);
+    const label = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__label')!;
+    const value = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__value')!;
+
+    expect(getComputedStyle(label).fontSize).toBe('11px');
+    expect(getComputedStyle(label).lineHeight).toBe('16px');
+    expect(getComputedStyle(value).fontSize).toBe('16px');
+    expect(getComputedStyle(value).lineHeight).toBe('24px');
+    expect(getComputedStyle(handle.trigger).minHeight).toBe('56px');
+
+    document.body.className = 'body--windows';
+    expect(getComputedStyle(label).fontSize).toBe('10px');
+    expect(getComputedStyle(label).lineHeight).toBe('14px');
+    expect(getComputedStyle(value).fontSize).toBe('13px');
+    expect(getComputedStyle(value).lineHeight).toBe('20px');
+    expect(getComputedStyle(handle.trigger).minHeight).toBe('50px');
+  });
+
   it('菜单圆角以 select 为基准分档：未选中 < 选中 < 菜单，桌面与移动端各一档', () => {
     const handle = mountHandle({
       variant: 'field',
@@ -1072,23 +1098,25 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     const rows = Array.from(menu.querySelectorAll<HTMLElement>('.b3-list-item'));
     const checked = rows.find((row) => row.querySelector('.b3-menu__checked'))!;
     const unchecked = rows.find((row) => !row.querySelector('.b3-menu__checked'))!;
-    // 宿主勾选图标保留用于状态判断但视觉隐藏；选中项用行内 padding-left 40 + ::after 绘制图标，未选中不占槽。
+    // 宿主勾选图标保留用于状态判断但视觉隐藏；选中项用前导槽 28px（行内 padding-left 12+28）+ ::after 裁切图标，未选中不占槽。
+    const checkSlot = (row: HTMLElement) =>
+      getComputedStyle(row).getPropertyValue('--theme-select-host-check-slot').trim();
     expect(getComputedStyle(checked.querySelector('.b3-menu__checked')!).display).toBe('none');
-    expect(getComputedStyle(checked).paddingLeft).toBe('40px');
-    expect(getComputedStyle(unchecked).paddingLeft).toBe('12px');
+    expect(checkSlot(checked)).toBe('28px');
+    expect(checkSlot(unchecked)).toBe('0px');
     expect(getComputedStyle(checked).paddingTop).toBe('12px');
     expect(getComputedStyle(unchecked).paddingTop).toBe('12px');
 
-    // 宿主勾选/取消时会增删自己的 .b3-menu__checked；行内 padding 与图标随 :has 状态反向切换。
+    // 宿主勾选/取消时会增删自己的 .b3-menu__checked；前导槽与图标随状态反向切换。
     checked.querySelector('.b3-menu__checked')!.remove();
     unchecked.insertAdjacentHTML('beforeend', '<svg class="b3-menu__checked"></svg>');
     await waitForSync();
-    expect(getComputedStyle(checked).paddingLeft).toBe('12px');
-    expect(getComputedStyle(unchecked).paddingLeft).toBe('40px');
+    expect(checkSlot(checked)).toBe('0px');
+    expect(checkSlot(unchecked)).toBe('28px');
 
     document.body.className = 'body--windows';
-    expect(getComputedStyle(checked).paddingLeft).toBe('12px');
-    expect(getComputedStyle(unchecked).paddingLeft).toBe('40px');
+    expect(checkSlot(checked)).toBe('0px');
+    expect(checkSlot(unchecked)).toBe('28px');
     expect(getComputedStyle(checked).paddingTop).toBe('8px');
     expect(getComputedStyle(unchecked).paddingTop).toBe('8px');
     document.body.className = '';

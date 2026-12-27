@@ -5,6 +5,14 @@
   display: none !important;
 }
 
+/* Compose shrinkHorizontally 会把弹簧负向过冲压回 0；CSS 直接过渡 padding-left 会越过静止内距，
+   注册长度属性配合 max() 才能在收起时同样把过冲钳住。 */
+@property --theme-select-host-check-slot {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 .theme-select-trigger,
 .theme-select-menu,
 .theme-select-host-menu,
@@ -616,6 +624,7 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
   }
 
   .b3-list-item {
+    --theme-select-host-check-slot: 0px;
     position: relative;
     isolation: isolate;
     /* 勾选槽宽度动画只重排当前行，避免字体列表很长时每帧重排整个列表。 */
@@ -626,6 +635,7 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
     min-height: 48px;
     margin: 0 4px;
     padding: 12px;
+    padding-left: calc(12px + max(0px, var(--theme-select-host-check-slot)));
     border-radius: 4px;
     background: transparent;
     color: var(--theme-select-on-surface);
@@ -671,18 +681,19 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
       position: absolute;
       left: 12px;
       top: 50%;
-      width: 20px;
+      /* 前导槽同步裁切图标：图标宽度最多 20px，余下 8px 留给文案间距。 */
+      width: clamp(0px, var(--theme-select-host-check-slot), 20px);
       height: 20px;
       margin-top: -10px;
       background: currentColor;
-      -webkit-mask: var(--theme-select-check-mask) center / contain no-repeat;
-      mask: var(--theme-select-check-mask) center / contain no-repeat;
+      -webkit-mask: var(--theme-select-check-mask) left center / 20px 20px no-repeat;
+      mask: var(--theme-select-check-mask) left center / 20px 20px no-repeat;
       opacity: 0;
       pointer-events: none;
     }
 
     &.theme-select-host-selected {
-      padding-left: 40px;
+      --theme-select-host-check-slot: 28px;
       border-radius: 12px;
       color: var(--theme-select-selected-fg);
 
@@ -721,10 +732,10 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
     }
   }
 
-  /* 首帧后再启用勾选过渡；padding-left 的 FastSpatial 伸展配合 ::after 的 FastEffects 淡入淡出。 */
+  /* 首帧后再启用勾选过渡；前导槽的 FastSpatial 伸展配合 ::after 的 FastEffects 淡入淡出。 */
   &.theme-select-host-menu--ready .b3-list-item {
     transition:
-      padding-left var(--ts-motion-fast-spatial),
+      --theme-select-host-check-slot var(--ts-motion-fast-spatial),
       color var(--ts-motion-fast-effects);
 
     &::after {
@@ -734,8 +745,24 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
 }
 
 /* 桌面端尺寸：菜单项按 ChromeOS select 的 36px 高与 8px 垂直 padding 对齐，最低高度不写死；
-   字体搜索菜单沿用 270px 总高上限，字号统一 13/20；圆角、水平内距、状态层和分组卡片继续沿用 Figma / Compose 规格。 */
+   字体搜索菜单沿用 270px 总高上限，字号统一 13/20；圆角、水平内距、状态层和分组卡片继续沿用 Figma / Compose 规格。
+   field 变体的桌面值对齐普通 select 的 13/20，内嵌 label 随之下调一档到 10/14；移动端仍按 Figma 的 16/24 与 11/16。
+   桌面高度按普通 select 36px 加 label 行高 14px 得 50px（内容 14+20、上下各 8px），移动端保持 Figma 56px。 */
 body:is(.body--windows, .body--linux, .body--mac) {
+  .theme-select-trigger--field {
+    min-height: 50px;
+
+    .theme-select-trigger__label {
+      font-size: 10px;
+      line-height: 14px;
+    }
+
+    .theme-select-trigger__value {
+      font-size: 13px;
+      line-height: 20px;
+    }
+  }
+
   .theme-select-menu {
     font-size: 13px;
     line-height: 20px;
@@ -818,6 +845,7 @@ body:is(.body--windows, .body--linux, .body--mac) {
     .b3-list-item {
       min-height: 36px;
       padding: 8px 12px;
+      padding-left: calc(12px + max(0px, var(--theme-select-host-check-slot)));
       border-radius: 4px;
 
       &.theme-select-host-first:not(.theme-select-host-selected):is(:hover, :active)::before {
@@ -833,7 +861,6 @@ body:is(.body--windows, .body--linux, .body--mac) {
       }
 
       &.theme-select-host-selected {
-        padding-left: 40px;
         border-radius: 8px;
       }
     }
