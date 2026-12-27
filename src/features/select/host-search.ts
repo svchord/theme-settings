@@ -64,6 +64,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   let empty: HTMLElement | null = null;
   let showAllFonts = false;
   let keyboardFocus = false;
+  let lastQueryKey: string | null = null;
   let readyFrame = 0;
 
   const isSheet = () => menu?.classList.contains('b3-menu--fullscreen');
@@ -75,10 +76,14 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   // 宿主原生筛选用 label.dataset.search（含 regular/standard 等多语言样式词），
   // 输入单个字母会命中大量无关字体；这里只按可见字体名重新过滤。
   const applyFontFilter = () => {
-    if (!list || !filter) return;
+    if (!list || !filter) return false;
     const query = filter.value.trim().toLowerCase();
     const codeFont = isCodeFontMenu();
+    // 普通字体菜单的可见性只由筛选词决定；勾选/取消仅改选中态时不必再扫 500+ 行。
+    if (!codeFont && query === lastQueryKey) return false;
+    lastQueryKey = codeFont ? null : query;
     let visibleCount = 0;
+    let changed = false;
     for (const row of Array.from(list.querySelectorAll<HTMLElement>('.b3-list-item'))) {
       const label = row.querySelector<HTMLElement>('.b3-menu__label');
       const name = (label?.dataset.name ?? label?.textContent ?? row.textContent ?? '').trim().toLowerCase();
@@ -86,10 +91,15 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
       const base =
         !codeFont || showAllFonts || Boolean(row.querySelector('.b3-menu__checked')) || MONOSPACE_SPACINGS.has(spacing);
       const visible = base && (!query || name.includes(query));
-      row.classList.toggle('fn__none', !visible);
+      const hidden = !visible;
+      if (row.classList.contains('fn__none') !== hidden) {
+        row.classList.toggle('fn__none', hidden);
+        changed = true;
+      }
       if (visible) visibleCount++;
     }
     empty?.classList.toggle('theme-select-host-empty--visible', visibleCount === 0);
+    return changed;
   };
   const setText = (value: string) => VALUE_DESCRIPTOR.set!.call(input, value);
   const editableValue = (value: string) => (value.trim() ? (/,\s*$/.test(value) ? value : `${value}, `) : '');
@@ -233,15 +243,19 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     filter?.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
   };
 
-  const syncFilter = () => {
+  const syncFilter = (initial = false) => {
     if (!filter) return;
-    filter.value = currentToken();
-    filter.dispatchEvent(new Event('input', { bubbles: true }));
-    applyFontFilter();
+    const nextValue = currentToken();
+    const filterChanged = filter.value !== nextValue;
+    if (filterChanged) {
+      filter.value = nextValue;
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const visibilityChanged = applyFontFilter();
     // 思源会自动聚焦第一条并保留原滚动位置，输入时应从结果开头重新浏览。
     clearMenuFocus();
-    markMenuEdges();
-    if (list) list.scrollTop = 0;
+    if (filterChanged || visibilityChanged || initial) markMenuEdges();
+    if (filterChanged && list) list.scrollTop = 0;
   };
 
   const handleInput = () => {
@@ -301,6 +315,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
       if (menu === openedMenu) openedMenu.classList.add(HOST_MENU_READY_CLASS);
     });
     showAllFonts = false;
+    lastQueryKey = null;
     if (list) {
       syncHostSelectedFromMarkers();
       focusObserver.observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -339,7 +354,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
         setText(editableValue(displayValue));
         moveCaretToEnd();
       }
-      syncFilter();
+      syncFilter(true);
       if (document.activeElement !== input) focusTrigger();
       else moveCaretToEnd();
     }
@@ -368,6 +383,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     menu = null;
     filter = null;
     showAllFonts = false;
+    lastQueryKey = null;
     opening = false;
     composing = false;
     input.setAttribute('aria-expanded', 'false');

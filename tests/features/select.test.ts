@@ -469,7 +469,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(input.hasAttribute('placeholder')).toBe(false);
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
     expect(menu.style.getPropertyValue('--theme-select-host-menu-min-width')).toBe('');
-    expect(filterQueries).toEqual(['']);
+    expect(filterQueries).toEqual([]);
 
     // 菜单已开时再点触发字段：不触发宿主二次 toggle，光标移到末尾并保持菜单打开。
     input.setSelectionRange(0, 0);
@@ -584,7 +584,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe('Arial, 宋体, ');
     expect(input.selectionStart).toBe(input.value.length);
-    expect(queries.at(-1)).toBe('');
+    expect(queries).toEqual([]);
 
     const outside = vi.fn();
     document.body.addEventListener('click', outside);
