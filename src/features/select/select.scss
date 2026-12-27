@@ -488,6 +488,16 @@
   );
   overflow: hidden;
 
+  /* Compose MultiAutocompleteExposedDropdownMenuSample 用 heightIn(max = 280.dp) 限制菜单高度；
+     2px 上下内边距算在内，内容区最高 276px，列表仍由宿主 .b3-list 滚动。 */
+  &:not(.b3-menu--fullscreen) {
+    max-height: calc(var(--theme-select-host-menu-max-height, 276px) + 4px);
+
+    .b3-menu__items {
+      max-height: var(--theme-select-host-menu-max-height, 276px) !important;
+    }
+  }
+
   .b3-menu__items {
     @apply p-0 bg-transparent;
   }

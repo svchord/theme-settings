@@ -28,6 +28,7 @@ const nativeInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.protot
 
 function typeInto(input: HTMLInputElement, value: string) {
   nativeInputValue.set!.call(input, value);
+  input.setSelectionRange(value.length, value.length);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -362,7 +363,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     await waitForSync();
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-expanded')).toBe('true');
-    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI');
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
     expect(input.selectionStart).toBe(input.value.length);
     expect(input.selectionEnd).toBe(input.value.length);
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
@@ -379,42 +380,48 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     await waitForSync();
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
     expect(input.selectionStart).toBe(input.value.length);
     expect(input.selectionEnd).toBe(input.value.length);
 
-    // 光标在末尾直接输入时，第一字先截掉展示值前缀成为筛选词。
-    typeInto(input, `${input.value}s`);
-    expect(input.value).toBe('s');
-    expect(input.selectionStart).toBe(1);
-    expect(input.selectionEnd).toBe(1);
+    // 输入作为当前逗号 token 的筛选词，保留前面的已选字体。
+    const prefix = 'HarmonyOS Sans SC, Segoe UI, ';
+    typeInto(input, `${prefix}s`);
+    expect(input.value).toBe(`${prefix}s`);
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
     expect(filterQueries.at(-1)).toBe('s');
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
 
-    typeInto(input, 'sego');
-    expect(input.value).toBe('sego');
+    typeInto(input, `${prefix}sego`);
+    expect(input.value).toBe(`${prefix}sego`);
     expect(menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!.value).toBe('sego');
     expect(filterQueries.at(-1)).toBe('sego');
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
 
-    // 已有筛选词时再次点击触发字段，也要把光标移到筛选词末尾且不重开宿主菜单。
+    // 已有筛选词时再次点击触发字段，也要把光标移到末尾且不重开宿主菜单。
     input.setSelectionRange(1, 1);
     input.click();
     await waitForSync();
-    expect(input.value).toBe('sego');
-    expect(input.selectionStart).toBe(4);
-    expect(input.selectionEnd).toBe(4);
+    expect(input.value).toBe(`${prefix}sego`);
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
     expect(filterQueries.at(-1)).toBe('sego');
 
     clickKey(input, 'ArrowDown');
-    expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('HarmonyOS Sans SC');
+    expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('Segoe UI');
+    expect(menu.querySelector('.b3-list-item:not(.fn__none)')?.textContent).toBe('Segoe UI');
     clickKey(input, 'ArrowDown');
     expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('Segoe UI');
     clickKey(input, 'ArrowUp');
-    expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('HarmonyOS Sans SC');
+    expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('Segoe UI');
     clickKey(input, 'Enter');
     expect(filterKeys).toEqual(['Enter']);
-    expect(input.value).toBe('sego');
+    expect(input.value).toBe('Segoe UI, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(filterQueries.at(-1)).toBe('');
 
     clickKey(input, 'Escape');
     await waitForSync();
@@ -427,7 +434,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('未挂载普通 select 时字体框也有样式，首次编辑替换展示值，后续编辑保留光标和筛选结果', () => {
+  it('未挂载普通 select 时字体框按逗号 token 筛选并保留已选字体', () => {
     document.body.innerHTML = `
       <div data-font-config-key="fontFamilies">
         <input id="editor.fontFamilies" class="b3-select" data-menu="true" readonly value="Arial, 宋体">
@@ -477,35 +484,45 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     mountHost();
     expect(document.getElementById('theme-select-style')).not.toBeNull();
     input.click();
-    input.setSelectionRange(2, 2);
-    edit('Mno', 'insertFromPaste');
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('Arial, 宋体, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(queries.at(-1)).toBe('');
+
     const outside = vi.fn();
     document.body.addEventListener('click', outside);
     menu.querySelector('button')!.click();
     document.body.removeEventListener('click', outside);
     expect(outside).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(input);
-    expect(input.value).toBe('Mno');
+    expect(input.value).toBe('Arial, 宋体, ');
+
+    edit('Mno', 'insertFromPaste');
+    expect(input.value).toBe('Arial, 宋体, Mno');
     expect(queries.at(-1)).toBe('Mno');
     expect(menu.querySelector('[role="status"]')?.textContent).toBeTruthy();
     key(input, 'Enter');
     expect(chosen).toEqual([]);
-    input.setSelectionRange(1, 1);
-    input.click();
-    expect(input.selectionStart).toBe(3);
-    expect(input.selectionEnd).toBe(3);
-    input.setSelectionRange(1, 1);
-    edit('o');
-    expect(input.value).toBe('Mono');
-    expect(input.selectionStart).toBe(2);
+
+    // 只替换光标所在的当前 token，并在筛选后清掉宿主默认焦点、重置滚动位置。
+    const tokenStart = input.value.length - 'Mno'.length;
+    input.setSelectionRange(tokenStart, input.value.length);
+    edit('Mono');
+    expect(input.value).toBe('Arial, 宋体, Mono');
+    expect(input.selectionStart).toBe(input.value.length);
     expect(queries.at(-1)).toBe('Mono');
     expect(menu.querySelector('.b3-list')!.scrollTop).toBe(0);
     key(input, 'ArrowDown');
     expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('Mono');
     key(input, 'Enter');
     expect(chosen).toEqual(['Mono']);
+
+    // 宿主写回新的已选列表后补上继续输入用的 ", " 并清空筛选词。
     input.value = 'Mono';
-    expect(input.value).toBe('Mono');
+    expect(input.value).toBe('Mono, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(queries.at(-1)).toBe('');
+
     input.select();
     const count = queries.length;
     input.dispatchEvent(new CompositionEvent('compositionstart'));
@@ -530,7 +547,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
   });
 
-  it('退格清空已选展示值，关闭后恢复，菜单移除后仍能重新打开', async () => {
+  it('筛选词保留已选 token，菜单移除后恢复最新已选值并可重新打开', async () => {
     document.body.innerHTML = `
       <div data-font-config-key="codeFontFamilies">
         <input class="b3-select" data-menu="true" readonly value="JetBrains Mono">
@@ -546,12 +563,8 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     });
     mountHost();
     input.click();
-    input.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true }));
-    input.setRangeText('', input.selectionStart!, input.selectionEnd!, 'end');
-    input.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true }));
-    expect(input.value).toBe('');
-    expect(input.placeholder).toBe('搜索...');
-    typeInto(input, 'Sans');
+    expect(input.value).toBe('JetBrains Mono, ');
+    typeInto(input, 'JetBrains Mono, Sans');
     expect(document.querySelector<HTMLInputElement>('[data-type="font-search"]')!.value).toBe('Sans');
     document.querySelector('.b3-menu')!.remove();
     await waitForSync();
@@ -612,6 +625,215 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
   });
 
+  it('筛选后勾选或取消字体时更新输入框已选列表并清空筛选', async () => {
+    document.body.innerHTML = `
+      <div data-font-config-key="globalFontFamilies">
+        <input id="font-pick" class="b3-select" data-menu="true" readonly value="HarmonyOS Sans SC, Segoe UI">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none"></div>`;
+    const input = document.querySelector<HTMLInputElement>('#font-pick')!;
+    const menu = document.querySelector<HTMLElement>('#commonMenu')!;
+    const selected = ['HarmonyOS Sans SC', 'Segoe UI'];
+    const queries: string[] = [];
+    input.addEventListener('click', () => {
+      menu.dataset.name = 'appearanceFontFamily-globalFontFamilies';
+      menu.classList.remove('fn__none');
+      menu.innerHTML = `
+        <div class="b3-menu__filter"><input data-type="font-search"></div>
+        <div class="b3-list">
+          <div class="b3-list-item">Arial</div>
+          <div class="b3-list-item">Agency FB</div>
+        </div>`;
+      const filter = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+      filter.addEventListener('input', () => {
+        queries.push(filter.value);
+        for (const row of menu.querySelectorAll('.b3-list-item')) {
+          row.classList.toggle('fn__none', !row.textContent?.includes(filter.value));
+        }
+      });
+      for (const row of menu.querySelectorAll('.b3-list-item')) {
+        row.addEventListener('click', () => {
+          const name = row.textContent!;
+          const index = selected.indexOf(name);
+          if (index >= 0) selected.splice(index, 1);
+          else selected.push(name);
+          input.value = selected.join(', ');
+        });
+      }
+      filter.focus();
+    });
+    mountHost();
+    await waitForSync();
+
+    let scrollLeft = 0;
+    Object.defineProperty(input, 'scrollWidth', { configurable: true, value: 420 });
+    Object.defineProperty(input, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = value;
+      },
+    });
+
+    input.click();
+    await waitForSync();
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.scrollLeft).toBe(420);
+    expect(menu.style.getPropertyValue('--theme-select-host-menu-max-height')).toBe('276px');
+
+    input.setSelectionRange(0, 0);
+    input.scrollLeft = 0;
+    input.click();
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
+    expect(input.scrollLeft).toBe(420);
+
+    typeInto(input, 'HarmonyOS Sans SC, Segoe UI, Arial');
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, Arial');
+    const filter = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+    expect(filter.value).toBe('Arial');
+
+    input.scrollLeft = 0;
+    menu.querySelector<HTMLElement>('.b3-list-item')!.click();
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, Arial, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.scrollLeft).toBe(420);
+    expect(filter.value).toBe('');
+    expect(queries.at(-1)).toBe('');
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(Array.from(menu.querySelectorAll('.b3-list-item')).every((row) => !row.classList.contains('fn__none'))).toBe(
+      true
+    );
+
+    input.scrollLeft = 0;
+    menu.querySelector<HTMLElement>('.b3-list-item')!.click();
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.scrollLeft).toBe(420);
+
+    input.setSelectionRange(0, 0);
+    input.scrollLeft = 0;
+    input.click();
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input.scrollLeft).toBe(420);
+  });
+
+  it('字体筛选按字体名匹配，不被宿主 dataset.search 的多语言样式关键词误导', async () => {
+    document.body.innerHTML = `
+      <div data-font-config-key="globalFontFamilies">
+        <input id="font-filter" class="b3-select" data-menu="true" readonly value="HarmonyOS Sans SC, Segoe UI">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none"></div>`;
+    const input = document.querySelector<HTMLInputElement>('#font-filter')!;
+    const menu = document.querySelector<HTMLElement>('#commonMenu')!;
+    input.addEventListener('click', () => {
+      menu.dataset.name = 'appearanceFontFamily-globalFontFamilies';
+      menu.classList.remove('fn__none');
+      menu.innerHTML = `
+        <div class="b3-menu__filter"><input data-type="font-search"></div>
+        <div class="b3-list">
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="Agency FB" data-family="Agency FB" data-search="agency fb standard">Agency FB</span></div>
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="Times New Roman" data-family="Times New Roman" data-search="times new roman standard">Times New Roman</span></div>
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="Arial" data-family="Arial" data-search="arial normal standard">Arial</span></div>
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="宋体" data-family="SimSun" data-search="simsun 宋体 regular">宋体</span></div>
+        </div>`;
+      const filter = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+      filter.addEventListener('input', () => {
+        const query = filter.value.trim().toLowerCase();
+        for (const label of menu.querySelectorAll<HTMLElement>('.b3-menu__label')) {
+          label.parentElement!.classList.toggle('fn__none', Boolean(query) && !label.dataset.search!.includes(query));
+        }
+      });
+      filter.focus();
+    });
+    mountHost();
+
+    input.click();
+    const filter = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+    const visibleNames = () =>
+      Array.from(menu.querySelectorAll<HTMLElement>('.b3-menu__label'))
+        .filter((label) => !label.parentElement!.classList.contains('fn__none'))
+        .map((label) => label.dataset.name);
+
+    typeInto(input, 'HarmonyOS Sans SC, Segoe UI, t');
+    expect(filter.value).toBe('t');
+    expect(visibleNames()).toEqual(['Times New Roman']);
+
+    typeInto(input, 'HarmonyOS Sans SC, Segoe UI, agency');
+    expect(filter.value).toBe('agency');
+    expect(visibleNames()).toEqual(['Agency FB']);
+
+    typeInto(input, 'HarmonyOS Sans SC, Segoe UI, 宋体');
+    expect(filter.value).toBe('宋体');
+    expect(visibleNames()).toEqual(['宋体']);
+  });
+
+  it('勾选与取消字体后不会残留宿主默认的灰色焦点项，仅保留键盘导航焦点', async () => {
+    document.body.innerHTML = `
+      <div data-font-config-key="globalFontFamilies">
+        <input id="font-focus" class="b3-select" data-menu="true" readonly value="HarmonyOS Sans SC, Segoe UI">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none"></div>`;
+    const input = document.querySelector<HTMLInputElement>('#font-focus')!;
+    const menu = document.querySelector<HTMLElement>('#commonMenu')!;
+    const selected = ['HarmonyOS Sans SC', 'Segoe UI'];
+    input.addEventListener('click', () => {
+      menu.dataset.name = 'appearanceFontFamily-globalFontFamilies';
+      menu.classList.remove('fn__none');
+      menu.innerHTML = `
+        <div class="b3-menu__filter"><input data-type="font-search"></div>
+        <div class="b3-list">
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="HarmonyOS Sans SC">HarmonyOS Sans SC</span></div>
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="Segoe UI">Segoe UI</span></div>
+          <div class="b3-list-item"><span class="b3-menu__label" data-name="Arial">Arial</span></div>
+        </div>`;
+      for (const row of menu.querySelectorAll<HTMLElement>('.b3-list-item')) {
+        row.addEventListener('click', () => {
+          const name = row.querySelector<HTMLElement>('.b3-menu__label')!.dataset.name!;
+          const index = selected.indexOf(name);
+          if (index >= 0) selected.splice(index, 1);
+          else selected.push(name);
+          row.classList.add('b3-list-item--focus');
+          input.value = selected.join(', ');
+          // 宿主异步 Jn 发现没有焦点项时，会再次给首项补灰底。
+          queueMicrotask(() => {
+            menu.querySelector('.b3-list-item:not(.fn__none)')?.classList.add('b3-list-item--focus');
+          });
+        });
+      }
+      menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!.focus();
+    });
+    mountHost();
+
+    input.click();
+    const rows = Array.from(menu.querySelectorAll<HTMLElement>('.b3-list-item'));
+
+    rows[2].click();
+    await waitForSync();
+    expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, Arial, ');
+    expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
+
+    rows[0].click();
+    await waitForSync();
+    expect(input.value).toBe('Segoe UI, Arial, ');
+    expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
+
+    clickKey(input, 'ArrowDown');
+    await waitForSync();
+    expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('HarmonyOS Sans SC');
+
+    typeInto(input, 'Segoe UI, Aria');
+    await waitForSync();
+    expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
+    expect(menu.querySelector('.b3-list-item:not(.fn__none)')?.textContent).toBe('Arial');
+  });
+
   it('全屏底部菜单保留宿主搜索框的输入焦点，原字段显示已选字体', async () => {
     document.body.innerHTML = `
       <div data-font-config-key="fontFamilies">
@@ -660,7 +882,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     await waitForSync();
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-expanded')).toBe('true');
-    expect(input.value).toBe('HarmonyOS Sans SC');
+    expect(input.value).toBe('HarmonyOS Sans SC, ');
     expect(input.hasAttribute('placeholder')).toBe(false);
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
 
