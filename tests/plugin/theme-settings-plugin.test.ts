@@ -44,8 +44,9 @@ it('面板按需创建，重开重读配置但内容不变时复用控件，明�
   try {
     expect(created.mock.calls.some(([tag]) => tag === 'select')).toBe(false);
     plugin.openPanel();
-    const select = document.querySelector<HTMLSelectElement>('.b3-select')!;
+    const select = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
     expect(select.disabled).toBe(true);
+    expect(created.mock.calls.some(([tag]) => tag === 'select')).toBe(false);
     const root = document.documentElement;
     expect(root.hasAttribute('data-theme-density')).toBe(false);
     root.setAttribute('data-theme-mode', 'dark');
@@ -55,19 +56,19 @@ it('面板按需创建，重开重读配置但内容不变时复用控件，明�
     document.body.classList.add('body--toolbar-hide');
     await vi.advanceTimersByTimeAsync(200);
     expect(select.disabled).toBe(false);
-    expect(document.querySelector('.b3-select')).toBe(select);
+    expect(document.querySelector('.theme-select-trigger')).toBe(select);
 
     // 重开面板重读 theme-setting.json 与翻译表，内容未变不重建 DOM、不重读存储。
     plugin.openPanel();
     expect(fetchMock).toHaveBeenCalledTimes(6);
     await vi.advanceTimersByTimeAsync(0);
-    expect(document.querySelector('.b3-select')).toBe(select);
+    expect(document.querySelector('.theme-select-trigger')).toBe(select);
     expect(saveData).not.toHaveBeenCalled();
 
     link.href = '/appearance/themes/B/theme.css';
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchMock).toHaveBeenCalledTimes(8);
-    expect(document.querySelector('.b3-select')).not.toBe(select);
+    expect(document.querySelector('.theme-select-trigger')).not.toBe(select);
   } finally {
     await plugin.onunload();
   }

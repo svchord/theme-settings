@@ -1,5 +1,13 @@
-import { bindSchemeMenu, paintSchemeMenu } from './scheme-menu';
-import { clamp, disposePicker, mountPicker, pickerFor, positionPanel, releasePicker } from './picker-popup';
+import {
+  clamp,
+  disposePicker,
+  mountPicker,
+  pickerFor,
+  positionPanel,
+  releasePicker,
+  type PickerMenu,
+} from './picker-popup';
+import { mountSelect, type SelectHandle } from '../features/select';
 import STYLE_TEXT from './color-panel.scss?inline';
 import { Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
 import { motionFrame, motionTiming, reducedMotion, startFrom } from '../features/motion';
@@ -51,8 +59,6 @@ const LOCK_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 17q.825 0 1.413-.587T14 15q0-.825-.587-1.412T12 13q-.825 0-1.412.588T10 15q0 .825.588 1.413T12 17m-6-6v-3q0-2.5 1.75-4.25T12 2t4.25 1.75T18 8v3h1q.825 0 1.413.588T21 13v6q0 .825-.587 1.413T19 21H5q-.825 0-1.412-.587T3 19v-6q0-.825.588-1.412T5 11zm2 0h8V8q0-1.65-1.175-2.825T12 4T9.175 5.175T8 8z"/></svg>';
 const PALETTE_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22q-2.05 0-3.875-.788t-3.187-2.15t-2.15-3.187T2 12q0-2.075.813-3.9t2.2-3.175T8.25 2.788T12.2 2q2 0 3.775.688t3.113 1.9t2.125 2.875T22 11.05q0 2.875-1.75 4.413T16 17h-1.85q-.225 0-.312.125t-.088.275q0 .3.375.863t.375 1.287q0 1.25-.687 1.85T12 22m-4.425-9.425Q8 12.15 8 11.5t-.425-1.075T6.5 10t-1.075.425T5 11.5t.425 1.075T6.5 13t1.075-.425m3-4Q11 8.15 11 7.5t-.425-1.075T9.5 6t-1.075.425T8 7.5t.425 1.075T9.5 9t1.075-.425m5 0Q16 8.15 16 7.5t-.425-1.075T14.5 6t-1.075.425T13 7.5t.425 1.075T14.5 9t1.075-.425m3 4Q19 12.15 19 11.5t-.425-1.075T17.5 10t-1.075.425T16 11.5t.425 1.075T17.5 13t1.075-.425"/></svg>';
-const CHEVRON_ICON =
-  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
 // 2025 四变体只读种子色相；规范化 hex 只作色相载体，固定彩度/明度避免灰白黑色相漂移。
 // tone 45 让 Hero 文字取 tone 98 时仍有 5:1 以上对比度，不落入纯黑/白兜底。
 const HUE_SEED_CHROMA = 60;
@@ -170,48 +176,17 @@ export function openColorPicker(options: ColorPickerOptions): void {
   hero.append(heroTxt, heroIcon, colorInput);
 
   let schemeSection: HTMLElement | null = null;
+  let schemeSelect: SelectHandle | null = null;
   let schemeTrigger: HTMLButtonElement | null = null;
-  let schemeValueEl: HTMLSpanElement | null = null;
   let schemeHint: HTMLElement | null = null;
   if (options.schemePicker) {
-    const sp = options.schemePicker;
     schemeSection = document.createElement('div');
     schemeSection.className = `${PANEL_CLASS}__scheme-section`;
-    schemeTrigger = document.createElement('button');
-    schemeTrigger.type = 'button';
-    schemeTrigger.className = `${PANEL_CLASS}__select-trigger`;
-    schemeTrigger.dataset.schemeTrigger = '';
-    schemeTrigger.setAttribute('aria-haspopup', 'listbox');
-    schemeTrigger.setAttribute('aria-expanded', 'false');
-    const textWrap = document.createElement('span');
-    textWrap.className = `${PANEL_CLASS}__select-text`;
-    const schemeTitle = document.createElement('span');
-    schemeTitle.className = `${PANEL_CLASS}__select-label`;
-    schemeTitle.id = `${PANEL_CLASS}-scheme-label`;
-    schemeTitle.textContent = sp.title;
-    schemeValueEl = document.createElement('span');
-    schemeValueEl.className = `${PANEL_CLASS}__select-value`;
-    schemeValueEl.id = `${PANEL_CLASS}-scheme-value`;
-    textWrap.append(schemeTitle, schemeValueEl);
-    const arrow = document.createElement('span');
-    arrow.className = `${PANEL_CLASS}__select-arrow`;
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.innerHTML = CHEVRON_ICON;
-    schemeTrigger.append(textWrap, arrow);
-    schemeTrigger.setAttribute('aria-labelledby', `${schemeTitle.id} ${schemeValueEl.id}`);
     schemeHint = document.createElement('div');
     schemeHint.className = `${PANEL_CLASS}__hint`;
     schemeHint.classList.add('fn__none');
-    schemeSection.append(schemeTrigger, schemeHint);
+    schemeSection.append(schemeHint);
   }
-
-  const syncSchemeTrigger = () => {
-    if (!schemeValueEl || !options.schemePicker) return;
-    const current = options.schemePicker.options.find((option) => option.value === schemeValue);
-    const label = current?.label ?? schemeValue;
-    if (schemeValueEl.textContent !== label) schemeValueEl.textContent = label;
-    if (schemeTrigger) schemeTrigger.title = label;
-  };
 
   const swatchRow = document.createElement('div');
   swatchRow.className = `${PANEL_CLASS}__swatch-row`;
@@ -309,13 +284,31 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   let roles: M3SchemeRoles;
 
+  if (options.schemePicker && schemeSection && schemeHint) {
+    const picker = options.schemePicker;
+    schemeSelect = mountSelect({
+      variant: 'field',
+      label: picker.title,
+      value: '',
+      options: picker.options,
+      onChange: (next) => picker.onChange(next),
+      menuTheme: () => ({
+        groupBg: roles.surfaceContainerLow,
+        selectedBg: roles.tertiaryContainer,
+        selectedFg: roles.onTertiaryContainer,
+      }),
+    });
+    schemeTrigger = schemeSelect.trigger;
+    schemeSection.insertBefore(schemeTrigger, schemeHint);
+  }
+
   const paintPreview = () => {
     const dark = document.documentElement.getAttribute('data-theme-mode') === 'dark';
     const variant = schemeValue || undefined;
     const nextPreviewKey = [value, schemeValue, dark].join('|');
     if (nextPreviewKey === previewKey) return;
     roles = m3SchemeRoles(value, variant, dark);
-    if (menu?.element) paintSchemeMenu(menu.element, roles);
+    schemeSelect?.refreshMenuTheme();
     if (locked) {
       previewKey = '';
       return;
@@ -427,10 +420,7 @@ export function openColorPicker(options: ColorPickerOptions): void {
     selectColor(hexFromHct(hue, HUE_SEED_CHROMA, HUE_SEED_TONE));
   });
 
-  const menu =
-    schemeTrigger && options.schemePicker
-      ? bindSchemeMenu(schemeTrigger, options.schemePicker, () => ({ schemeValue, roles }))
-      : undefined;
+  const menu: PickerMenu | undefined = schemeSelect ?? undefined;
 
   const sync = (next: string) => {
     if (events.signal.aborted) return;
@@ -445,11 +435,13 @@ export function openColorPicker(options: ColorPickerOptions): void {
     schemeValue = scheme;
     locked = !!state?.locked;
     syncLockUi(reason);
-    if (schemeTrigger) {
-      schemeTrigger.hidden = !!state?.hidden;
-      schemeTrigger.disabled = !!state?.disabled;
-      syncSchemeTrigger();
-      if (state?.disabledReason) schemeTrigger.title = state.disabledReason;
+    if (schemeSelect && schemeTrigger) {
+      schemeSelect.update({
+        value: scheme,
+        disabled: !!state?.disabled,
+        hidden: !!state?.hidden,
+        title: state?.disabledReason ?? '',
+      });
     }
     // 只切换动态风格时用拖动中的色相重绘。外部换色或强制锁定时以新值为准。
     if (lockChanged || next.toLowerCase() !== committed) {
@@ -474,6 +466,7 @@ export function openColorPicker(options: ColorPickerOptions): void {
   };
   const dispose = () => {
     stop();
+    schemeSelect?.destroy();
     window.clearTimeout(timer);
     releasePicker(panel);
     styleHandle.dispose();

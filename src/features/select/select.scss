@@ -1,0 +1,642 @@
+/* M3 Expressive Select：field（Figma 56dp 容器，含 16dp label 行）与 compact（去掉 label 行后的 40dp，
+   所有平台统一）两种场景共用同一套菜单；宿主 input[data-menu] 触发字段复用 compact 的无 label 外观。 */
+.theme-select-native {
+  display: none !important;
+}
+
+.theme-select-trigger,
+.theme-select-menu,
+.theme-select-host-menu,
+.theme-select-host-field {
+  --theme-select-surface: var(--ts-select-surface, var(--b3-menu-background, var(--b3-theme-surface)));
+  --theme-select-on-surface: var(--ts-select-on-surface, var(--b3-theme-on-surface, var(--b3-theme-on-background)));
+  --theme-select-on-surface-variant: var(
+    --ts-select-on-surface-variant,
+    var(--b3-theme-on-surface-variant, var(--b3-theme-on-surface-light, var(--b3-theme-on-background)))
+  );
+  --theme-select-outline: var(
+    --ts-select-outline,
+    var(--b3-theme-on-surface-lighter, var(--theme-select-on-surface-variant))
+  );
+  --theme-select-primary: var(--ts-select-primary, var(--b3-theme-primary));
+}
+
+.theme-select-trigger {
+  box-sizing: border-box;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--ts-motion-fast-effects),
+    color var(--ts-motion-fast-effects);
+}
+
+.theme-select-trigger[hidden] {
+  display: none !important;
+}
+
+.theme-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.theme-select-trigger--field {
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: color-mix(in oklab, var(--theme-select-on-surface) 8%, var(--theme-select-surface));
+  color: var(--theme-select-on-surface);
+}
+
+.theme-select-trigger--field:enabled:hover,
+.theme-select-trigger--field[aria-expanded='true'] {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 11%, var(--theme-select-surface));
+}
+
+.theme-select-trigger--field:enabled:active {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 12%, var(--theme-select-surface));
+}
+
+.theme-select-trigger--field:focus-visible {
+  outline: 2px solid var(--theme-select-primary);
+  outline-offset: 2px;
+}
+
+.theme-select-trigger--field:disabled {
+  /* M3 禁用态：容器 on-surface/4、文字与 icon on-surface/38，不整体淡出。 */
+  opacity: 1;
+  background: color-mix(in oklab, var(--theme-select-on-surface) 4%, transparent);
+  color: color-mix(in oklab, var(--theme-select-on-surface) 38%, transparent);
+}
+
+.theme-select-trigger--field:disabled .theme-select-trigger__label,
+.theme-select-trigger--field:disabled .theme-select-trigger__arrow {
+  color: inherit;
+}
+
+.theme-select-trigger--compact {
+  min-width: 0;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--theme-select-surface);
+  color: var(--theme-select-on-surface);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.theme-select-trigger--compact:enabled:hover {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 8%, var(--theme-select-surface));
+}
+
+.theme-select-trigger--compact[aria-expanded='true'] {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 10%, var(--theme-select-surface));
+}
+
+.theme-select-trigger--compact:enabled:active {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 12%, var(--theme-select-surface));
+}
+
+.theme-select-trigger--compact:focus-visible {
+  outline: 2px solid var(--theme-select-primary);
+  outline-offset: -2px;
+}
+
+.theme-select-trigger--compact:disabled {
+  /* M3 禁用态：容器 on-surface/4、文字 on-surface/38，不整体淡出。 */
+  opacity: 1;
+  background: color-mix(in oklab, var(--theme-select-on-surface) 4%, transparent);
+  color: color-mix(in oklab, var(--theme-select-on-surface) 38%, transparent);
+}
+
+.theme-select-trigger__text {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.theme-select-trigger--compact .theme-select-trigger__text {
+  flex: 1 1 auto;
+}
+
+.theme-select-trigger__label {
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  color: var(--theme-select-on-surface-variant);
+}
+
+.theme-select-trigger__value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--theme-select-on-surface);
+}
+
+.theme-select-trigger--field .theme-select-trigger__value {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+}
+
+.theme-select-trigger--compact .theme-select-trigger__value {
+  width: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.theme-select-trigger--compact:disabled .theme-select-trigger__value,
+.theme-select-trigger--compact:disabled .theme-select-trigger__arrow {
+  color: inherit;
+}
+
+.theme-select-trigger__arrow {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--theme-select-on-surface-variant);
+  transition: transform var(--ts-motion-fast-spatial);
+}
+
+.theme-select-trigger[aria-expanded='true'] .theme-select-trigger__arrow,
+.theme-select-host-field > [aria-expanded='true'] + .theme-select-trigger__arrow {
+  transform: rotate(180deg);
+}
+
+.theme-select-trigger__arrow svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* 宿主自带菜单的 input 触发字段（字体选择等）：包一层只读容器的尾部 icon 槽，视觉对齐 Text field。 */
+.theme-select-host-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 100%;
+  align-self: center;
+}
+
+.theme-select-host-field > .b3-select {
+  padding-right: 56px;
+  background-image: none;
+}
+
+.theme-select-host-field > .theme-select-trigger__arrow {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+/* 可输入筛选的宿主字段复用 Filled Text field：展开时保留当前值并聚焦到末尾，首次输入转为筛选词。 */
+.theme-select-host-field--editable > .b3-select {
+  cursor: text;
+  caret-color: var(--theme-select-primary);
+  outline: none !important;
+}
+
+/* 宿主在窄屏把 .b3-label--inner / .config-item 里的 select 撑满一行；替换后的 trigger 保持同一布局。 */
+@media screen and (max-width: 750px) {
+  .b3-label--inner > .theme-select-trigger,
+  .config__item > .theme-select-trigger {
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .config-item > .theme-select-trigger,
+  .config-item > .fn__flex > .theme-select-trigger,
+  .config-item .b3-label--inner > .theme-select-trigger {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 8px;
+  }
+
+  .config-item--save-path .fn__flex > .theme-select-trigger {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .config-entry-visibility__mobile-controls > .theme-select-trigger {
+    width: 100%;
+  }
+
+  .theme-select-host-field {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .theme-select-host-field > .b3-select {
+    width: 100%;
+  }
+}
+
+/* M3 Expressive Menu（Figma Menu）：根容器 16dp 圆角并裁剪内容（clipsContent），elevation level3 阴影、透明底面；
+   Groups=2/3 的组卡片统一 8dp 圆角 + surface-container-low 底，组间 2dp 透明间距，外圈角由根容器裁成 16dp、内角保留 8dp；
+   Groups=1 只有单组时沿用根容器的 16dp 圆角。组内容区上下 2dp、左右 0；标题最小高
+   32dp、左右内距 16dp，与选项前导 20dp 勾选槽起点对齐；labelLarge 14/20 medium、字距 0.1px。
+   选项触摸行高 48dp，外层上下各 2dp、左右各 4dp；内部 State Layer 高 44dp、四边内距 12dp，
+   前置 20dp 勾选槽 + 8dp 间距使文案左起 44dp；未选中与悬停胶囊 4dp 圆角，选中项 12dp 圆角 +
+   tertiary-container 底与 on-tertiary-container 前景。 */
+.theme-select-menu {
+  --theme-select-menu-bg: var(--ts-select-surface-low, var(--b3-menu-background, var(--theme-select-surface)));
+  --theme-select-group-bg: var(--ts-select-menu-group-bg, var(--theme-select-menu-bg));
+  --theme-select-selected-bg: var(
+    --ts-select-menu-selected-bg,
+    var(
+      --ts-select-selected-container,
+      color-mix(in oklab, var(--theme-select-primary) 18%, var(--theme-select-menu-bg))
+    )
+  );
+  --theme-select-selected-fg: var(
+    --ts-select-menu-selected-fg,
+    var(--ts-select-on-selected-container, var(--theme-select-on-surface))
+  );
+
+  position: fixed;
+  z-index: 31;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 16px;
+  background: transparent;
+  /* 对齐 Figma 根容器 clipsContent：多分组时把组卡片外圈裁成 16dp 圆角，内圈转角仍为 8dp。 */
+  overflow: hidden;
+  box-shadow: var(
+    --ts-select-menu-shadow,
+    0 1px 3px 0 color-mix(in oklab, black 30%, transparent),
+    0 4px 8px 3px color-mix(in oklab, black 15%, transparent)
+  );
+  color: var(--theme-select-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  /* 菜单从触发字段下方展开；transform-origin 由定位时按可用空间设为 top / bottom left。 */
+  transform-origin: top left;
+  max-height: calc(100dvh - 16px);
+}
+
+.theme-select-menu,
+.theme-select-menu * {
+  box-sizing: border-box;
+}
+
+.theme-select-menu__group {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+  border-radius: 8px;
+  background: var(--theme-select-group-bg);
+}
+
+.theme-select-menu__group:only-child {
+  border-radius: 16px;
+}
+
+.theme-select-menu__group-label {
+  min-height: 32px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  color: var(--theme-select-on-surface-variant);
+}
+
+.theme-select-menu__item {
+  position: relative;
+  isolation: isolate;
+  align-self: stretch;
+  min-height: 48px;
+  margin: 0 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  background: transparent;
+  color: var(--theme-select-on-surface);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Surface 的最小交互尺寸是 48dp，但绘制背景的 Row 只有 44dp；用伪元素画 44dp 胶囊。 */
+.theme-select-menu__item::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: transparent;
+  transition: background-color var(--ts-motion-fast-effects);
+}
+
+.theme-select-menu__item:hover::before {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 8%, transparent);
+}
+
+.theme-select-menu__item:active::before {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 12%, transparent);
+}
+
+/* 首尾项悬停时贴近菜单外缘的角对齐选中项 12dp 圆角，内侧角仍为未选中 4dp。 */
+.theme-select-menu
+  > .theme-select-menu__group:first-child
+  > .theme-select-menu__item:first-child:not(:last-child):not([aria-selected='true']):is(:hover, :active)::before {
+  border-radius: 12px 12px 4px 4px;
+}
+
+.theme-select-menu
+  > .theme-select-menu__group:last-child
+  > .theme-select-menu__item:last-child:not(:first-child):not([aria-selected='true']):is(:hover, :active)::before {
+  border-radius: 4px 4px 12px 12px;
+}
+
+.theme-select-menu
+  > .theme-select-menu__group:first-child:last-child
+  > .theme-select-menu__item:first-child:last-child:not([aria-selected='true']):is(:hover, :active)::before {
+  border-radius: 12px;
+}
+
+.theme-select-menu__item:focus-visible {
+  outline: none;
+}
+
+.theme-select-menu__item:focus-visible::before {
+  background: color-mix(in oklab, var(--theme-select-on-surface) 10%, transparent);
+  outline: 2px solid var(--theme-select-outline);
+  outline-offset: 0;
+}
+
+.theme-select-menu__item[aria-selected='true'] {
+  border-radius: 12px;
+  color: var(--theme-select-selected-fg);
+}
+
+.theme-select-menu__item[aria-selected='true']::before {
+  background: var(--theme-select-selected-bg);
+}
+
+.theme-select-menu__item[aria-selected='true']:is(:hover, :focus-visible)::before {
+  background: color-mix(in oklab, currentColor 8%, var(--theme-select-selected-bg));
+}
+
+.theme-select-menu__item[aria-selected='true']:active::before {
+  background: color-mix(in oklab, currentColor 12%, var(--theme-select-selected-bg));
+}
+
+.theme-select-menu__item:disabled,
+.theme-select-menu__item:disabled:hover,
+.theme-select-menu__item:disabled:active {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.theme-select-menu__item:disabled::before,
+.theme-select-menu__item:disabled:hover::before,
+.theme-select-menu__item:disabled:active::before {
+  background: transparent;
+}
+
+.theme-select-menu__check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity var(--ts-motion-fast-effects),
+    scale var(--ts-motion-fast-spatial);
+}
+
+.theme-select-menu__item[aria-selected='true'] .theme-select-menu__check {
+  opacity: 1;
+  scale: 1;
+}
+
+.theme-select-menu__check svg {
+  width: 20px;
+  height: 20px;
+}
+
+.theme-select-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 宿主字体菜单：按 Figma Expressive Menu Groups=1 呈现单组列表，替换宿主 32dp 紧凑行与居中勾选样式。 */
+:root .b3-menu.theme-select-host-menu {
+  --theme-select-menu-bg: var(--ts-select-surface-low, var(--b3-menu-background, var(--theme-select-surface)));
+  --theme-select-group-bg: var(--theme-select-menu-bg);
+  --theme-select-selected-bg: var(
+    --ts-select-selected-container,
+    color-mix(in oklab, var(--theme-select-primary) 18%, var(--theme-select-menu-bg))
+  );
+  --theme-select-selected-fg: var(--ts-select-on-selected-container, var(--theme-select-on-surface));
+
+  min-width: var(--theme-select-host-menu-min-width, 0px);
+  /* 搜索会改变最长的可见字体名，菜单宽度不随结果伸缩。 */
+  width: min(320px, calc(100vw - 16px));
+  padding: 2px 0;
+  border-radius: 16px;
+  background: var(--theme-select-group-bg);
+  box-shadow: var(
+    --ts-select-menu-shadow,
+    0 1px 3px 0 color-mix(in oklab, black 30%, transparent),
+    0 4px 8px 3px color-mix(in oklab, black 15%, transparent)
+  );
+  overflow: hidden;
+
+  .b3-menu__items {
+    @apply p-0 bg-transparent;
+  }
+
+  &.b3-menu--fullscreen {
+    @apply rounded-b-none;
+
+    .b3-menu__filter {
+      @apply px-0;
+
+      > .fn__flex {
+        @apply px-[16px] pb-[8px];
+      }
+
+      > .fn__hr {
+        @apply hidden;
+      }
+    }
+  }
+
+  /* 只有接管成功后才隐藏原搜索框，同一行还可能有“显示全部”、导入字体和加载指示。 */
+  &:not(.b3-menu--fullscreen) .b3-menu__filter {
+    @apply min-w-0;
+
+    > .fn__flex {
+      @apply items-center gap-[8px];
+
+      > input:is([data-type='font-search'], [data-type='font-family-search']),
+      > .fn__space {
+        @apply hidden;
+      }
+
+      &:has(> button, > [data-type='font-loading']:not(.fn__none)) {
+        @apply px-[16px] py-[8px];
+      }
+    }
+
+    > .fn__hr {
+      @apply hidden;
+    }
+
+    > .b3-label__text {
+      @apply px-[16px] pb-[8px];
+    }
+  }
+
+  .b3-list {
+    @apply p-0 [scrollbar-width:none];
+
+    &:has(> .b3-list-item:not(.fn__none)) + .theme-select-host-empty {
+      @apply hidden;
+    }
+  }
+
+  .theme-select-host-empty {
+    @apply flex items-center min-h-[48px] px-[16px] text-[14px] leading-[20px] font-medium tracking-[0.1px];
+    color: var(--theme-select-on-surface-variant);
+  }
+
+  .b3-list-item {
+    position: relative;
+    isolation: isolate;
+    height: 48px;
+    min-height: 48px;
+    margin: 0 4px;
+    padding: 0 12px 0 40px;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--theme-select-on-surface);
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0.1px;
+    @apply font-medium;
+    transition: color var(--ts-motion-fast-effects);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 2px 0;
+      z-index: -1;
+      border-radius: inherit;
+      background: transparent;
+      pointer-events: none;
+      transition: background-color var(--ts-motion-fast-effects);
+    }
+
+    &--focus::before {
+      background: color-mix(in oklab, var(--theme-select-on-surface) 10%, transparent);
+    }
+
+    &:is(:hover, :active)::before {
+      background: color-mix(in oklab, var(--theme-select-on-surface) 8%, transparent);
+    }
+
+    &.theme-select-host-first:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+      border-radius: 12px 12px 4px 4px;
+    }
+
+    &.theme-select-host-last:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+      border-radius: 4px 4px 12px 12px;
+    }
+
+    &.theme-select-host-first.theme-select-host-last:not(:has(.b3-menu__checked)):is(:hover, :active)::before {
+      border-radius: 12px;
+    }
+
+    &:has(.b3-menu__checked) {
+      border-radius: 12px;
+      color: var(--theme-select-selected-fg);
+
+      &::before {
+        background: var(--theme-select-selected-bg);
+      }
+
+      &:is(:hover, :active, .b3-list-item--focus)::before {
+        background: color-mix(in oklab, var(--theme-select-selected-fg) 8%, var(--theme-select-selected-bg));
+      }
+    }
+
+    .b3-menu__label {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      letter-spacing: 0.1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      visibility: visible !important;
+
+      mark {
+        @apply bg-transparent text-inherit underline underline-offset-[3px];
+      }
+    }
+
+    .b3-menu__checked {
+      @apply p-0;
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      z-index: 1;
+      width: 20px;
+      height: 20px;
+      margin: 0;
+      translate: 0 -50%;
+      color: inherit;
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+}

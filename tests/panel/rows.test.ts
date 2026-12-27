@@ -74,10 +74,10 @@ describe('createSettingRows', () => {
     expect(controls.every((el) => el.disabled)).toBe(true);
     controls[0].click();
     expect(onChange).not.toHaveBeenCalled();
-    expect(controls[1].value).toBe('y');
+    expect(controls[1].textContent).toContain('y');
     rows.update({}, { 'env.themeMode': 'light' });
     expect(controls.every((el) => !el.disabled)).toBe(true);
-    expect(controls[1].value).toBe('x');
+    expect(controls[1].textContent).toContain('x');
   });
 
   it('每条配置项生成一行控件', () => {
@@ -106,10 +106,11 @@ describe('createSettingRows', () => {
       onChange: (id, value) => changes.push([id, value]),
     });
 
-    const select = handle.elements[0].querySelector('select') as HTMLSelectElement;
-    expect(select.value).toBe('compact');
-    select.value = 'comfortable';
-    select.dispatchEvent(new Event('change'));
+    const select = handle.elements[0].querySelector<HTMLButtonElement>('.theme-select-trigger')!;
+    document.body.append(handle.elements[0]);
+    expect(select.textContent).toContain('Compact');
+    select.click();
+    document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="comfortable"]')!.click();
     expect(changes).toContainEqual(['density', 'comfortable']);
 
     const toggle = handle.elements[1].querySelector('input') as HTMLInputElement;
@@ -167,7 +168,7 @@ describe('createSettingRows', () => {
     });
 
     const row = handle.elements[1];
-    const select = row.querySelector('select') as HTMLSelectElement;
+    const select = row.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
     expect(row.classList.contains('fn__none')).toBe(false);
     expect(row.classList.contains('config-item--disabled')).toBe(true);
     expect(select.disabled).toBe(true);
@@ -206,7 +207,7 @@ describe('createSettingRows', () => {
       onChange: vi.fn(),
     });
     expect(rows.elements[0].classList.contains('fn__none')).toBe(true);
-    expect(rows.elements[1].querySelector('select')).not.toBeNull();
+    expect(rows.elements[1].querySelector('.theme-select-trigger')).not.toBeNull();
     expect(rows.elements[1].classList.contains('fn__none')).toBe(false);
     rows.update({ colorScheme: 'neutral' });
     expect(rows.elements[0].classList.contains('fn__none')).toBe(false);
@@ -341,7 +342,7 @@ describe('createSettingRows', () => {
       onChange: vi.fn(),
     });
     rows.elements.at(-1)!.querySelector('button')!.click();
-    const trigger = document.querySelector<HTMLButtonElement>('[data-scheme-trigger]')!;
+    const trigger = document.querySelector<HTMLButtonElement>('.theme-settings-color-panel .theme-select-trigger')!;
     expect(trigger.disabled).toBe(false);
     trigger.click();
     rows.update({ lock: true });
@@ -494,22 +495,24 @@ describe('createSettingRows', () => {
       t: (key) => key,
       onChange: () => undefined,
     });
-    const select = handle.elements[0].querySelector('select')!;
-    expect(Array.from(select.children).map((node) => node.tagName)).toEqual([
-      'OPTGROUP',
-      'OPTGROUP',
-      'OPTGROUP',
-      'OPTION',
-    ]);
-    expect(Array.from(select.querySelectorAll('optgroup')).map((group) => group.label)).toEqual([
+    const select = handle.elements[0].querySelector<HTMLButtonElement>('.theme-select-trigger')!;
+    document.body.append(handle.elements[0]);
+    select.click();
+    const groups = Array.from(document.querySelectorAll<HTMLElement>('.theme-select-menu__group'));
+    expect(groups.map((group) => group.querySelector('.theme-select-menu__group-label')?.textContent)).toEqual([
       '动态',
       '预设',
       '动态',
+      undefined,
     ]);
-    expect(Array.from(select.options, (o) => o.value)).toEqual(['a', 'a2', 'b', 'c', 'd']);
-    expect(Array.from(select.querySelectorAll('optgroup')[0]!.querySelectorAll('option')).map((o) => o.value)).toEqual([
-      'a',
-      'a2',
-    ]);
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.theme-select-menu [role="option"]'),
+        (el) => el.dataset.value
+      )
+    ).toEqual(['a', 'a2', 'b', 'c', 'd']);
+    expect(
+      Array.from(groups[0]!.querySelectorAll<HTMLButtonElement>('[role="option"]'), (el) => el.dataset.value)
+    ).toEqual(['a', 'a2']);
   });
 });

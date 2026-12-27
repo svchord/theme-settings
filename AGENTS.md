@@ -12,8 +12,9 @@
 - 注释只解释「为什么」，不复述代码；最简实现，能靠宿主结构就不自己造组件。
 - 主题专属开关放主题的 `theme-setting.json`；跨主题才进 `baseConfig`（id `__base__`）。`__base__` 页签和内置 item id（`baseItemIds`）是保留命名空间，主题不能占用或替换；普通同 id tab 由主题整段替换，feature 同 id 用主题声明（省略 `when` 继承内置条件，`when: null` 清空为无条件，`options` 整体替换）。
 - 设置项 `apply` 可省略（switch/select 只驱动条件时），省略后只参与 `showWhen` / `feature.when`；`color` 必须声明 `palette` 或 `variable` `apply`（`palette` 进 HCT 种子色弹窗且 default 须为 hex；`variable` 写 CSS 变量、进紧凑色板浮层（主色/预设色点 + hex/原生取色），default 可为 `'theme'`——不写变量走 CSS 兜底）。条件表引用未知 item、未知 `env.*` 或非法环境值会在解析期告警。
-- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator` / `bullet-line`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress / layout-corners / preview-zoom / topbar-logo）由主题声明。核心不按主题名分支。
-- 调色板 apply 的 `schemeFrom` 把该 select（支持 option `group`）并入种子色浮层，不再单独成行，种子的 `disabledWhen` / `force` 由浮层锁定态消费，外部种子行始终可编辑。浮层在声明 `schemeFrom` 时只保留色相滑杆，并把色相规范化为 `Hct.from(hue, 60, 45)` 的 hex（彩度 <4 的原生取色忽略；tone 45 保证 tone 98 文字达到 4.5 对比度）。浮层内风格使用 M3 Expressive tonal ExposedDropdownMenu 与自建分组菜单（Popup 无底面，每组是独立的 surfaceContainerLow 圆角卡片 + level2 阴影；选项为 48dp 触摸行、44dp 视觉胶囊、labelLarge 14/20 medium 字距 0.1px，未选中/悬停 4dp 圆角，选中项 12dp 圆角 + tertiaryContainer/onTertiaryContainer 且勾选在 leading），不依赖宿主 select；字段遵循 Design Kit Expressive Text field：56dp 高、12dp 圆角，标签 11/16 medium 字距 0.5px、值 16/24 regular 字距 0.5px，辅助文案 11/16 medium 字距 0.5px。内嵌风格时浮层自上而下为风格字段、色相滑杆、种子色 Hero（仅标签与 16/24 等宽 HEX，色相读数只出现一次在滑杆行）、角色色卡、操作行，滑块不夹在色块之间；菜单分组为「内置配色」（默认 GM3 与 Material 3 基线紫）在前、「动态配色」（四个 2025 变体）在后。
+- 内置 feature：`tab-bar` / `tab-anim` / `dock-anim` / `menu-anim` / `submenu-anim` / `popup-anim` / `av-tab-indicator` / `bullet-line`；其余（ripple / slider / scroll-capsule / dialog-id / install-progress / layout-corners / preview-zoom / topbar-logo / select）由主题声明。核心不按主题名分支。
+- `select`（`src/features/select`）：共享 M3 Expressive select，`field` 变体用于种子色浮层的配色风格字段（56px 内嵌 label 填充字段、12px 圆角），`compact` 变体用于设置行与宿主 `.b3-select` 替换（所有平台统一 40px，不区分桌面/移动）。菜单通过 portal 挂 `body`，按 Figma Expressive Menu 对齐（根容器 16px 圆角 + level3 阴影 + `overflow: hidden` 裁剪外圈角成 16px，多分组卡片统一 8px 圆角、单组 16px、2px 组间距，首尾项 hover 贴近外缘的角与选中项同为 12px）并保留键盘导航；宿主替换只接管单值 `select.b3-select`（跳过 `multiple`、`size > 1`、`[data-theme-select-skip]`），原生 select 留在 DOM 中隐藏，选择时先写原生 value 再派发冒泡 `input` / `change`。宿主字体菜单触发字段 `input[data-type="fontFamilyMenu"]` 与 `[data-font-config-key]` 内的 `input.b3-select[data-menu="true"]` 由 `host-search.ts` 去掉 `readonly` 变成可输入筛选的 filled text field：展开时保留当前值并把光标移到末尾、点击或聚焦触发字段始终把光标移到当前展示值或筛选词末尾、首次输入截掉展示值前缀转为筛选词经隐藏宿主筛选框派发 `input` 过滤列表；接管宿主菜单方向键、Home/End、Enter 与 Escape/Tab 焦点管理，并在打开/过滤后清掉宿主默认给首项加的 `b3-list-item--focus`，宿主写回 `input.value` 时在筛选期间拦截保存为已选展示值，关闭菜单后恢复最新已选值；宿主字体菜单加 `theme-select-host-menu` 按 Figma Expressive Menu Groups=1 呈现（16px 圆角、surface-container-low、level3 阴影、48px 行/44px 胶囊、选中项 12px 圆角 + tertiaryContainer/onTertiaryContainer + 前置勾选与可见文案）。
+- 调色板 apply 的 `schemeFrom` 把该 select（支持 option `group`）并入种子色浮层，不再单独成行，种子的 `disabledWhen` / `force` 由浮层锁定态消费，外部种子行始终可编辑。浮层在声明 `schemeFrom` 时只保留色相滑杆，并把色相规范化为 `Hct.from(hue, 60, 45)` 的 hex（彩度 <4 的原生取色忽略；tone 45 保证 tone 98 文字达到 4.5 对比度）。浮层内风格复用 `select` 功能的 `field` 变体（M3 Expressive Filled Text field + Menu：菜单根容器 16px 圆角、level3 阴影、透明底面、`overflow: hidden` 裁剪外圈角成 16px，多分组卡片统一 8px 圆角 + surfaceContainerLow，内角保持 8px，组间距 2px；选项为 48dp 触摸行、44dp 视觉胶囊、labelLarge 14/20 medium 字距 0.1px，未选中/悬停 4dp 圆角（首尾项 hover 靠外缘的角为 12dp），选中项 12px 圆角 + tertiaryContainer/onTertiaryContainer 且勾选在 leading；字段遵循 Design Kit Expressive Text field：56dp 高、12dp 圆角，标签 11/16 medium 字距 0.5px、值 16/24 regular 字距 0.5px，辅助文案 11/16 medium 字距 0.5px）。内嵌风格时浮层自上而下为风格字段、色相滑杆、种子色 Hero（仅标签与 16/24 等宽 HEX，色相读数只出现一次在滑杆行）、角色色卡、操作行，滑块不夹在色块之间；菜单分组为「内置配色」（默认 GM3 与 Material 3 基线紫）在前、「动态配色」（四个 2025 变体）在后。
 - `m3` 配色只用 MCU 0.4.0 的 2025 四变体（`tonal-spot` / `expressive` / `vibrant` / `neutral`），全部只读取种子色相；平台与对比度固定使用规范默认值 `phone` / `0`（不暴露设置项）。Scheme 缓存键为种子、变体与明暗。只认当前选项值，未识别的旧值由 `resolveValue` 回落到配置默认值，不做映射或迁移；`gm3` 是主题内置预设，不输出动态角色；`baseline` 静态输出 Figma Material 3 Design Kit `M3` 集合的 Light/Dark 基线紫 48 角色（MCU 0.4.0 生成不出这组值）。同一项的 `force` 可写多条规则，按顺序取第一条命中的，用于不同预设锁定不同种子色。
 - `bullet-line`（列表子弹线，`bulletLine` 开关、`bulletLineColor` 颜色）：实测光标祖先链各级圆点（优先 `svg`、否则 `action`）中心，连线画在父项 `::after`（`data-ts-bullet-segment`，含半线宽补偿让描边中心对齐），圆点着色走 `data-ts-bullet-active`，保留宿主 `.li::before` 原生缩进线不隐藏；颜色变量 `--ts-bullet-line-color`（`bulletLineColor.default = 'theme'`，默认不写变量走 SCSS 兜底 `--b3-theme-primary`；色板浮层里点「主题主色」圆点即恢复 `'theme'`）。
 - feature 的资源与监听统一登记到 `context.disposables`（监听优先用 `addDisposableListener`）；`insertStyle` 只移除自己创建的 `<style>` 节点。
@@ -22,7 +23,7 @@
 
 - 外壳自己实现（`src/panel/panel.ts`），不用 `Plugin.setting`。
 - 桌面复刻 `.config__panel` 设置弹窗；移动端复刻 `.side-panel--all` 抽屉。
-- 入口是顶部图标；行结构照抄 `.config-item`，控件只用 `b3-switch` / `b3-select` / `b3-button`。
+- 入口是顶部图标；行结构照抄 `.config-item`，控件用 `b3-switch` / `select` 功能 / `b3-button`。
 - `title` / `description` 等主题文本一律用 `textContent`，不走 innerHTML。面板首/尾分组标记与空组隐藏由 `syncGroupEdges` 统一维护（对应宿主 `.config-group--first/last`）。
 
 ## 样式
@@ -45,6 +46,7 @@
 
 ## 验证
 
+- M3 组件规格与交互状态同时对照 Figma Material 3 Design Kit（Expressive）和 Google 官方 Compose Material Catalog（Compose Material 3 参考 App），不要只看 Figma；用 Compose 实际行为补齐设计稿缺失的状态（如 Menu 首尾项 hover 外缘圆角）。
 - 改面板/交互后用全局 `siyuan-devtools` skill（`get_css_styles`）读实际计算样式对照原生设置页，默认、hover、active、focus 都测，弹出层打开后测。
 - 页签栏改版要验 `data-ts-tab-style` 缺失（chrome）与 `=classic` 两种状态，以及在默认主题下正常。
 

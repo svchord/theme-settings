@@ -331,7 +331,7 @@ describe.each(examples)('$name', ({ raw, texts }) => {
       'theme-settings-color-panel__swatch-row',
       'theme-settings-color-panel__actions',
     ]);
-    const trigger = panel.querySelector<HTMLButtonElement>('.theme-settings-color-panel__select-trigger')!;
+    const trigger = panel.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
     expect(trigger.textContent).toContain(texts['colorScheme.gm3']['zh-CN']);
     expect(panel.dataset.locked).toBe('true');
     expect(panel.querySelector('.theme-settings-color-panel__hint')?.textContent).toBe(
@@ -341,11 +341,12 @@ describe.each(examples)('$name', ({ raw, texts }) => {
     expect(panel.querySelector<HTMLButtonElement>('.b3-button--text')!.disabled).toBe(true);
 
     trigger.click();
-    const menu = document.querySelector<HTMLElement>('.theme-settings-color-panel__menu')!;
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
     expect(menu.dataset.tsPopup).toBe('menu');
-    expect(
-      Array.from(menu.querySelectorAll('.theme-settings-color-panel__menu-group-label')).map((el) => el.textContent)
-    ).toEqual([texts['colorScheme.groupPreset']['zh-CN'], texts['colorScheme.groupFollowHue']['zh-CN']]);
+    expect(Array.from(menu.querySelectorAll('.theme-select-menu__group-label')).map((el) => el.textContent)).toEqual([
+      texts['colorScheme.groupPreset']['zh-CN'],
+      texts['colorScheme.groupFollowHue']['zh-CN'],
+    ]);
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
     expect(options.map((option) => option.dataset.value)).toEqual([
       'gm3',

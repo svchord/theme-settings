@@ -5,6 +5,7 @@ import { disabledReason, effectiveValue, forcedValue, isVisible, resolveValue } 
 import { openColorPicker, type ColorPickerSchemePicker } from './color-panel';
 import { pickerFor, disposePicker } from './picker-popup';
 import { openSwatchColorPicker } from './swatch-color';
+import { mountSelect } from '../features/select';
 
 export interface SettingRowsOptions {
   config: ThemeConfig;
@@ -24,9 +25,9 @@ export interface SettingRowsHandle {
 
 interface CreatedControl {
   element: HTMLElement;
-  control: HTMLInputElement | HTMLSelectElement | null;
+  control: HTMLInputElement | null;
   sync?: (value: SettingValue) => void;
-  /** 没有原生控件可禁用的类型（颜色块）自己处理禁用。 */
+  /** 没有原生控件可禁用的类型（颜色块、自建 select）自己处理禁用。 */
   setDisabled?: (disabled: boolean) => void;
 }
 
@@ -141,8 +142,7 @@ function createControl(item: ConfigItem, options: SettingRowsOptions, readContex
     return { element: input, control: input };
   }
   if (item.type === 'color') return createColor(item, options, readContext);
-  const select = createSelect(item, options);
-  return { element: select, control: select };
+  return createSelect(item, options);
 }
 
 function createSwitch(item: ConfigItem, options: SettingRowsOptions): HTMLInputElement {
@@ -154,30 +154,31 @@ function createSwitch(item: ConfigItem, options: SettingRowsOptions): HTMLInputE
   return input;
 }
 
-function createSelect(item: Extract<ConfigItem, { type: 'select' }>, options: SettingRowsOptions): HTMLSelectElement {
-  const select = document.createElement('select');
-  select.className = 'b3-select fn__size200';
-  select.setAttribute('aria-label', resolveText(item.title, options.lang, options.config.texts));
-  let group: HTMLOptGroupElement | undefined;
-  for (const option of item.options) {
-    const element = document.createElement('option');
-    element.value = option.value;
-    element.textContent = resolveText(option.label, options.lang, options.config.texts);
-    const groupLabel = option.group ? resolveText(option.group, options.lang, options.config.texts) : '';
-    if (groupLabel) {
-      if (group?.label !== groupLabel) {
-        group = document.createElement('optgroup');
-        group.label = groupLabel;
-        select.append(group);
-      }
-      group.append(element);
-    } else {
-      group = undefined;
-      select.append(element);
-    }
-  }
-  select.addEventListener('change', () => options.onChange(item.id, select.value));
-  return select;
+function createSelect(item: Extract<ConfigItem, { type: 'select' }>, options: SettingRowsOptions): CreatedControl {
+  const ariaLabel = resolveText(item.title, options.lang, options.config.texts);
+  const selectOptions = item.options.map((option) => {
+    const label = resolveText(option.label, options.lang, options.config.texts) || option.value;
+    const group = option.group ? resolveText(option.group, options.lang, options.config.texts) : '';
+    return { value: option.value, label, ...(group ? { group } : {}) };
+  });
+  const select = mountSelect({
+    variant: 'compact',
+    value: '',
+    options: selectOptions,
+    ariaLabel,
+    className: 'fn__size200',
+    onChange: (next) => options.onChange(item.id, next),
+  });
+  return {
+    element: select.trigger,
+    control: null,
+    sync(value) {
+      select.update({ value: String(value) });
+    },
+    setDisabled(disabled) {
+      select.update({ disabled });
+    },
+  };
 }
 
 const PRESET_LABELS: Array<Record<string, string>> = [
