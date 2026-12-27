@@ -2,12 +2,14 @@ const VALUE_DESCRIPTOR = Object.getOwnPropertyDescriptor(HTMLInputElement.protot
 
 export const HOST_FILTER_SELECTOR = 'input[data-type="font-search"], input[data-type="font-family-search"]';
 export const HOST_MENU_CLASS = 'theme-select-host-menu';
+const HOST_MENU_READY_CLASS = 'theme-select-host-menu--ready';
 const HOST_MENU_MIN_WIDTH_PROPERTY = '--theme-select-host-menu-min-width';
 const HOST_MENU_MAX_HEIGHT_PROPERTY = '--theme-select-host-menu-max-height';
 const HOST_MENU_ITEMS_MAX_HEIGHT = 276;
 const FOCUS_CLASS = 'b3-list-item--focus';
 const EDGE_FIRST_CLASS = 'theme-select-host-first';
 const EDGE_LAST_CLASS = 'theme-select-host-last';
+const HOST_SELECTED_CLASS = 'theme-select-host-selected';
 
 export interface HostSearchEntry {
   attachFilter(filter: HTMLInputElement, menu: HTMLElement): void;
@@ -62,6 +64,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   let empty: HTMLElement | null = null;
   let showAllFonts = false;
   let keyboardFocus = false;
+  let readyFrame = 0;
 
   const isSheet = () => menu?.classList.contains('b3-menu--fullscreen');
   const isCodeFontMenu = () => {
@@ -75,15 +78,18 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     if (!list || !filter) return;
     const query = filter.value.trim().toLowerCase();
     const codeFont = isCodeFontMenu();
+    let visibleCount = 0;
     for (const row of Array.from(list.querySelectorAll<HTMLElement>('.b3-list-item'))) {
       const label = row.querySelector<HTMLElement>('.b3-menu__label');
       const name = (label?.dataset.name ?? label?.textContent ?? row.textContent ?? '').trim().toLowerCase();
       const spacing = label?.dataset.spacing ?? '';
       const base =
         !codeFont || showAllFonts || Boolean(row.querySelector('.b3-menu__checked')) || MONOSPACE_SPACINGS.has(spacing);
-      const matches = !query || name.includes(query);
-      row.classList.toggle('fn__none', !(base && matches));
+      const visible = base && (!query || name.includes(query));
+      row.classList.toggle('fn__none', !visible);
+      if (visible) visibleCount++;
     }
+    empty?.classList.toggle('theme-select-host-empty--visible', visibleCount === 0);
   };
   const setText = (value: string) => VALUE_DESCRIPTOR.set!.call(input, value);
   const editableValue = (value: string) => (value.trim() ? (/,\s*$/.test(value) ? value : `${value}, `) : '');
@@ -151,6 +157,40 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   const focusObserver = new MutationObserver(() => {
     if (isSheet() || keyboardFocus) return;
     if (menu?.querySelector('.' + FOCUS_CLASS)) clearMenuFocus();
+  });
+
+  // 宿主勾选/取消字体时只增删自己的 .b3-menu__checked；同步成行 class 驱动选中样式，
+  // 避免 CSS :has() 在 500+ 行字体列表里每次勾选都整表重算样式。
+  const syncHostSelected = (row: HTMLElement) => {
+    row.classList.toggle(HOST_SELECTED_CLASS, Boolean(row.querySelector(':scope > .b3-menu__checked')));
+  };
+  const syncHostSelectedFromMarkers = () => {
+    if (!list) return;
+    list
+      .querySelectorAll<HTMLElement>('.' + HOST_SELECTED_CLASS)
+      .forEach((row) => row.classList.remove(HOST_SELECTED_CLASS));
+    list.querySelectorAll('.b3-menu__checked').forEach((icon) => {
+      icon.closest<HTMLElement>('.b3-list-item')?.classList.add(HOST_SELECTED_CLASS);
+    });
+  };
+  const checkObserver = new MutationObserver((records) => {
+    const rows = new Set<HTMLElement>();
+    for (const record of records) {
+      const row = record.target instanceof Element ? record.target.closest<HTMLElement>('.b3-list-item') : null;
+      if (!row) continue;
+      for (const nodes of [record.addedNodes, record.removedNodes]) {
+        for (const node of nodes) {
+          if (
+            node instanceof Element &&
+            (node.classList.contains('b3-menu__checked') || Boolean(node.querySelector('.b3-menu__checked')))
+          ) {
+            rows.add(row);
+            break;
+          }
+        }
+      }
+    }
+    rows.forEach(syncHostSelected);
   });
 
   const visibleItems = () =>
@@ -252,11 +292,20 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     filter = nextFilter;
     menu = nextMenu;
     list = menu.querySelector('.b3-list');
+    // 首帧不启用勾选槽过渡：打开菜单时所有字体行一次性套用面板样式，若同时过渡会整表重排。
+    menu.classList.add(HOST_MENU_CLASS);
+    if (readyFrame) cancelAnimationFrame(readyFrame);
+    const openedMenu = menu;
+    readyFrame = requestAnimationFrame(() => {
+      readyFrame = 0;
+      if (menu === openedMenu) openedMenu.classList.add(HOST_MENU_READY_CLASS);
+    });
     showAllFonts = false;
     if (list) {
+      syncHostSelectedFromMarkers();
       focusObserver.observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      checkObserver.observe(list, { childList: true, subtree: true });
     }
-    menu.classList.add(HOST_MENU_CLASS);
     const width = Math.ceil(wrapper.getBoundingClientRect().width);
     if (width > 0) menu.style.setProperty(HOST_MENU_MIN_WIDTH_PROPERTY, `${width}px`);
     const items = menu.querySelector<HTMLElement>('.b3-menu__items');
@@ -299,9 +348,17 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   function finishQuery() {
     observer.disconnect();
     focusObserver.disconnect();
+    checkObserver.disconnect();
+    if (readyFrame) {
+      cancelAnimationFrame(readyFrame);
+      readyFrame = 0;
+    }
+    menu?.classList.remove(HOST_MENU_CLASS, HOST_MENU_READY_CLASS);
+    list
+      ?.querySelectorAll<HTMLElement>('.' + HOST_SELECTED_CLASS)
+      .forEach((row) => row.classList.remove(HOST_SELECTED_CLASS));
     menu?.removeEventListener('mousedown', keepInputFocus);
     menu?.removeEventListener('click', onMenuClick);
-    menu?.classList.remove(HOST_MENU_CLASS);
     menu?.style.removeProperty(HOST_MENU_MIN_WIDTH_PROPERTY);
     menu?.style.removeProperty(HOST_MENU_MAX_HEIGHT_PROPERTY);
     clearMenuEdges();
@@ -321,6 +378,30 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     if (document.activeElement === input) moveCaretToEnd();
   }
 
+  // 箭头是 pointer-events:none 的视觉层，点击会落在触发 input 上；按箭头命中区域区分
+  // 「点文字继续编辑/筛选」与「点图标收起菜单」。
+  const isArrowClick = (event: MouseEvent) => {
+    const target = wrapper.querySelector<HTMLElement>('.theme-select-trigger__arrow');
+    const rect = target?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) return false;
+    const pad = 8;
+    return (
+      event.clientX >= rect.left - pad &&
+      event.clientX <= rect.right + pad &&
+      event.clientY >= rect.top - pad &&
+      event.clientY <= rect.bottom + pad
+    );
+  };
+
+  const toggle = () => {
+    if (filter) {
+      if (!isSheet()) forwardKey('Escape');
+      return;
+    }
+    focusTrigger();
+    input.click();
+  };
+
   input.addEventListener(
     'focus',
     () => {
@@ -334,6 +415,10 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     (event) => {
       if (filter) {
         event.stopImmediatePropagation();
+        if (!isSheet() && isArrowClick(event)) {
+          toggle();
+          return;
+        }
         moveCaretToEnd();
         if (!isSheet()) syncFilter();
         return;

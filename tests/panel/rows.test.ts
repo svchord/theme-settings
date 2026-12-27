@@ -468,6 +468,32 @@ describe('createSettingRows', () => {
     }
   });
 
+  it('non-M3 设计语言下设置行的 select 改用宿主原生控件并跳过增强', () => {
+    const changes: Array<[string, unknown]> = [];
+    const { config: cfg } = parseThemeConfig(themeFixture);
+    const values = { ...themeValues({}, null, cfg), style: 'fluent' };
+    const handle = createSettingRows({
+      env: {},
+      config: cfg!,
+      items: allItems(cfg!),
+      values,
+      lang: 'zh-CN',
+      t: (key) => key,
+      onChange: (id, value) => changes.push([id, value]),
+    });
+    const native = handle.elements
+      .map((row) => row.querySelector<HTMLSelectElement>('select.b3-select[aria-label="Style"]'))
+      .find(Boolean)!;
+    expect(native).not.toBeNull();
+    expect(native.hasAttribute('data-theme-select-skip')).toBe(true);
+    expect(native.value).toBe('fluent');
+    expect(handle.elements.some((row) => row.querySelector('.theme-select-trigger[aria-label="Style"]'))).toBe(false);
+    native.value = 'm3';
+    native.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(changes).toEqual([['style', 'm3']]);
+    handle.destroy?.();
+  });
+
   it('select 只合并连续同名分组，按声明顺序显示，未分组选项保持顶层', () => {
     const { config: cfg } = parseThemeConfig(
       wrap([

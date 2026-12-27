@@ -90,3 +90,14 @@ export function isVisible(
 ): boolean {
   return !item.showWhen || matchesWhen(item.showWhen, config, values, env, item.id);
 }
+
+/** 主题用带 `m3` 选项的 `style` select 声明当前设计语言；未声明时沿用默认 M3。 */
+export function designLanguage(config: ThemeConfig, values: SettingValues, env: SettingValues = {}): string | null {
+  const item = findItem(config, 'style');
+  if (item?.type !== 'select' || !item.options.some((option) => option.value === 'm3')) return null;
+  return String(effectiveValue(item, config, values, env));
+}
+
+export function isM3DesignLanguage(config: ThemeConfig, values: SettingValues, env: SettingValues = {}): boolean {
+  return (designLanguage(config, values, env) ?? 'm3') === 'm3';
+}

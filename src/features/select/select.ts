@@ -61,7 +61,7 @@ const BASE_TRIGGER_CLASS = 'theme-select-trigger';
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.55 18 4.2 12.65l1.4-1.4 3.95 3.95 8.85-8.85 1.4 1.4z"/></svg>';
 export const SELECT_CHEVRON_ICON =
-  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
+  '<svg viewBox="6 8.6 12 7.4" fill="currentColor" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
 const FOCUSABLE_SELECTOR =
   'a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex]:not([tabindex="-1"])';
 
@@ -270,7 +270,7 @@ export function mountSelect(options: SelectOptions): SelectHandle {
       const label = document.createElement('span');
       label.className = 'theme-select-menu__label';
       label.textContent = option.label;
-      // 未选中项也预留勾选槽，避免切换时文案跳动。
+      // 未选中项不占勾选槽；选中时由 CSS 展开 20px 图标 + 8px 间距。
       item.append(check, label);
       item.addEventListener('click', () => {
         if (item.disabled) return;

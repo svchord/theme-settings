@@ -1,7 +1,14 @@
 import { findItem, itemIndex } from '../config/items';
 import type { ConfigItem, SettingValue, SettingValues, ThemeConfig } from '../config/types';
 import { resolveText } from '../config/text';
-import { disabledReason, effectiveValue, forcedValue, isVisible, resolveValue } from '../apply/values';
+import {
+  disabledReason,
+  effectiveValue,
+  forcedValue,
+  isM3DesignLanguage,
+  isVisible,
+  resolveValue,
+} from '../apply/values';
 import { openColorPicker, type ColorPickerSchemePicker } from './color-panel';
 import { pickerFor, disposePicker } from './picker-popup';
 import { openSwatchColorPicker } from './swatch-color';
@@ -21,14 +28,16 @@ export interface SettingRowsOptions {
 export interface SettingRowsHandle {
   elements: HTMLElement[];
   update(values: SettingValues, env?: SettingValues): void;
+  destroy?(): void;
 }
 
 interface CreatedControl {
   element: HTMLElement;
-  control: HTMLInputElement | null;
+  control: HTMLInputElement | HTMLSelectElement | null;
   sync?: (value: SettingValue) => void;
   /** 没有原生控件可禁用的类型（颜色块、自建 select）自己处理禁用。 */
   setDisabled?: (disabled: boolean) => void;
+  destroy?(): void;
 }
 
 interface LiveRow extends Omit<CreatedControl, 'element'> {
@@ -86,7 +95,16 @@ export function createSettingRows(options: SettingRowsOptions): SettingRowsHandl
   };
 
   update(options.values);
-  return { elements, update };
+  let destroyed = false;
+  return {
+    elements,
+    update,
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      for (const entry of live) entry.destroy?.();
+    },
+  };
 }
 
 /** 非配置项的提示行：无控件，只显示标题和说明。 */
@@ -142,6 +160,7 @@ function createControl(item: ConfigItem, options: SettingRowsOptions, readContex
     return { element: input, control: input };
   }
   if (item.type === 'color') return createColor(item, options, readContext);
+  if (!isM3DesignLanguage(options.config, options.values, options.env)) return createNativeSelect(item, options);
   return createSelect(item, options);
 }
 
@@ -178,7 +197,46 @@ function createSelect(item: Extract<ConfigItem, { type: 'select' }>, options: Se
     setDisabled(disabled) {
       select.update({ disabled });
     },
+    destroy() {
+      select.destroy();
+    },
   };
+}
+
+/** 非 M3 设计语言不套用共享 M3 select，交回宿主原生下拉与当前风格的控件样式。 */
+function createNativeSelect(
+  item: Extract<ConfigItem, { type: 'select' }>,
+  options: SettingRowsOptions
+): CreatedControl {
+  const ariaLabel = resolveText(item.title, options.lang, options.config.texts);
+  const select = document.createElement('select');
+  select.className = 'b3-select fn__flex-center fn__size200';
+  select.setAttribute('data-theme-select-skip', '');
+  select.setAttribute('aria-label', ariaLabel);
+  let group: HTMLOptGroupElement | null = null;
+  let previousGroup: string | null = null;
+  for (const option of item.options) {
+    const groupLabel = option.group ? resolveText(option.group, options.lang, options.config.texts) : '';
+    let parent: HTMLSelectElement | HTMLOptGroupElement = select;
+    if (groupLabel) {
+      if (!group || previousGroup !== groupLabel) {
+        group = document.createElement('optgroup');
+        group.label = groupLabel;
+        select.append(group);
+        previousGroup = groupLabel;
+      }
+      parent = group;
+    } else {
+      group = null;
+      previousGroup = null;
+    }
+    const element = document.createElement('option');
+    element.value = option.value;
+    element.textContent = resolveText(option.label, options.lang, options.config.texts) || option.value;
+    parent.append(element);
+  }
+  select.addEventListener('change', () => options.onChange(item.id, select.value));
+  return { element: select, control: select };
 }
 
 const PRESET_LABELS: Array<Record<string, string>> = [

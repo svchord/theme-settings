@@ -7,6 +7,7 @@ import type { ThemeConfig } from '../config/types';
 import { insertStyle } from '../lifecycle';
 import { motionDefaults } from '../features/motion';
 import { FeatureManager } from '../features/manager';
+import { designLanguage } from '../apply/values';
 import { paletteExtensions, featureRegistry } from '../features/registry';
 import { createMessageRow, createSettingRows, createWarningRow, type SettingRowsHandle } from '../panel/rows';
 import { SettingPanel, type PanelGroup, type PanelTab } from '../panel/panel';
@@ -23,6 +24,7 @@ export default class ThemeSettingsPlugin extends Plugin {
   private applier = new ThemeApplier(document.documentElement, paletteExtensions);
   private featureManager = new FeatureManager(document.documentElement, featureRegistry);
   private panelConfig: ThemeConfig | null = null;
+  private panelDesignLanguage: string | null = null;
   private panelLoading = false;
   private stopThemeWatch?: () => void;
   private stopEnvWatch?: () => void;
@@ -34,8 +36,9 @@ export default class ThemeSettingsPlugin extends Plugin {
       title: this.t('settings.title'),
       searchPlaceholder: this.t('settings.search'),
       onClose: () => {
-        this.settingRows = [];
+        this.disposeSettingRows();
         this.panelConfig = null;
+        this.panelDesignLanguage = null;
         void this.session?.flush();
       },
     });
@@ -89,8 +92,9 @@ export default class ThemeSettingsPlugin extends Plugin {
       this.stopThemeWatch = undefined;
       this.stopEnvWatch?.();
       this.stopEnvWatch = undefined;
-      this.settingRows = [];
+      this.disposeSettingRows();
       this.panelConfig = null;
+      this.panelDesignLanguage = null;
       this.applier.reset();
     } finally {
       await session?.dispose();
@@ -118,9 +122,12 @@ export default class ThemeSettingsPlugin extends Plugin {
   private syncPanel(): void {
     if (!this.session || !this.panel?.isOpen()) return;
     const session = this.session;
+    const config = session.currentConfig;
+    const language = config ? designLanguage(config, session.currentValues, session.currentEnv) : null;
     if (
-      this.panelConfig !== session.currentConfig ||
-      (!session.currentConfig && this.panelLoading !== session.isLoadingConfig)
+      this.panelConfig !== config ||
+      this.panelDesignLanguage !== language ||
+      (!config && this.panelLoading !== session.isLoadingConfig)
     ) {
       this.buildPanel();
       this.panel.refresh();
@@ -130,11 +137,19 @@ export default class ThemeSettingsPlugin extends Plugin {
     this.panel.refreshFilter();
   }
 
+  private disposeSettingRows(): void {
+    const rows = this.settingRows;
+    this.settingRows = [];
+    for (const handle of rows) handle.destroy?.();
+  }
+
   private buildPanel(): void {
     const session = this.session;
     if (!this.panel || !session) return;
+    this.disposeSettingRows();
     const config = session.currentConfig;
     this.panelConfig = config;
+    this.panelDesignLanguage = config ? designLanguage(config, session.currentValues, session.currentEnv) : null;
     this.panelLoading = session.isLoadingConfig;
 
     // 告警变化时保留当前焦点和取色浮层，让它们接收同一轮的新值。

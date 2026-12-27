@@ -477,7 +477,7 @@ describe('openColorPicker', () => {
       '跟随色相',
       '预设',
     ]);
-    // M3 Expressive Menu：Groups=2 的每个分组卡片外圈 16dp / 内角 8dp，未选中项 4dp 圆角、选中项 12dp 圆角，勾选槽在 leading。
+    // M3 Expressive Menu：Groups=2 的每个分组卡片外圈 16dp / 内角 8dp，未选中项 4dp 圆角、选中项 12dp 圆角；勾选图标从 leading 展开，未选中不占位。
     const groups = Array.from(menu.querySelectorAll<HTMLElement>('.theme-select-menu__group'));
     expect(groups.map((group) => getComputedStyle(group).borderRadius)).toEqual([
       '16px 16px 8px 8px',

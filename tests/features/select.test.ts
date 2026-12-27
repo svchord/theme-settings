@@ -140,6 +140,31 @@ describe('select component', () => {
     expect(getComputedStyle(options[0]!).minHeight).toBe('36px');
   });
 
+  it('未选中菜单项不预留勾选槽，选中项在行内展开 20px 图标 + 8px 间距并淡入', () => {
+    const handle = mountHandle({
+      variant: 'field',
+      label: '配色风格',
+      value: 'a',
+      options: [
+        { value: 'a', label: 'A', group: '分组' },
+        { value: 'b', label: 'B', group: '分组' },
+      ],
+      onChange: vi.fn(),
+    });
+    document.body.append(handle.trigger);
+    handle.trigger.click();
+    const options = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-select-menu [role="option"]'));
+    const checks = options.map((option) => option.querySelector<HTMLElement>('.theme-select-menu__check')!);
+    expect(options.map((option) => getComputedStyle(option).paddingLeft)).toEqual(['12px', '12px']);
+    expect(checks.map((check) => getComputedStyle(check).width)).toEqual(['28px', '0px']);
+    expect(checks.map((check) => getComputedStyle(check).opacity)).toEqual(['1', '0']);
+
+    handle.update({ value: 'b' });
+    expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+    expect(checks.map((check) => getComputedStyle(check).width)).toEqual(['0px', '28px']);
+    expect(checks.map((check) => getComputedStyle(check).opacity)).toEqual(['0', '1']);
+  });
+
   it('compact 场景同步 value、disabled、hidden 与动态 options，菜单主题可刷新', () => {
     const changes: string[] = [];
     let selectedBg = '#ffd8e4';
@@ -164,13 +189,27 @@ describe('select component', () => {
 
     document.body.className = 'body--windows';
     expect(getComputedStyle(handle.trigger).paddingLeft).toBe('16px');
-    expect(getComputedStyle(handle.trigger).paddingRight).toBe('16px');
+    expect(getComputedStyle(handle.trigger).paddingRight).toBe('36px');
     expect(getComputedStyle(handle.trigger).height).toBe('36px');
     expect(getComputedStyle(handle.trigger).borderRadius).toBe('8px');
     const arrow = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    const arrowSvg = arrow.querySelector<SVGElement>('svg')!;
+    expect(getComputedStyle(arrow).width).toBe('12px');
+    expect(getComputedStyle(arrow).height).toBe('7.4px');
+    expect(getComputedStyle(arrow).right).toBe('16px');
+    expect(getComputedStyle(arrowSvg).width).toBe('12px');
+    expect(getComputedStyle(arrowSvg).height).toBe('7.4px');
+    expect(getComputedStyle(arrowSvg).display).not.toBe('none');
+
+    document.body.className = 'body--android';
+    expect(getComputedStyle(handle.trigger).paddingLeft).toBe('16px');
+    expect(getComputedStyle(handle.trigger).paddingRight).toBe('16px');
+    expect(getComputedStyle(handle.trigger).height).toBe('40px');
+    expect(getComputedStyle(handle.trigger).borderRadius).toBe('12px');
     expect(getComputedStyle(arrow).width).toBe('24px');
     expect(getComputedStyle(arrow).height).toBe('24px');
-    expect(getComputedStyle(arrow.querySelector<SVGElement>('svg')!).display).not.toBe('none');
+    expect(getComputedStyle(arrowSvg).width).toBe('12px');
+    expect(getComputedStyle(arrowSvg).height).toBe('7.4px');
     document.body.className = '';
 
     handle.trigger.click();
@@ -330,11 +369,22 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(input.value).toBe('HarmonyOS Sans SC');
     expect(document.querySelectorAll('.theme-select-host-field')).toHaveLength(1);
     document.body.className = 'body--windows';
-    expect(getComputedStyle(input).paddingRight).toBe('56px');
+    expect(getComputedStyle(input).paddingRight).toBe('36px');
     const hostArrow = wrapper.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    const hostArrowSvg = hostArrow.querySelector<SVGElement>('svg')!;
+    expect(getComputedStyle(hostArrow).width).toBe('12px');
+    expect(getComputedStyle(hostArrow).height).toBe('7.4px');
+    expect(getComputedStyle(hostArrow).right).toBe('16px');
+    expect(getComputedStyle(hostArrowSvg).width).toBe('12px');
+    expect(getComputedStyle(hostArrowSvg).height).toBe('7.4px');
+    expect(getComputedStyle(hostArrowSvg).display).not.toBe('none');
+
+    document.body.className = 'body--android';
+    expect(getComputedStyle(input).paddingRight).toBe('56px');
     expect(getComputedStyle(hostArrow).width).toBe('24px');
     expect(getComputedStyle(hostArrow).height).toBe('24px');
-    expect(getComputedStyle(hostArrow.querySelector<SVGElement>('svg')!).display).not.toBe('none');
+    expect(getComputedStyle(hostArrowSvg).width).toBe('12px');
+    expect(getComputedStyle(hostArrowSvg).height).toBe('7.4px');
     document.body.className = '';
 
     const skipped = document.querySelector<HTMLInputElement>('[data-theme-select-skip]')!;
@@ -941,5 +991,106 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     await waitForSync();
     expect(input.value).toBe('HarmonyOS Sans SC');
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
+  });
+
+  it('筛选字段点击箭头图标可收起并再次展开，未选中项不预留勾选槽', async () => {
+    document.body.innerHTML = `
+      <div data-font-config-key="globalFontFamilies">
+        <input id="font-arrow" class="b3-select fn__size200" data-menu="true" readonly value="HarmonyOS Sans SC">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none"></div>`;
+    const input = document.querySelector<HTMLInputElement>('#font-arrow')!;
+    const menu = document.querySelector<HTMLElement>('#commonMenu')!;
+    const filterKeys: string[] = [];
+    const openMenu = () => {
+      menu.dataset.name = 'appearanceFontFamily-globalFontFamilies';
+      menu.classList.remove('fn__none');
+      menu.innerHTML = `
+        <div class="b3-menu__filter"><div class="fn__flex"><input data-type="font-search"></div></div>
+        <div class="b3-list">
+          <div class="b3-list-item">
+            <span class="b3-menu__label">HarmonyOS Sans SC</span>
+            <span class="b3-menu__checked"></span>
+          </div>
+          <div class="b3-list-item"><span class="b3-menu__label">Segoe UI</span></div>
+        </div>`;
+      const filter = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+      filter.addEventListener('keydown', (event) => {
+        filterKeys.push(event.key);
+        if (event.key === 'Escape') menu.classList.add('fn__none');
+      });
+      filter.focus();
+    };
+    input.addEventListener('click', openMenu);
+    mountHost();
+    await waitForSync();
+
+    const wrapper = input.parentElement!;
+    const arrow = wrapper.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    Object.defineProperty(arrow, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 180,
+        top: 16,
+        right: 192,
+        bottom: 23.4,
+        width: 12,
+        height: 7.4,
+        x: 180,
+        y: 16,
+        toJSON: () => ({}),
+      }),
+    });
+
+    const clickArrow = () => {
+      input.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 186, clientY: 20 }));
+    };
+    const clickText = () => {
+      input.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 20, clientY: 20 }));
+    };
+
+    input.click();
+    await waitForSync();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+
+    clickArrow();
+    expect(filterKeys).toEqual(['Escape']);
+    await waitForSync();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+
+    clickArrow();
+    await waitForSync();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+
+    clickText();
+    await waitForSync();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(menu.classList.contains('theme-select-host-menu--ready')).toBe(true);
+    const rows = Array.from(menu.querySelectorAll<HTMLElement>('.b3-list-item'));
+    const checked = rows.find((row) => row.querySelector('.b3-menu__checked'))!;
+    const unchecked = rows.find((row) => !row.querySelector('.b3-menu__checked'))!;
+    // 宿主勾选图标保留用于状态判断但视觉隐藏；选中项用行内 padding-left 40 + ::after 绘制图标，未选中不占槽。
+    expect(getComputedStyle(checked.querySelector('.b3-menu__checked')!).display).toBe('none');
+    expect(getComputedStyle(checked).paddingLeft).toBe('40px');
+    expect(getComputedStyle(unchecked).paddingLeft).toBe('12px');
+    expect(getComputedStyle(checked).paddingTop).toBe('12px');
+    expect(getComputedStyle(unchecked).paddingTop).toBe('12px');
+
+    // 宿主勾选/取消时会增删自己的 .b3-menu__checked；行内 padding 与图标随 :has 状态反向切换。
+    checked.querySelector('.b3-menu__checked')!.remove();
+    unchecked.insertAdjacentHTML('beforeend', '<svg class="b3-menu__checked"></svg>');
+    await waitForSync();
+    expect(getComputedStyle(checked).paddingLeft).toBe('12px');
+    expect(getComputedStyle(unchecked).paddingLeft).toBe('40px');
+
+    document.body.className = 'body--windows';
+    expect(getComputedStyle(checked).paddingLeft).toBe('12px');
+    expect(getComputedStyle(unchecked).paddingLeft).toBe('40px');
+    expect(getComputedStyle(checked).paddingTop).toBe('8px');
+    expect(getComputedStyle(unchecked).paddingTop).toBe('8px');
+    document.body.className = '';
   });
 });

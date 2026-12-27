@@ -24,6 +24,47 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('切换设计语言时重建面板的 select 控件并释放 M3 样式', async () => {
+  vi.useFakeTimers();
+  const link = document.createElement('link');
+  link.id = 'themeStyle';
+  link.href = '/appearance/themes/A/theme.css';
+  document.head.append(link);
+  document.documentElement.dataset.frontend = 'desktop';
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (String(url) === '/api/file/getFile' || String(url).endsWith('theme-setting.i18n.json')) {
+      return new Response('{}');
+    }
+    return new Response(JSON.stringify(themeFixture));
+  });
+  const plugin = new ThemeSettingsPlugin({} as ConstructorParameters<typeof ThemeSettingsPlugin>[0]);
+  Object.assign(plugin, {
+    i18n: {},
+    addCommand: vi.fn(),
+    addTopBar: vi.fn(),
+    saveData: vi.fn(async () => ({ code: 0 })),
+  });
+  await plugin.onload();
+  try {
+    plugin.openPanel();
+    await vi.advanceTimersByTimeAsync(0);
+    document.querySelector<HTMLButtonElement>('.config__panel .theme-select-trigger[aria-label="Style"]')!.click();
+    document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="fluent"]')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.getElementById('theme-select-style')).toBeNull();
+    expect(document.querySelector('.config__panel .theme-select-trigger[aria-label="Style"]')).toBeNull();
+    const native = document.querySelector<HTMLSelectElement>('.config__panel select.b3-select[aria-label="Style"]')!;
+    expect(native.value).toBe('fluent');
+    native.value = 'm3';
+    native.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelector('.config__panel .theme-select-trigger[aria-label="Style"]')).not.toBeNull();
+    expect(document.getElementById('theme-select-style')).not.toBeNull();
+  } finally {
+    await plugin.onunload();
+  }
+});
+
 it('面板按需创建，重开重读配置但内容不变时复用控件，明暗与融合只更新现有控件', async () => {
   vi.useFakeTimers();
   const link = document.createElement('link');
