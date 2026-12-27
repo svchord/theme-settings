@@ -355,28 +355,19 @@ export function openColorPicker(options: ColorPickerOptions): void {
 
   const paint = () => {
     if (hexText.textContent !== value) hexText.textContent = value;
-    if (locked) {
-      if (lastHeroBg !== '') {
-        hero.style.backgroundColor = '';
-        lastHeroBg = '';
-      }
-      if (lastHeroFg !== '') {
-        hero.style.color = '';
-        lastHeroFg = '';
-      }
-    } else {
+    if (!locked) {
       paintSlider(hueRow, hue);
       if (chromaRow) paintSlider(chromaRow, chroma);
       if (toneRow) paintSlider(toneRow, tone);
-      if (lastHeroBg !== value) {
-        hero.style.backgroundColor = value;
-        lastHeroBg = value;
-      }
-      const heroFg = onSeedTextColor(value);
-      if (lastHeroFg !== heroFg) {
-        hero.style.color = heroFg;
-        lastHeroFg = heroFg;
-      }
+    }
+    if (lastHeroBg !== value) {
+      hero.style.backgroundColor = value;
+      lastHeroBg = value;
+    }
+    const heroFg = onSeedTextColor(value);
+    if (lastHeroFg !== heroFg) {
+      hero.style.color = heroFg;
+      lastHeroFg = heroFg;
     }
     if (colorInput.value !== value) colorInput.value = value;
 

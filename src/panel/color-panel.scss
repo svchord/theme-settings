@@ -143,23 +143,6 @@
   width: 18px;
   height: 18px;
 }
-.theme-settings-color-panel[data-locked='true'] .theme-settings-color-panel__hero {
-  background-color: color-mix(in oklab, var(--cp-on-surface) 8%, var(--cp-bg));
-  color: var(--cp-on-surface);
-  box-shadow: none;
-}
-.theme-settings-color-panel[data-locked='true']
-  .theme-settings-color-panel__hero:hover
-  .theme-settings-color-panel__hero-icon,
-.theme-settings-color-panel[data-locked='true']
-  .theme-settings-color-panel__hero:active
-  .theme-settings-color-panel__hero-icon {
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  transform: none;
-}
-.theme-settings-color-panel[data-locked='true'] .theme-settings-color-panel__color-input {
-  display: none;
-}
 /* 原生取色 input 铺满整块 Hero 横幅：input 矩形与横幅同宽同位置，原生点击即可唤起（无需 JS 转发）。 */
 .theme-settings-color-panel__color-input {
   position: absolute;
@@ -266,7 +249,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 4px;
+  /* 面板最短布局下也要给透明分组菜单的 2dp 间隙留出空白，避免压在底部主按钮上。 */
+  margin-top: 16px;
 }
 @keyframes theme-settings-panel-exit-scale {
   from {

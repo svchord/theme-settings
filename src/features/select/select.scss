@@ -258,9 +258,10 @@
   }
 }
 
-/* M3 Expressive Menu（Figma Menu）：根容器 16dp 圆角并裁剪内容（clipsContent），elevation level3 阴影、透明底面；
-   Groups=2/3 的组卡片统一 8dp 圆角 + surface-container-low 底，组间 2dp 透明间距，外圈角由根容器裁成 16dp、内角保留 8dp；
-   Groups=1 只有单组时沿用根容器的 16dp 圆角。组内容区上下 2dp、左右 0；标题最小高
+/* M3 Expressive Menu（Compose DropdownMenuPopup + DropdownMenuGroup）：
+   根弹层透明且不画统一底面/阴影，每个分组卡片是独立 Surface：surface-container-low 底 +
+   elevation level2 阴影，组间 2dp 透明间隙。首组外圈 16dp/内圈 8dp，尾组内圈 8dp/外圈 16dp，
+   中间组 8dp；单组时整卡 16dp。组内容区上下 2dp、左右 0；标题最小高
    32dp、左右内距 16dp，与选项前导 20dp 勾选槽起点对齐；labelLarge 14/20 medium、字距 0.1px。
    选项触摸行高 48dp，外层上下各 2dp、左右各 4dp；内部 State Layer 高 44dp、四边内距 12dp，
    前置 20dp 勾选槽 + 8dp 间距使文案左起 44dp；未选中与悬停胶囊 4dp 圆角，选中项 12dp 圆角 +
@@ -287,15 +288,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-radius: 16px;
   background: transparent;
-  /* 对齐 Figma 根容器 clipsContent：多分组时把组卡片外圈裁成 16dp 圆角，内圈转角仍为 8dp。 */
-  overflow: hidden;
-  box-shadow: var(
-    --ts-select-menu-shadow,
-    0 1px 3px 0 color-mix(in oklab, black 30%, transparent),
-    0 4px 8px 3px color-mix(in oklab, black 15%, transparent)
-  );
   color: var(--theme-select-on-surface);
   font-size: 14px;
   line-height: 20px;
@@ -316,6 +309,19 @@
   padding: 2px 0;
   border-radius: 8px;
   background: var(--theme-select-group-bg);
+  box-shadow: var(
+    --ts-select-group-shadow,
+    0 1px 2px 0 color-mix(in oklab, black 30%, transparent),
+    0 2px 6px 2px color-mix(in oklab, black 15%, transparent)
+  );
+}
+
+.theme-select-menu__group:first-child:not(:only-child) {
+  border-radius: 16px 16px 8px 8px;
+}
+
+.theme-select-menu__group:last-child:not(:only-child) {
+  border-radius: 8px 8px 16px 16px;
 }
 
 .theme-select-menu__group:only-child {
@@ -377,22 +383,23 @@
   background: color-mix(in oklab, var(--theme-select-on-surface) 12%, transparent);
 }
 
-/* 首尾项悬停时贴近菜单外缘的角对齐选中项 12dp 圆角，内侧角仍为未选中 4dp。 */
+/* 每个分组首尾项贴近分组边缘的角都用选中项的 12dp 圆角，其余内角保持未选中 4dp。
+   组标题是 <div>，选项是 <button>，用 first/last-of-type 按组内选项计数。 */
 .theme-select-menu
-  > .theme-select-menu__group:first-child
-  > .theme-select-menu__item:first-child:not(:last-child):not([aria-selected='true']):is(:hover, :active)::before {
+  > .theme-select-menu__group
+  > .theme-select-menu__item:first-of-type:not([aria-selected='true']):is(:hover, :active)::before {
   border-radius: 12px 12px 4px 4px;
 }
 
 .theme-select-menu
-  > .theme-select-menu__group:last-child
-  > .theme-select-menu__item:last-child:not(:first-child):not([aria-selected='true']):is(:hover, :active)::before {
+  > .theme-select-menu__group
+  > .theme-select-menu__item:last-of-type:not([aria-selected='true']):is(:hover, :active)::before {
   border-radius: 4px 4px 12px 12px;
 }
 
 .theme-select-menu
-  > .theme-select-menu__group:first-child:last-child
-  > .theme-select-menu__item:first-child:last-child:not([aria-selected='true']):is(:hover, :active)::before {
+  > .theme-select-menu__group
+  > .theme-select-menu__item:first-of-type:last-of-type:not([aria-selected='true']):is(:hover, :active)::before {
   border-radius: 12px;
 }
 

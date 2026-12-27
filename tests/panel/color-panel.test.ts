@@ -459,6 +459,9 @@ describe('openColorPicker', () => {
     expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__sliders')!.hidden).toBe(true);
     expect(panel.querySelector<HTMLButtonElement>('.b3-button--text')!.disabled).toBe(true);
     expect(panel.querySelector('.theme-settings-color-panel__hero-label')?.textContent).toBe('Seed color');
+    expect(panel.querySelector<HTMLElement>('.theme-settings-color-panel__hero')!.style.backgroundColor).toBe(
+      'rgb(11, 87, 208)'
+    );
     const sliders = panel.querySelectorAll<HTMLInputElement>('.b3-slider');
     expect(sliders).toHaveLength(1);
 
@@ -476,7 +479,10 @@ describe('openColorPicker', () => {
     ]);
     // M3 Expressive Menu：Groups=2 的每个分组卡片统一 8dp 圆角，未选中项 4dp 圆角、选中项 12dp 圆角，勾选槽在 leading。
     const groups = Array.from(menu.querySelectorAll<HTMLElement>('.theme-select-menu__group'));
-    expect(groups.map((group) => getComputedStyle(group).borderRadius)).toEqual(['8px', '8px']);
+    expect(groups.map((group) => getComputedStyle(group).borderRadius)).toEqual([
+      '16px 16px 8px 8px',
+      '8px 8px 16px 16px',
+    ]);
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
     expect(options.map((option) => option.dataset.value)).toEqual(['tonal-spot', 'expressive', 'gm3']);
     expect(options.map((option) => getComputedStyle(option).borderRadius)).toEqual(['4px', '4px', '12px']);
