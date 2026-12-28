@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0](https://github.com/svchord/theme-settings/compare/v0.2.1...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* **topbar-logo:** 增加顶栏思源图标可装配功能 ([2c6b172](https://github.com/svchord/theme-settings/commit/2c6b17238b5dfb64fa9a0c9fa88e97b0ed1b1299))
+* 内嵌 M3 配色方案选择并移除旧版兼容分支 ([b456259](https://github.com/svchord/theme-settings/commit/b456259c17da52f9ebe1d531121d57d27b3dcda9))
+* 抽取可复用 M3 select 并对齐宿主字体菜单 ([d3b9656](https://github.com/svchord/theme-settings/commit/d3b9656f2cbd55d36396adcad62ea06353c51b6c))
+* 支持在取色浮层切换 M3 风格，修复跨窗口保存与设置同步问题 ([f95e062](https://github.com/svchord/theme-settings/commit/f95e062f345e44b863b1747a28c35415b8b5a059))
+* 新增 M3 开关视觉接管功能 ([5697efd](https://github.com/svchord/theme-settings/commit/5697efd2170b79e7225b8aac5e306569111dce9d))
+* 新增列表子弹线与色板取色浮层，重构 M3 取色面板并优化滑块重排 ([82ed895](https://github.com/svchord/theme-settings/commit/82ed895649b30221a64f1959e7b43f6f8f0ec01b))
+
+
+### Bug Fixes
+
+* **preview-zoom:** 修复客户端关闭预览结尾上下裁切跳变 ([28ecc0a](https://github.com/svchord/theme-settings/commit/28ecc0aaf652c8013afbc9c7026039603e44b85e))
+* 修复浮层复用、水波纹残留与配置重读缺陷并收敛配置契约 ([607755b](https://github.com/svchord/theme-settings/commit/607755bc6152dfc35c18e5ab71dee6e553469d59))
+* 字体下拉按 token 筛选并对齐宿主菜单交互 ([1ddb2bd](https://github.com/svchord/theme-settings/commit/1ddb2bd5e6b1774dc7d8ca79c053d4c5b0149107))
+* 对齐 Compose 分组菜单阴影并统一种子色 Hero ([74cd0b1](https://github.com/svchord/theme-settings/commit/74cd0b1fa9d83e9054289ac566067e5f301098ef))
+* 对齐 select 宿主菜单与桌面尺寸 ([59b6c2b](https://github.com/svchord/theme-settings/commit/59b6c2bfe4017f89ae240f57f88b872d6e263b7d))
+* 对齐子菜单锚点位置 ([c50bbea](https://github.com/svchord/theme-settings/commit/c50bbeac4844eaee2c55d12dcf7aecaedeb4b5f3))
+* 对齐字体菜单勾选动效与种子色字段桌面尺寸 ([ebf2699](https://github.com/svchord/theme-settings/commit/ebf2699d39072c995d039cfcc57d19f56701b8c8))
+* 统一 DOM 监听与控件生命周期，修复设置页闪烁和开关跳动 ([2624e74](https://github.com/svchord/theme-settings/commit/2624e74ca3c987df471f1af09b465d0a9e2a0bb1))
+
+
+### Performance Improvements
+
+* 优化字体菜单选中切换并隔离非 M3 select ([7611fef](https://github.com/svchord/theme-settings/commit/7611fef3fb81bb866f48e7221d277add2059362d))
+* 避免字体菜单空筛选派发与重复扫描 ([1e254be](https://github.com/svchord/theme-settings/commit/1e254bea7566e2b3bd20f93183eb8fba0489a1d3))
+
 ## [0.2.1](https://github.com/svchord/theme-settings/compare/v0.2.0...v0.2.1) (2026-12-22)
 
 
