@@ -31,24 +31,36 @@ function finishRootEntry(root: Element | null): void {
   if (root.classList.contains(ROOT_ENTERING_CLASS)) root.classList.remove(ROOT_ENTERING_CLASS);
 }
 
+const HOST_SUBMENU_GAP = 8;
+const HOST_SUBMENU_TOP_OFFSET = 9;
+
 /**
- * 宿主 showSubMenu 里把子菜单上移 9px 对齐首项，这个 9 是写死的
- * （默认 padding-top 8px + 首项 margin-top 1px）。主题按 M3 把子菜单 padding 收到 4px、
- * 首项 margin 归零，实际偏移只剩 4px，首项就会比父项高 5px。
- * 这里按真实内容偏移把差值补回去，而不是改主题 padding——4px 是对称的，改 padding 会歪。
+ * 宿主把子菜单写到父项右侧 8px、顶边上移 9px；Compose Material Catalog 的
+ * MenuAnchorPosition.End 以菜单项外层为锚点、默认零偏移：子菜单面板贴父菜单面板外缘，
+ * 顶边与父项顶边齐平（子菜单 2px 内容 padding 自然让首项下移）。
+ * 主题给菜单面板加了 4px 横向内距，所以按面板边缘定位，而不是沿用宿主相对父项的 8px。
  */
 function alignSubmenu(item: HTMLElement, submenu: HTMLElement): void {
-  const itemsElement = submenu.querySelector(':scope > .b3-menu__items');
-  const firstItem = itemsElement?.firstElementChild;
-  if (!(firstItem instanceof HTMLElement)) return;
+  const parentMenu = item.closest<HTMLElement>('.b3-menu, .b3-menu__submenu');
+  if (!parentMenu) return;
+  const itemRect = item.getBoundingClientRect();
   const currentTop = Number.parseFloat(submenu.style.top);
-  if (!Number.isFinite(currentTop)) return;
-  const itemTop = item.getBoundingClientRect().top;
-  const offset = firstItem.getBoundingClientRect().top - submenu.getBoundingClientRect().top;
-  const target = itemTop - offset;
-  /* 宿主在贴近顶栏/底部时会夹紧 top，那种情况下再平移会把子菜单顶出可视区。 */
-  if (Math.abs(currentTop - (itemTop - 9)) > 1) return;
-  submenu.style.top = `${target}px`;
+  /* 宿主贴近顶栏/底部时会夹紧 top，那种情况下再平移会把子菜单顶出可视区。 */
+  if (Number.isFinite(currentTop) && Math.abs(currentTop - (itemRect.top - HOST_SUBMENU_TOP_OFFSET)) <= 1) {
+    submenu.style.top = `${itemRect.top}px`;
+  }
+  const currentLeft = Number.parseFloat(submenu.style.left);
+  if (!Number.isFinite(currentLeft)) return;
+  const menuRect = parentMenu.getBoundingClientRect();
+  if (Math.abs(currentLeft - (itemRect.right + HOST_SUBMENU_GAP)) <= 1) {
+    submenu.style.left = `${menuRect.right}px`;
+    return;
+  }
+  const width = submenu.offsetWidth;
+  if (width < MIN_SIZE) return;
+  if (Math.abs(currentLeft - (itemRect.left - HOST_SUBMENU_GAP - width)) <= 1) {
+    submenu.style.left = `${menuRect.left - width}px`;
+  }
 }
 
 /**

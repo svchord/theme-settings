@@ -307,6 +307,39 @@ it('通用浮层没有监听器或时长为零时不拦截关闭事件', async (
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('子菜单按 Compose End 锚点贴父菜单外缘并顶对齐父项', () => {
+  document.body.innerHTML =
+    '<div class="b3-menu"><div class="b3-menu__items"><div class="b3-menu__item"><div class="b3-menu__submenu"><div class="b3-menu__items"><div class="b3-menu__item"></div></div></div></div></div></div>';
+  const menuElement = document.querySelector<HTMLElement>('.b3-menu')!;
+  const item = menuElement.querySelector<HTMLElement>('.b3-menu__item')!;
+  const submenu = item.firstElementChild as HTMLElement;
+  vi.spyOn(menuElement, 'getBoundingClientRect').mockReturnValue(new DOMRect(44, 42, 199.21, 567));
+  vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(new DOMRect(48, 80, 191.21, 36));
+  Object.defineProperties(submenu, {
+    offsetWidth: { value: 192, configurable: true },
+    offsetHeight: { value: 480, configurable: true },
+  });
+  const showSubMenu = vi.fn((element: HTMLElement) => {
+    element.style.left = `${item.getBoundingClientRect().right + 8}px`;
+    element.style.top = `${item.getBoundingClientRect().top - 9}px`;
+  });
+  const hostMenu = { showSubMenu };
+  Object.defineProperty(window, 'siyuan', {
+    value: { menus: { menu: hostMenu } },
+    configurable: true,
+    writable: true,
+  });
+
+  submenuAnimFeature.mount(context);
+  hostMenu.showSubMenu(submenu);
+
+  expect(showSubMenu).toHaveBeenCalledTimes(1);
+  expect(submenu.style.left).toBe('243.21px');
+  expect(submenu.style.top).toBe('80px');
+  expect(submenu.style.getPropertyValue('--ts-submenu-origin')).toBe('0px 0px');
+  Reflect.deleteProperty(window, 'siyuan');
+});
+
 it('子菜单重开后旧的退场计时器不会清掉下一次退场', async () => {
   document.body.innerHTML =
     '<div class="b3-menu"><div class="b3-menu__item b3-menu__item--show"><div class="b3-menu__submenu"></div></div></div>';
