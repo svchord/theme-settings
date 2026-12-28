@@ -1,3 +1,5 @@
+import { watchElements } from '../dom-elements';
+import { watchMutations } from '../dom-mutation';
 import { insertStyle, toDisposable, type IDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -148,10 +150,10 @@ function mountIndicator(button: HTMLElement): IDisposable {
   };
   update();
   reduce?.addEventListener('change', update);
-  const observer = new MutationObserver(update);
-  observer.observe(button, { childList: true, attributeFilter: ['style'] });
+  const observer = watchMutations({ childList: true, attributeFilter: ['style'], onRecords: () => update() });
+  observer.observe(button);
   return toDisposable(() => {
-    observer.disconnect();
+    observer.dispose();
     reduce?.removeEventListener('change', update);
     if (frame) cancelAnimationFrame(frame);
     indicator.remove();
@@ -163,49 +165,26 @@ export const installProgressFeature: ThemeFeature = {
   mount({ root, options, disposables }) {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
-    const tracked = new Map<HTMLElement, IDisposable>();
-
-    const inEditor = (node: Node) =>
-      selector === DEFAULT_SELECTOR && node instanceof Element && !!node.closest('.protyle-wysiwyg');
-    const add = (button: HTMLElement) => {
-      if (!tracked.has(button) && !inEditor(button)) tracked.set(button, mountIndicator(button));
-    };
-    const scan = (node: HTMLElement) => {
-      if (node.matches(selector)) add(node);
-      node.querySelectorAll<HTMLElement>(selector).forEach(add);
-    };
-
-    const observer = new MutationObserver((records) => {
-      let needsCleanup = false;
-      for (const { target, addedNodes, removedNodes, type } of records) {
-        if (removedNodes.length || type === 'attributes') needsCleanup = true;
-        if (inEditor(target)) continue;
-        if (type === 'attributes' && target instanceof HTMLElement) {
-          if (selector !== DEFAULT_SELECTOR) scan(target);
-          else if (target.matches(selector)) add(target);
-        }
-        for (const node of addedNodes) {
-          if (node instanceof HTMLElement && !node.classList.contains(INDICATOR_CLASS) && root.contains(node))
-            scan(node);
-        }
-      }
-      if (!needsCleanup) return;
-      for (const [button, handle] of tracked) {
-        if (root.contains(button) && button.matches(selector) && !inEditor(button)) continue;
-        handle.dispose();
-        tracked.delete(button);
-      }
-    });
+    const custom = selector !== DEFAULT_SELECTOR;
+    // 指示器本身是 span：自定义选择器可能同时命中它，必须排除指示器自身及其内部后代。
+    const inIndicator = (el: HTMLElement): boolean => Boolean(el.closest(`.${INDICATOR_CLASS}`));
+    const inEditor = (el: HTMLElement): boolean => Boolean(el.closest('.protyle-wysiwyg'));
+    const skipScan = custom ? inIndicator : (el: HTMLElement) => inEditor(el) || inIndicator(el);
+    const accept = custom
+      ? (el: HTMLElement) => !inIndicator(el)
+      : (el: HTMLElement) => !inEditor(el) && !inIndicator(el);
 
     disposables.add(insertStyle(STYLE_ID, STYLE_TEXT));
     disposables.add(
-      toDisposable(() => {
-        observer.disconnect();
-        for (const handle of tracked.values()) handle.dispose();
-        tracked.clear();
+      watchElements({
+        root,
+        selector,
+        attributeFilter: ['class'],
+        attributeSubtree: custom,
+        accept,
+        ignoreSubtree: skipScan,
+        mount: (button) => mountIndicator(button),
       })
     );
-    root.querySelectorAll<HTMLElement>(selector).forEach(add);
-    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['class'] });
   },
 };

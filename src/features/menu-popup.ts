@@ -2,6 +2,8 @@ import { menuDuration, startFrom } from './motion';
 import { CLONE_ATTR, ENTERING_CLASS, CLOSING_CLASS, placeMenuOrigin, playMenuExit } from './menu-motion';
 import { toDisposable, type IDisposable } from '../lifecycle';
 import { addDisposableListener } from '../dom';
+import { watchElements } from '../dom-elements';
+import { watchMutations } from '../dom-mutation';
 
 /**
  * 通用插件浮层协议：节点标记 data-ts-popup="menu" 后使用宿主的菜单运动语言。
@@ -35,13 +37,6 @@ function isVisible(el: HTMLElement): boolean {
     el.style.display !== 'none' &&
     el.style.visibility !== 'hidden'
   );
-}
-
-function forEachMatch(node: Node, visit: (el: HTMLElement) => void): void {
-  if (!(node instanceof HTMLElement)) return;
-  if (node.matches(MENU_POPUP_SELECTOR)) visit(node);
-  if (!node.childElementCount) return;
-  for (const child of node.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR)) visit(child);
 }
 
 export function mountMenuPopups(): IDisposable {
@@ -118,31 +113,25 @@ export function mountMenuPopups(): IDisposable {
     if (!entries.has(el) && !shown.has(el)) startEntry(el);
   };
 
-  // class / style 在编辑器内变化频繁，只订阅声明过协议的浮层。
-  const visibility = new MutationObserver((records) => {
-    for (const { target } of records) if (target instanceof HTMLElement) sync(target);
-  });
-  const watch = (el: HTMLElement) => {
-    if (el.hasAttribute(CLONE_ATTR)) return;
-    if (!el.matches(MENU_POPUP_SELECTOR)) return reset(el);
-    visibility.observe(el, { attributeFilter: ['class', 'style', 'hidden'] });
-    sync(el);
-  };
-  const observer = new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      if (mutation.type === 'attributes') {
-        if (mutation.target instanceof HTMLElement) watch(mutation.target);
-        continue;
-      }
-      for (const node of mutation.addedNodes) forEachMatch(node, watch);
-      for (const node of mutation.removedNodes) forEachMatch(node, reset);
-    }
-  });
-  observer.observe(document.body, {
-    subtree: true,
-    childList: true,
-    attributes: true,
+  // 每个源浮层独立观察 class/style/hidden；退场克隆和隐藏但仍在 DOM 的原位复用节点分开处理。
+  const elements = watchElements({
+    root: document.body,
+    selector: MENU_POPUP_SELECTOR,
     attributeFilter: ['data-ts-popup'],
+    accept: (el) => !el.hasAttribute(CLONE_ATTR) && !el.closest(`[${CLONE_ATTR}]`),
+    mount(el) {
+      const visibility = watchMutations({
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden'],
+        onRecords: () => sync(el),
+      });
+      visibility.observe(el);
+      sync(el);
+      return toDisposable(() => {
+        visibility.dispose();
+        reset(el);
+      });
+    },
   });
 
   let disposed = false;
@@ -173,17 +162,12 @@ export function mountMenuPopups(): IDisposable {
     close();
   };
   const closeListener = addDisposableListener(document, MENU_POPUP_CLOSE_EVENT, onClose, true);
-  document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR).forEach(watch);
 
   return toDisposable(() => {
     disposed = true;
-    observer.disconnect();
-    visibility.disconnect();
+    elements.dispose();
     closeListener.dispose();
     for (const el of [...entries.keys()]) reset(el);
     for (const finish of [...exits]) finish();
-    for (const el of document.querySelectorAll<HTMLElement>(MENU_POPUP_SELECTOR)) {
-      if (!el.hasAttribute(CLONE_ATTR)) reset(el);
-    }
   });
 }

@@ -490,7 +490,8 @@ describe('openColorPicker', () => {
       true
     );
     expect(options[2]!.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(options[2]);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(options[2]!.id);
 
     const tonalOption = options[0]!;
     tonalOption.click();
@@ -580,30 +581,25 @@ describe('openColorPicker', () => {
 
     trigger.focus();
     key(trigger, 'ArrowDown');
-    let menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
-    let items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
-    expect(document.activeElement).toBe(items[0]);
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(items[1]);
-    key(document.activeElement!, 'End');
-    expect(document.activeElement).toBe(items[2]);
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(items[0]);
-    key(document.activeElement!, 'ArrowUp');
-    expect(document.activeElement).toBe(items[2]);
-    key(document.activeElement!, 'Home');
-    expect(document.activeElement).toBe(items[0]);
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[0]!.id);
+    key(trigger, 'ArrowDown');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(items[1]!.id);
 
-    key(document.activeElement!, 'Escape');
+    key(trigger, 'Escape');
     expect(document.querySelector('.theme-select-menu')).toBeNull();
     expect(document.querySelector('.theme-settings-color-panel')).toBe(panel);
     expect(document.activeElement).toBe(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-activedescendant')).toBeNull();
 
     // Tab 关闭菜单并从触发按钮继续移交给下一个可用控件（现在是色相滑杆，再到原生取色 input）。
     trigger.click();
     expect(document.querySelector('.theme-select-menu')).not.toBeNull();
-    key(document.activeElement!, 'Tab');
+    key(trigger, 'Tab');
     expect(document.querySelector('.theme-select-menu')).toBeNull();
     expect(document.activeElement).toBe(panel.querySelector('.theme-settings-color-panel__sliders input[type=range]'));
     key(document.activeElement!, 'Tab');
@@ -617,10 +613,11 @@ describe('openColorPicker', () => {
     expect(document.querySelector('.theme-settings-color-panel')).toBe(panel);
 
     trigger.click();
-    menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
-    items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
-    items[1]!.focus();
-    key(items[1]!, 'Enter');
+    const reopened = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-select-menu [role="option"]'));
+    key(trigger, 'ArrowDown');
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(reopened[1]!.id);
+    expect(document.activeElement).toBe(trigger);
+    key(trigger, 'Enter');
     expect(schemeChanges).toEqual(['expressive']);
     expect(document.activeElement).toBe(trigger);
     expect(trigger.textContent).toContain('表现力');

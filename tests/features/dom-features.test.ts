@@ -6,6 +6,8 @@ import { scrollCapsuleFeature } from '@/features/scroll-capsule';
 import { topbarLogoFeature } from '@/features/topbar-logo';
 import type { ThemeFeature } from '@/features/types';
 import { DisposableStore } from '@/lifecycle';
+import { flushMicrotasks, nextFrame } from '../helpers/dom';
+import { trackNativeObservers } from '../helpers/observers';
 
 const root = document.documentElement;
 const disposables = new DisposableStore();
@@ -16,6 +18,7 @@ function mount(feature: ThemeFeature, options: Record<string, unknown> = {}) {
 
 afterEach(() => {
   disposables.clear();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
@@ -24,14 +27,102 @@ afterEach(() => {
   root.removeAttribute('data-frontend');
 });
 
-async function nextFrame() {
-  await Promise.resolve();
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-}
-
 function bounds(x: number, width: number, top = 0) {
   return new DOMRect(x, top, width, 100 - top);
 }
+
+it('dialog-id 连续 100 轮创建移除弹窗后活跃观察器与帧回到基线，卸载清属性且脱离再写无响应', async () => {
+  vi.useFakeTimers();
+  const tracking = trackNativeObservers();
+  mount(dialogIdFeature);
+  await vi.advanceTimersByTimeAsync(20);
+  const baseline = tracking.active.size;
+  expect(baseline).toBeGreaterThan(0);
+
+  for (let i = 0; i < 100; i++) {
+    const dialog = document.createElement('div');
+    dialog.className = 'b3-dialog';
+    dialog.dataset.index = String(i);
+    dialog.innerHTML =
+      '<div class="b3-dialog__header">标题</div><div class="b3-dialog__content">提示</div><div class="b3-dialog__action"></div>';
+    document.body.append(dialog);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(dialog.getAttribute('data-theme-dialog-notice')).toBe('true');
+    expect(dialog.getAttribute('data-theme-dialog-actions')).toBe('present');
+
+    dialog.remove();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(tracking.active.size).toBe(baseline);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(dialog.hasAttribute('data-theme-dialog-notice')).toBe(false);
+    expect(dialog.hasAttribute('data-theme-dialog-actions')).toBe(false);
+    expect(dialog.hasAttribute('data-theme-dialog-id')).toBe(false);
+
+    dialog.className = 'b3-dialog changed';
+    dialog.innerHTML = '<div class="config__panel"></div>';
+    dialog.setAttribute('data-key', String(i));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(dialog.hasAttribute('data-theme-dialog-id')).toBe(false);
+    expect(dialog.hasAttribute('data-theme-dialog-notice')).toBe(false);
+    expect(dialog.hasAttribute('data-theme-dialog-actions')).toBe(false);
+    expect(tracking.active.size).toBe(baseline);
+  }
+
+  disposables.clear();
+  expect(tracking.active.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('嵌套弹窗内层变动正常一帧更新且不影响无关弹窗，卸载取消尚未执行的 rAF 帧', async () => {
+  document.body.innerHTML =
+    '<div class="b3-dialog" id="outer"><div class="b3-dialog__content"><div class="b3-dialog" id="inner"><div class="b3-dialog__content">纯文本</div></div></div></div>' +
+    '<div class="b3-dialog" id="unrelated"><div class="config__panel"></div></div>';
+  const inner = document.getElementById('inner')!;
+  const unrelated = document.getElementById('unrelated')!;
+  const unrelatedQuery = vi.spyOn(unrelated, 'querySelector');
+  mount(dialogIdFeature);
+  expect(document.getElementById('outer')!.hasAttribute('data-theme-dialog-actions')).toBe(true);
+  expect(inner.hasAttribute('data-theme-dialog-actions')).toBe(true);
+  unrelatedQuery.mockClear();
+
+  inner.querySelector('.b3-dialog__content')!.innerHTML = '<div class="template-manager"></div>';
+  await nextFrame();
+  expect(inner.getAttribute('data-theme-dialog-id')).toBe('template-manager');
+  expect(unrelatedQuery).not.toHaveBeenCalled();
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame');
+  const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+  try {
+    inner.removeAttribute('data-theme-dialog-id');
+    inner.querySelector('.b3-dialog__content')!.innerHTML = '<div class="export-md__content"></div>';
+    await flushMicrotasks();
+
+    // 只刷新微任务：rAF 已入队但尚未执行，尚未打标
+    expect(inner.hasAttribute('data-theme-dialog-id')).toBe(false);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    const pendingFrame = rafSpy.mock.results[0]!.value as number;
+    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    disposables.clear();
+    expect(cancelSpy.mock.calls.some(([id]) => id === pendingFrame)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(100);
+    for (const el of document.querySelectorAll('.b3-dialog')) {
+      expect(el.hasAttribute('data-theme-dialog-id')).toBe(false);
+      expect(el.hasAttribute('data-theme-dialog-notice')).toBe(false);
+      expect(el.hasAttribute('data-theme-dialog-actions')).toBe(false);
+    }
+    expect(unrelatedQuery).not.toHaveBeenCalled();
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    rafSpy.mockRestore();
+    cancelSpy.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 it('已有容器异步挂载的嵌套弹窗也能识别', async () => {
   const wrapper = document.createElement('div');
@@ -170,6 +261,85 @@ it('自定义安装进度选择器只挂载一次，宿主覆写文本后恢复�
   await nextFrame();
   expect(button.querySelector('.theme-install-progress')).toBeNull();
   expect(button.textContent).toBe('50%');
+});
+
+it('自定义安装进度选择器响应祖先 class 变化，仅在受影响祖先子树内重挂与卸载', async () => {
+  document.body.innerHTML =
+    '<div id="hostA"><button id="btnA" class="my-progress">10%</button></div>' +
+    '<div id="hostB" class="active-host"><button id="btnB" class="my-progress">20%</button></div>';
+  mount(installProgressFeature, { selector: '.active-host .my-progress' });
+  const btnA = document.getElementById('btnA')!;
+  const btnB = document.getElementById('btnB')!;
+  expect(btnA.querySelector('.theme-install-progress')).toBeNull();
+  expect(btnB.querySelector('.theme-install-progress')).not.toBeNull();
+
+  const hostA = document.getElementById('hostA')!;
+  const hostB = document.getElementById('hostB')!;
+  hostA.classList.add('active-host');
+  hostB.classList.remove('active-host');
+  await nextFrame();
+  expect(btnA.querySelector('.theme-install-progress')).not.toBeNull();
+  expect(btnB.querySelector('.theme-install-progress')).toBeNull();
+});
+
+it('自定义进度选择器命中 span 时不把自身指示器当目标递归挂载，动态新增与卸载正常', async () => {
+  const hostRoot = document.createElement('div');
+  document.body.append(hostRoot);
+  hostRoot.innerHTML = '<div class="scope"><span id="s0">25%</span></div>';
+  const store = new DisposableStore();
+  try {
+    installProgressFeature.mount({ root: hostRoot, disposables: store, options: { selector: '.scope span' } });
+    // 有限次微任务：旧版递归在第 1 轮断言即失败，finally 负责彻底断开避免测试进程悬挂
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+      expect(hostRoot.querySelectorAll('.theme-install-progress')).toHaveLength(1);
+    }
+    expect(hostRoot.querySelector('#s0')!.textContent).toBe('25%');
+
+    const added = document.createElement('span');
+    added.id = 's1';
+    added.textContent = '60%';
+    hostRoot.querySelector('.scope')!.append(added);
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+      expect(hostRoot.querySelectorAll('.theme-install-progress')).toHaveLength(2);
+    }
+    expect(added.querySelectorAll('.theme-install-progress')).toHaveLength(1);
+  } finally {
+    store.dispose();
+  }
+  expect(hostRoot.querySelectorAll('.theme-install-progress')).toHaveLength(0);
+  expect(hostRoot.querySelector('#s0')!.textContent).toBe('25%');
+});
+
+it('默认进度选择器跳过已有编辑器内部新增子树的后代扫描，已挂载按钮移入深层编辑器仍清理', async () => {
+  document.body.innerHTML =
+    '<div class="protyle-wysiwyg"><p id="p"></p></div><button id="out" class="b3-button--progress-text">50%</button>';
+  const store = new DisposableStore();
+  try {
+    installProgressFeature.mount({ root, disposables: store, options: {} });
+    const outsideButton = document.getElementById('out') as HTMLButtonElement;
+    expect(outsideButton.querySelector('.theme-install-progress')).not.toBeNull();
+
+    const section = document.createElement('section');
+    section.innerHTML = Array.from(
+      { length: 250 },
+      (_, i) => `<div class="block"><button class="b3-button--progress-text">${i}%</button></div>`
+    ).join('');
+    const sectionQuery = vi.spyOn(section, 'querySelectorAll');
+    document.getElementById('p')!.append(section);
+    await flushMicrotasks();
+
+    // 断言必须在手动调用 section.querySelectorAll 之前
+    expect(sectionQuery).not.toHaveBeenCalled();
+    expect(section.querySelectorAll('.theme-install-progress')).toHaveLength(0);
+
+    section.append(outsideButton);
+    await flushMicrotasks();
+    expect(outsideButton.querySelector('.theme-install-progress')).toBeNull();
+  } finally {
+    store.dispose();
+  }
 });
 
 it('桌面热区仅测量当前编辑器，关闭后解绑并可重新启用', async () => {

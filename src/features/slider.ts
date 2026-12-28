@@ -1,5 +1,6 @@
 import { VARS_CHANGED_EVENT } from '../apply/applier';
-import { addDisposableListener } from '../dom';
+import { addDisposableListener, ownedStyles } from '../dom';
+import { watchMutations } from '../dom-mutation';
 import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -27,30 +28,6 @@ function ratioOf(input: HTMLInputElement): number {
   return Math.min(1, Math.max(0, (value - min) / (max - min)));
 }
 
-// 只恢复仍由滑块持有的内联值。宿主接手后，后续重测也不能抹掉它的修改。
-function sliderStyles(style: CSSStyleDeclaration) {
-  const properties = new Map<string, { before: string; priority: string; written: string }>();
-  return {
-    write(name: string, value: string) {
-      const current = style.getPropertyValue(name);
-      const priority = style.getPropertyPriority(name);
-      const previous = properties.get(name);
-      if (previous && (current !== previous.written || priority)) return;
-      if (current === value && !priority) return;
-      style.setProperty(name, value);
-      if (previous) previous.written = value;
-      else properties.set(name, { before: current, priority, written: value });
-    },
-    restore() {
-      for (const [name, { before, priority, written }] of properties) {
-        if (style.getPropertyValue(name) === written && !style.getPropertyPriority(name)) {
-          style.setProperty(name, before, priority);
-        }
-      }
-    },
-  };
-}
-
 export const sliderFeature: ThemeFeature = {
   id: 'slider',
   mount({ root, options, disposables }) {
@@ -67,7 +44,7 @@ export const sliderFeature: ThemeFeature = {
       {
         span: HTMLSpanElement;
         parent: HTMLElement;
-        styles: ReturnType<typeof sliderStyles>;
+        styles: ReturnType<typeof ownedStyles>;
         active: HTMLSpanElement;
         inactive: HTMLSpanElement;
       }
@@ -103,7 +80,7 @@ export const sliderFeature: ThemeFeature = {
         measureGeometry = true;
         // 热重载时只清理本插件遗留的装饰。
         for (const orphan of Array.from(parent.children)) if (orphan.matches(DECORATION)) orphan.remove();
-        const styles = sliderStyles(parent.style);
+        const styles = ownedStyles(parent.style);
         if (getComputedStyle(parent).position === 'static') styles.write('position', 'relative');
         resizeObserver?.observe(parent);
         const span = document.createElement('span');
@@ -254,55 +231,56 @@ export const sliderFeature: ThemeFeature = {
 
     // 文档滚动时宿主直接修改 value，紧随其后的 aria-label 更新才是可观察的信号。
     const LABEL_ATTRIBUTE = 'aria-label';
-    const observer = new MutationObserver((records) => {
-      // 自定义选择器可能依赖任意祖先属性或同级结构，按批次重新匹配。
-      if (custom) return scheduleSyncAll(false, true);
-      for (const record of records) {
-        if (record.type === 'attributes') {
-          const target = record.target;
-          if (!(target instanceof Element)) continue;
-          // 明暗改变只替换主题令牌，插件变量 CSS 相同时不会再广播。
-          if (target === root && record.attributeName === 'data-theme-mode') scheduleSyncAll();
-          else if (target instanceof HTMLInputElement) {
-            const matched = matches(target);
-            if (
-              visuals.has(target) !== matched ||
-              (target.parentElement && candidates.get(target.parentElement) === null)
-            ) {
-              scheduleSyncAll(false, true);
-            } else if (matched) sync(target, false, false);
-          } else if (record.attributeName === LABEL_ATTRIBUTE && target.childElementCount) {
-            for (const input of target.querySelectorAll<HTMLInputElement>(selector))
-              if (input instanceof HTMLInputElement && visuals.has(input)) sync(input, false, false);
-          }
-          continue;
-        }
-        for (const node of record.removedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (
-            node.matches(DECORATION) ||
-            (node instanceof HTMLInputElement && (node.type === 'range' || visuals.has(node))) ||
-            hasMatchingDescendant(node)
-          )
-            return scheduleSyncAll(false, true);
-        }
-        for (const node of record.addedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (matches(node) || hasMatchingDescendant(node)) return scheduleSyncAll(false, true);
-        }
-      }
-    });
-    observer.observe(root, {
+    const observer = watchMutations({
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: custom
         ? undefined
         : ['min', 'max', 'value', 'type', 'step', 'disabled', 'class', LABEL_ATTRIBUTE, 'data-theme-mode'],
+      onRecords(records) {
+        // 自定义选择器可能依赖任意祖先属性或同级结构，按批次重新匹配。
+        if (custom) return scheduleSyncAll(false, true);
+        for (const record of records) {
+          if (record.type === 'attributes') {
+            const target = record.target;
+            if (!(target instanceof Element)) continue;
+            // 明暗改变只替换主题令牌，插件变量 CSS 相同时不会再广播。
+            if (target === root && record.attributeName === 'data-theme-mode') scheduleSyncAll();
+            else if (target instanceof HTMLInputElement) {
+              const matched = matches(target);
+              if (
+                visuals.has(target) !== matched ||
+                (target.parentElement && candidates.get(target.parentElement) === null)
+              ) {
+                scheduleSyncAll(false, true);
+              } else if (matched) sync(target, false, false);
+            } else if (record.attributeName === LABEL_ATTRIBUTE && target.childElementCount) {
+              for (const input of target.querySelectorAll<HTMLInputElement>(selector))
+                if (input instanceof HTMLInputElement && visuals.has(input)) sync(input, false, false);
+            }
+            continue;
+          }
+          for (const node of record.removedNodes) {
+            if (!(node instanceof Element)) continue;
+            if (
+              node.matches(DECORATION) ||
+              (node instanceof HTMLInputElement && (node.type === 'range' || visuals.has(node))) ||
+              hasMatchingDescendant(node)
+            )
+              return scheduleSyncAll(false, true);
+          }
+          for (const node of record.addedNodes) {
+            if (!(node instanceof Element)) continue;
+            if (matches(node) || hasMatchingDescendant(node)) return scheduleSyncAll(false, true);
+          }
+        }
+      },
     });
+    observer.observe(root);
     disposables.add(
       toDisposable(() => {
-        observer.disconnect();
+        observer.dispose();
         resizeObserver?.disconnect();
         stopDrag();
         if (timer !== undefined) window.clearTimeout(timer);

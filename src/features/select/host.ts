@@ -1,3 +1,5 @@
+import { toDomChanges, watchMutations } from '../../dom-mutation';
+import { cancelDomSync, DOM_SYNC_PRIORITY, scheduleDomSync } from '../../dom-sync';
 import { toDisposable } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 import {
@@ -36,12 +38,21 @@ const OPTION_ATTRIBUTES = [
 ];
 
 interface HostEntry {
-  select: HTMLSelectElement;
   handle: SelectHandle;
-  observer: MutationObserver;
-  events: AbortController;
-  sync(): void;
+  currentSelect(): HTMLSelectElement;
+  syncPlacement(forceReposition?: boolean): void;
+  rebind(nextSelect: HTMLSelectElement): void;
   destroy(): void;
+}
+
+function isForeignFocus(el: Element | null, trigger: HTMLElement): boolean {
+  return (
+    el instanceof HTMLElement &&
+    el !== document.body &&
+    el !== document.documentElement &&
+    el !== trigger &&
+    !trigger.contains(el)
+  );
 }
 
 function normalizeText(value: string | null | undefined): string {
@@ -129,19 +140,20 @@ export const selectFeature: ThemeFeature = {
     const selector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_SELECTOR;
     const entries = new Map<HTMLSelectElement, HostEntry>();
+    let disposed = false;
+    const syncKey = {};
 
-    const removeEntry = (select: HTMLSelectElement) => {
-      const entry = entries.get(select);
-      if (!entry) return;
-      entries.delete(select);
-      entry.destroy();
+    const scheduleSync = () => {
+      if (disposed) return;
+      scheduleDomSync(syncKey, DOM_SYNC_PRIORITY.ENHANCE, syncAll);
     };
 
-    const enhance = (select: HTMLSelectElement) => {
+    const createEntry = (initialSelect: HTMLSelectElement) => {
+      let select = initialSelect;
       if (entries.has(select) || !isEnhanceable(select, selector) || !select.parentNode) return;
       const events = new AbortController();
+      let selectEvents = new AbortController();
       let handle: SelectHandle;
-      let observer: MutationObserver | undefined;
       let destroyed = false;
       const last = {
         options: optionSignature([]),
@@ -155,8 +167,9 @@ export const selectFeature: ThemeFeature = {
 
       const sync = () => {
         if (destroyed) return;
-        if (!select.isConnected || !isEnhanceable(select, selector) || !select.parentNode) {
-          removeEntry(select);
+        // 局部回调只同步数据；脱离或失格统一交根级 reconciliation，避免同任务重挂时提前销毁打开中的菜单。
+        if (!root.contains(select) || !isEnhanceable(select, selector) || !select.parentNode) {
+          scheduleSync();
           return;
         }
         const patch: SelectUpdate = {};
@@ -197,6 +210,11 @@ export const selectFeature: ThemeFeature = {
         if (Object.keys(patch).length) handle.update(patch);
       };
 
+      const bindSelectEvents = () => {
+        select.addEventListener('change', sync, { signal: selectEvents.signal });
+        select.addEventListener('input', sync, { signal: selectEvents.signal });
+      };
+
       const initialOptions = readOptions(select);
       last.options = optionSignature(initialOptions);
       last.value = select.value;
@@ -231,31 +249,68 @@ export const selectFeature: ThemeFeature = {
       select.classList.add(NATIVE_CLASS);
       select.after(handle.trigger);
 
-      select.addEventListener('change', sync, { signal: events.signal });
-      select.addEventListener('input', sync, { signal: events.signal });
+      bindSelectEvents();
       handle.trigger.addEventListener('pointerenter', sync, { signal: events.signal });
       handle.trigger.addEventListener('focus', sync, { signal: events.signal });
 
-      observer = new MutationObserver(sync);
-      observer.observe(select, {
+      const observer = watchMutations({
         subtree: true,
         childList: true,
         characterData: true,
         attributes: true,
         attributeFilter: OPTION_ATTRIBUTES,
+        onRecords: () => sync(),
       });
+      observer.observe(select);
+
+      const syncPlacement = (forceReposition = false): void => {
+        if (destroyed) return;
+        const activeBefore = document.activeElement;
+        const menuOpen = handle.element !== null;
+        const needsMove =
+          handle.trigger.parentElement !== select.parentElement || select.nextElementSibling !== handle.trigger;
+        if (needsMove) select.after(handle.trigger);
+        if (isForeignFocus(activeBefore, handle.trigger)) {
+          if (menuOpen) handle.close(false);
+          return;
+        }
+        if (menuOpen) {
+          if (handle.trigger.isConnected && document.activeElement !== handle.trigger) {
+            handle.trigger.focus({ preventScroll: true });
+          }
+          if (needsMove || forceReposition || activeBefore !== handle.trigger) handle.reposition();
+        } else if (needsMove && activeBefore === handle.trigger && document.activeElement !== handle.trigger) {
+          handle.trigger.focus({ preventScroll: true });
+        }
+      };
 
       const entry: HostEntry = {
-        select,
         handle,
-        observer,
-        events,
-        sync,
+        currentSelect: () => select,
+        syncPlacement,
+        rebind(nextSelect) {
+          if (destroyed || nextSelect === select || entries.has(nextSelect)) return;
+          const oldSelect = select;
+          observer.disconnect();
+          selectEvents.abort();
+          selectEvents = new AbortController();
+          entries.delete(oldSelect);
+          oldSelect.classList.remove(NATIVE_CLASS);
+          select = nextSelect;
+          entries.set(select, entry);
+          select.classList.add(NATIVE_CLASS);
+          bindSelectEvents();
+          observer.observe(select);
+          last.value = null;
+          sync();
+          syncPlacement(true);
+        },
         destroy() {
           if (destroyed) return;
           destroyed = true;
-          observer?.disconnect();
+          observer.dispose();
           events.abort();
+          selectEvents.abort();
           handle.destroy();
           handle.trigger.remove();
           select.classList.remove(NATIVE_CLASS);
@@ -264,7 +319,6 @@ export const selectFeature: ThemeFeature = {
       entries.set(select, entry);
     };
 
-    let timer: number | undefined;
     const wrappedInputs = new Map<HTMLInputElement, { wrapper: HTMLElement; search?: HostSearchEntry }>();
     let activeSearch: HostSearchEntry | undefined;
 
@@ -285,7 +339,7 @@ export const selectFeature: ThemeFeature = {
             : document.activeElement === input;
           if (!matches) continue;
         }
-        // 思源会在两个字段之间复用同一个 #commonMenu，旧字段必须先还原。
+        // 思源会在两个字段之间复用同一个 #commonMenu，旧字段必须先还原；同项判重交给 HostSearchEntry 内部 filter/menu。
         if (activeSearch !== search) activeSearch?.finishQuery();
         activeSearch = search;
         search.attachFilter(filter, menu);
@@ -322,21 +376,35 @@ export const selectFeature: ThemeFeature = {
     document.addEventListener('focusin', onFilterFocusIn, true);
 
     const syncAll = () => {
-      timer = undefined;
-      for (const [select, entry] of [...entries]) {
-        if (
-          !select.isConnected ||
-          !select.parentNode ||
-          !entry.handle.trigger.isConnected ||
-          entry.handle.trigger.parentElement !== select.parentElement ||
-          entry.handle.trigger.previousElementSibling !== select ||
-          !isEnhanceable(select, selector)
-        ) {
-          removeEntry(select);
-        }
+      if (disposed) return;
+      const candidates = Array.from(root.querySelectorAll<HTMLSelectElement>(selector)).filter(
+        (select) => isEnhanceable(select, selector) && Boolean(select.parentNode)
+      );
+      // 非空 id 只索引一次；重复 id 记为 null 表示歧义，不参与替代绑定。
+      const byId = new Map<string, HTMLSelectElement | null>();
+      for (const candidate of candidates) {
+        if (!candidate.id) continue;
+        byId.set(candidate.id, byId.has(candidate.id) ? null : candidate);
       }
-      for (const select of root.querySelectorAll<HTMLSelectElement>(selector)) {
-        if (isEnhanceable(select, selector)) enhance(select);
+      for (const [key, entry] of [...entries]) {
+        const current = entry.currentSelect();
+        if (root.contains(current) && current.parentNode && isEnhanceable(current, selector)) {
+          if (!current.classList.contains(NATIVE_CLASS)) current.classList.add(NATIVE_CLASS);
+          entry.syncPlacement();
+          continue;
+        }
+        if (!current.isConnected && current.id) {
+          const replacement = byId.get(current.id);
+          if (replacement && !entries.has(replacement)) {
+            entry.rebind(replacement);
+            continue;
+          }
+        }
+        entries.delete(key);
+        entry.destroy();
+      }
+      for (const select of candidates) {
+        if (!entries.has(select)) createEntry(select);
       }
       for (const [input, entry] of [...wrappedInputs]) {
         if (
@@ -352,10 +420,6 @@ export const selectFeature: ThemeFeature = {
       // 移动端打开菜单时不会自动聚焦搜索框。
       for (const filter of root.querySelectorAll<HTMLInputElement>(HOST_FILTER_SELECTOR)) attachFilter(filter);
     };
-    const scheduleSync = () => {
-      if (timer !== undefined) return;
-      timer = window.setTimeout(syncAll, 0);
-    };
 
     // 热重载时清理上一轮残留的替换节点，原生 select / input 保留在 DOM 里可立即重新接管。
     for (const wrapper of root.querySelectorAll<HTMLElement>(`.${HOST_FIELD_CLASS}`)) {
@@ -367,34 +431,60 @@ export const selectFeature: ThemeFeature = {
     for (const orphan of root.querySelectorAll<HTMLSelectElement>(`.${NATIVE_CLASS}`))
       orphan.classList.remove(NATIVE_CLASS);
 
-    const touchSelector = `${selector}, ${MENU_INPUT_SELECTOR}, [${HOST_TRIGGER_ATTR}], .${HOST_FIELD_CLASS}, ${HOST_FILTER_SELECTOR}`;
-    const touchesHost = (node: Element) => node.matches(touchSelector) || Boolean(node.querySelector(touchSelector));
+    const addedSelector = `${selector}, ${MENU_INPUT_SELECTOR}, ${HOST_FILTER_SELECTOR}`;
+    const removedSelector = `${addedSelector}, [${HOST_TRIGGER_ATTR}], .${HOST_FIELD_CLASS}`;
+    const touches = (node: Element, query: string) => node.matches(query) || Boolean(node.querySelector(query));
 
-    const observer = new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.type === 'childList') {
-          for (const node of record.addedNodes) {
-            if (node instanceof Element && touchesHost(node)) {
-              scheduleSync();
-              return;
-            }
-          }
-          for (const node of record.removedNodes) {
-            if (node instanceof Element && touchesHost(node)) {
-              scheduleSync();
-              return;
-            }
+    const watch = watchMutations({
+      subtree: true,
+      childList: true,
+      onRecords(records) {
+        const changes = toDomChanges(records);
+        for (const node of changes.added) {
+          if (touches(node, addedSelector)) {
+            scheduleSync();
+            return;
           }
         }
-      }
+        for (const node of changes.removed) {
+          if (!touches(node, removedSelector)) continue;
+          // 自己移动 trigger 时旧位置产生 removed 记录，但 trigger 仍紧跟所属 select，无需重扫。
+          const prev = node.previousElementSibling;
+          if (
+            node.hasAttribute(HOST_TRIGGER_ATTR) &&
+            prev instanceof HTMLSelectElement &&
+            entries.get(prev)?.handle.trigger === node
+          ) {
+            continue;
+          }
+          scheduleSync();
+          return;
+        }
+        // 普通节点插进 select 与 trigger 之间会破坏相邻关系；已紧邻时不因无关父级 childList 重扫。
+        if (changes.parents.length) {
+          const parentSet = new Set(changes.parents);
+          for (const [select, entry] of entries) {
+            const parent = select.parentElement;
+            if (!parent || !parentSet.has(parent)) continue;
+            if (entry.handle.trigger.parentElement === parent && select.nextElementSibling === entry.handle.trigger)
+              continue;
+            scheduleSync();
+            return;
+          }
+        }
+      },
     });
-    observer.observe(root, { subtree: true, childList: true });
+    watch.observe(root);
     disposables.add(
       toDisposable(() => {
-        observer.disconnect();
+        disposed = true;
+        cancelDomSync(syncKey);
+        watch.dispose();
         document.removeEventListener('focusin', onFilterFocusIn, true);
-        if (timer !== undefined) window.clearTimeout(timer);
-        for (const select of [...entries.keys()]) removeEntry(select);
+        for (const [key, entry] of [...entries]) {
+          entries.delete(key);
+          entry.destroy();
+        }
         for (const input of [...wrappedInputs.keys()]) unwrapMenuInput(input);
       })
     );

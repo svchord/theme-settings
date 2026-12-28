@@ -9,6 +9,8 @@ import { menuAnimFeature } from '@/features/menu-anim';
 import { popupAnimFeature } from '@/features/popup-anim';
 import { submenuAnimFeature } from '@/features/submenu-anim';
 import { avTabIndicatorFeature } from '@/features/tab-bar/av-tab-indicator';
+import { flushMicrotasks } from '../helpers/dom';
+import { trackNativeObservers } from '../helpers/observers';
 
 const disposables = new DisposableStore();
 const context = { root: document.documentElement, options: {}, disposables };
@@ -23,6 +25,90 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+it('通用浮层连续 100 轮创建移除后活跃观察器与计时器回基线，退场克隆未退场时不被观察，撤销协议先清再复位', async () => {
+  const tracker = trackNativeObservers();
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 320, 280));
+
+  menuAnimFeature.mount(context);
+  await flushMicrotasks();
+  const baseline = tracker.active.size;
+  expect(baseline).toBeGreaterThan(0);
+
+  for (let i = 0; i < 100; i++) {
+    const popup = document.createElement('div');
+    popup.id = `source-popup-${i}`;
+    popup.setAttribute('data-ts-popup', 'menu');
+    popup.innerHTML = '<button>day</button>';
+    document.body.append(popup);
+    await flushMicrotasks();
+    expect(popup.classList.contains('theme-menu--entering')).toBe(true);
+
+    if (i % 10 === 0) {
+      popup.dispatchEvent(
+        new CustomEvent('ts-popup-close', {
+          bubbles: true,
+          cancelable: true,
+          detail: {
+            close: () => {
+              popup.remove();
+            },
+          },
+        })
+      );
+      const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+      expect(clone).toBeTruthy();
+      expect(popup.isConnected).toBe(false);
+
+      // 保持退场克隆连接直到 MutationObserver 与相关微任务全部投递完
+      await flushMicrotasks();
+      expect(clone.isConnected).toBe(true);
+      expect(clone.hasAttribute('id')).toBe(false);
+      expect(clone.classList.contains('theme-menu--entering')).toBe(false);
+      expect(tracker.active.size).toBe(baseline);
+      for (const observer of tracker.active) {
+        for (const target of tracker.targets.get(observer) ?? []) {
+          expect(target === clone || clone.contains(target)).toBe(false);
+        }
+      }
+
+      // 之后才结束退场并验证克隆移除、计时器归零
+      animationEnd(clone);
+      expect(clone.isConnected).toBe(false);
+      await flushMicrotasks();
+      expect(tracker.active.size).toBe(baseline);
+      expect(vi.getTimerCount()).toBe(0);
+    } else {
+      popup.remove();
+      await flushMicrotasks();
+      expect(tracker.active.size).toBe(baseline);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  }
+
+  // 协议属性被撤销：保留节点但退出接管（清入场类与内联起点）；重新声明协议再接管
+  const kept = document.createElement('div');
+  kept.setAttribute('data-ts-popup', 'menu');
+  document.body.append(kept);
+  await flushMicrotasks();
+  expect(kept.classList.contains('theme-menu--entering')).toBe(true);
+  kept.removeAttribute('data-ts-popup');
+  await flushMicrotasks();
+  expect(kept.classList.contains('theme-menu--entering')).toBe(false);
+  expect(kept.style.transformOrigin).toBe('');
+  expect(tracker.active.size).toBe(baseline);
+  expect(vi.getTimerCount()).toBe(0);
+
+  kept.setAttribute('data-ts-popup', 'menu');
+  await flushMicrotasks();
+  expect(kept.classList.contains('theme-menu--entering')).toBe(true);
+
+  kept.remove();
+  await flushMicrotasks();
+  disposables.clear();
+  expect(tracker.active.size).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each([

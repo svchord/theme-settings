@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../dom';
+import { watchMutations } from '../dom-mutation';
 import { DisposableStore, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -71,9 +72,9 @@ function watchHotzone(root: HTMLElement, disposables: DisposableStore, hoverAttr
     listeners.add(toDisposable(clear));
   };
   if (attribute) {
-    const observer = new MutationObserver(bind);
-    observer.observe(root, { attributeFilter: [attribute] });
-    disposables.add(toDisposable(() => observer.disconnect()));
+    const observer = watchMutations({ attributeFilter: [attribute], onRecords: () => bind() });
+    observer.observe(root);
+    disposables.add(toDisposable(() => observer.dispose()));
   }
   disposables.add(addDisposableListener(media, 'change', bind));
   bind();
@@ -130,13 +131,17 @@ export const scrollCapsuleFeature: ThemeFeature = {
     disposables.add(addDisposableListener(root, 'wheel', onScrollGesture, { capture: true, passive: true }));
 
     /* 宿主切换 mobile-chrome--hidden 时同步；进页面先对一次，恢复已收起的会话。 */
-    const bodyObserver = new MutationObserver(applyHidden);
-    bodyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    const bodyObserver = watchMutations({
+      attributes: true,
+      attributeFilter: ['class'],
+      onRecords: () => applyHidden(),
+    });
+    bodyObserver.observe(document.body);
     applyHidden();
 
     disposables.add(
       toDisposable(() => {
-        bodyObserver.disconnect();
+        bodyObserver.dispose();
         for (const el of root.querySelectorAll('.' + HIDDEN_CLASS)) el.classList.remove(HIDDEN_CLASS);
       })
     );

@@ -1,5 +1,6 @@
 import { reducedMotion } from './motion';
 import { addDisposableListener } from '../dom';
+import { watchMutations } from '../dom-mutation';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -386,25 +387,29 @@ export const rippleFeature: ThemeFeature = {
     for (const type of EVENTS) disposables.add(addDisposableListener(root, type, onEvent, { capture: true }));
 
     /* 菜单项这类宿主节点移除后不会再触发指针事件，需主动回收，不能靠 Map 强引用留住。 */
-    const structureObserver = new MutationObserver((records) => {
-      if (!hosts.size) return;
-      let checkNested = false;
-      for (const { removedNodes } of records) {
-        for (const node of removedNodes) {
-          if (!(node instanceof HTMLElement) || root.contains(node)) continue;
-          const entry = hosts.get(node);
-          if (entry) releaseHost(entry);
-          if (node.childElementCount) checkNested = true;
+    const structureObserver = watchMutations({
+      childList: true,
+      subtree: true,
+      onRecords(records) {
+        if (!hosts.size) return;
+        let checkNested = false;
+        for (const { removedNodes } of records) {
+          for (const node of removedNodes) {
+            if (!(node instanceof HTMLElement) || root.contains(node)) continue;
+            const entry = hosts.get(node);
+            if (entry) releaseHost(entry);
+            if (node.childElementCount) checkNested = true;
+          }
         }
-      }
-      // 宿主重写 className 会抹掉标记。只有整棵子树被移走时才核对已挂载的按钮。
-      if (checkNested) for (const entry of hosts.values()) if (!root.contains(entry.host)) releaseHost(entry);
+        // 宿主重写 className 会抹掉标记。只有整棵子树被移走时才核对已挂载的按钮。
+        if (checkNested) for (const entry of hosts.values()) if (!root.contains(entry.host)) releaseHost(entry);
+      },
     });
-    structureObserver.observe(root, { childList: true, subtree: true });
+    structureObserver.observe(root);
 
     disposables.add(
       toDisposable(() => {
-        structureObserver.disconnect();
+        structureObserver.dispose();
         for (const entry of [...hosts.values()]) releaseHost(entry);
       })
     );

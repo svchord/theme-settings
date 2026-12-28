@@ -458,11 +458,11 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
   border-radius: 12px;
 }
 
-.theme-select-menu__item:focus-visible {
+.theme-select-menu__item:is(:focus-visible, .theme-select-menu__item--active) {
   outline: none;
 }
 
-.theme-select-menu__item:focus-visible::before {
+.theme-select-menu__item:is(:focus-visible, .theme-select-menu__item--active)::before {
   background: color-mix(in oklab, var(--theme-select-on-surface) 10%, transparent);
   outline: 2px solid var(--theme-select-outline);
   outline-offset: 0;
@@ -747,10 +747,11 @@ body:is(.body--windows, .body--linux, .body--mac) .theme-select-host-field > .b3
 /* 桌面端尺寸：菜单项按 ChromeOS select 的 36px 高与 8px 垂直 padding 对齐，最低高度不写死；
    字体搜索菜单沿用 270px 总高上限，字号统一 13/20；圆角、水平内距、状态层和分组卡片继续沿用 Figma / Compose 规格。
    field 变体的桌面值对齐普通 select 的 13/20，内嵌 label 随之下调一档到 10/14；移动端仍按 Figma 的 16/24 与 11/16。
-   桌面高度按普通 select 36px 加 label 行高 14px 得 50px（内容 14+20、上下各 8px），移动端保持 Figma 56px。 */
+   桌面高度按普通 select 36px 加 label 行高 14px 得 50px（内容 14+20、上下各 8px），圆角 8px、箭头 12×7.4px 也对齐普通 select；移动端保持 Figma 56px、12px 圆角与 24px 箭头槽。 */
 body:is(.body--windows, .body--linux, .body--mac) {
   .theme-select-trigger--field {
     min-height: 50px;
+    border-radius: 8px;
 
     .theme-select-trigger__label {
       font-size: 10px;
@@ -760,6 +761,11 @@ body:is(.body--windows, .body--linux, .body--mac) {
     .theme-select-trigger__value {
       font-size: 13px;
       line-height: 20px;
+    }
+
+    .theme-select-trigger__arrow {
+      width: 12px;
+      height: 7.4px;
     }
   }
 

@@ -2,6 +2,19 @@ export interface IDisposable {
   dispose(): void;
 }
 
+/** 逐个尝试释放所有项，单项失败不中断其余项，最后以 AggregateError 汇总抛出。 */
+export function disposeAll(items: Iterable<IDisposable>): void {
+  const errors: unknown[] = [];
+  for (const item of items) {
+    try {
+      item.dispose();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, errors.map(String).join('、'));
+}
+
 /** 把清理函数包成 IDisposable，保证只执行一次。 */
 export function toDisposable(fn: () => void): IDisposable {
   let done = false;
@@ -45,15 +58,7 @@ export class DisposableStore implements IDisposable {
     if (this.toDispose.size === 0) return;
     const items = [...this.toDispose];
     this.toDispose.clear();
-    const errors: unknown[] = [];
-    for (const item of items) {
-      try {
-        item.dispose();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    if (errors.length) throw new AggregateError(errors, errors.map(String).join('、'));
+    disposeAll(items);
   }
 
   dispose(): void {

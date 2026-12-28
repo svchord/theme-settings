@@ -1,5 +1,6 @@
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
 import { pointerOriginFor, trackMenuPointer } from './menu-motion';
+import { watchMutations } from '../dom-mutation';
 import { insertStyle, toDisposable, replaceMethod } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import popupAnimCss from './popup-anim.scss?inline';
@@ -384,29 +385,30 @@ export const popupAnimFeature: ThemeFeature = {
       });
       enter(menu);
     };
-    const observer = new MutationObserver((mutations) => {
-      const pending = new Set<HTMLElement>();
-      for (const mutation of mutations) {
-        for (const el of matchedIn(mutation, TARGETS)) pending.add(el);
-        if (mutation.type === 'childList') {
-          for (const panel of matchedIn(mutation, PANEL)) trackPanel(panel);
-          if (mutation.target instanceof HTMLElement && mutation.target.matches(PANEL)) trackPanel(mutation.target);
-        }
-      }
-      for (const [panel, release] of panelsInUse) if (!panel.isConnected) release();
-      for (const el of pending) sync(el);
-    });
-    observer.observe(document.body, {
+    const observer = watchMutations({
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['class', 'style'],
+      onRecords(mutations) {
+        const pending = new Set<HTMLElement>();
+        for (const mutation of mutations) {
+          for (const el of matchedIn(mutation, TARGETS)) pending.add(el);
+          if (mutation.type === 'childList') {
+            for (const panel of matchedIn(mutation, PANEL)) trackPanel(panel);
+            if (mutation.target instanceof HTMLElement && mutation.target.matches(PANEL)) trackPanel(mutation.target);
+          }
+        }
+        for (const [panel, release] of panelsInUse) if (!panel.isConnected) release();
+        for (const el of pending) sync(el);
+      },
     });
+    observer.observe(document.body);
 
     context.disposables.add(
       toDisposable(() => {
         disposed = true;
-        observer.disconnect();
+        observer.dispose();
         for (const release of panelsInUse.values()) release();
         for (const finish of finishers.values()) finish();
         restoreDialogs?.();

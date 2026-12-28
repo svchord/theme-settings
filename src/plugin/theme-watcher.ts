@@ -1,4 +1,5 @@
 import { themeNameFromHref } from '../config/load';
+import { watchMutations } from '../dom-mutation';
 
 /**
  * 第三方主题 link 的 id 是 themeStyle，默认主题 link 是 themeDefaultStyle。
@@ -27,7 +28,6 @@ export function currentLang(): string {
 /** 主题切换会换掉主题 link 的 href（或整块替换节点）。 */
 export function watchThemeChange(callback: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let linkObserver: MutationObserver | undefined;
   let watchedLink: HTMLElement | null = null;
 
   const schedule = () => {
@@ -38,6 +38,15 @@ export function watchThemeChange(callback: () => void): () => void {
     }, 150);
   };
 
+  const linkHandle = watchMutations({
+    attributes: true,
+    attributeFilter: ['href', 'id'],
+    onRecords() {
+      watchLink();
+      schedule();
+    },
+  });
+
   /* 只盯当前那一个主题 link。head 里别的元素改 href/id（插件注入的 link、样式节点
    * 重建）跟主题无关，一并当成主题变化会触发无谓的 refresh。
    * 切换默认主题时节点会从 #themeStyle 换成 #themeDefaultStyle（或反向），
@@ -45,28 +54,28 @@ export function watchThemeChange(callback: () => void): () => void {
   const watchLink = (): void => {
     const link = themeLink();
     if (link === watchedLink) return;
-    linkObserver?.disconnect();
+    linkHandle.disconnect();
     watchedLink = link;
     if (!link) return;
-    linkObserver = new MutationObserver(() => {
-      watchLink();
-      schedule();
-    });
-    linkObserver.observe(link, { attributes: true, attributeFilter: ['href', 'id'] });
+    linkHandle.observe(link);
   };
 
-  const headObserver = new MutationObserver(() => {
-    /* 只有主题 link 这个节点被换掉才算换主题。 */
-    if (themeLink() === watchedLink) return;
-    watchLink();
-    schedule();
+  const headHandle = watchMutations({
+    childList: true,
+    subtree: true,
+    onRecords() {
+      /* 只有主题 link 这个节点被换掉才算换主题。 */
+      if (themeLink() === watchedLink) return;
+      watchLink();
+      schedule();
+    },
   });
-  headObserver.observe(document.head, { childList: true, subtree: true });
+  headHandle.observe(document.head);
   watchLink();
 
   return () => {
-    headObserver.disconnect();
-    linkObserver?.disconnect();
+    headHandle.dispose();
+    linkHandle.dispose();
     if (timer) clearTimeout(timer);
   };
 }

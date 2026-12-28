@@ -1,3 +1,5 @@
+import { watchMutations } from '../../dom-mutation';
+
 const VALUE_DESCRIPTOR = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
 
 export const HOST_FILTER_SELECTOR = 'input[data-type="font-search"], input[data-type="font-family-search"]';
@@ -164,9 +166,14 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
 
   // 宿主在勾选/取消后异步调用 Jn，发现没有焦点项会再次给首项补上 b3-list-item--focus；
   // 只保留我们键盘导航产生的焦点，其余宿主默认灰底一律清掉。
-  const focusObserver = new MutationObserver(() => {
-    if (isSheet() || keyboardFocus) return;
-    if (menu?.querySelector('.' + FOCUS_CLASS)) clearMenuFocus();
+  const focusObserver = watchMutations({
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class'],
+    onRecords() {
+      if (isSheet() || keyboardFocus) return;
+      if (menu?.querySelector('.' + FOCUS_CLASS)) clearMenuFocus();
+    },
   });
 
   // 宿主勾选/取消字体时只增删自己的 .b3-menu__checked；同步成行 class 驱动选中样式，
@@ -183,24 +190,28 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
       icon.closest<HTMLElement>('.b3-list-item')?.classList.add(HOST_SELECTED_CLASS);
     });
   };
-  const checkObserver = new MutationObserver((records) => {
-    const rows = new Set<HTMLElement>();
-    for (const record of records) {
-      const row = record.target instanceof Element ? record.target.closest<HTMLElement>('.b3-list-item') : null;
-      if (!row) continue;
-      for (const nodes of [record.addedNodes, record.removedNodes]) {
-        for (const node of nodes) {
-          if (
-            node instanceof Element &&
-            (node.classList.contains('b3-menu__checked') || Boolean(node.querySelector('.b3-menu__checked')))
-          ) {
-            rows.add(row);
-            break;
+  const checkObserver = watchMutations({
+    childList: true,
+    subtree: true,
+    onRecords(records) {
+      const rows = new Set<HTMLElement>();
+      for (const record of records) {
+        const row = record.target instanceof Element ? record.target.closest<HTMLElement>('.b3-list-item') : null;
+        if (!row) continue;
+        for (const nodes of [record.addedNodes, record.removedNodes]) {
+          for (const node of nodes) {
+            if (
+              node instanceof Element &&
+              (node.classList.contains('b3-menu__checked') || Boolean(node.querySelector('.b3-menu__checked')))
+            ) {
+              rows.add(row);
+              break;
+            }
           }
         }
       }
-    }
-    rows.forEach(syncHostSelected);
+      rows.forEach(syncHostSelected);
+    },
   });
 
   const visibleItems = () =>
@@ -266,8 +277,10 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     if (!opening) input.click();
   };
 
-  const observer = new MutationObserver(() => {
-    if (menu && (!filter?.isConnected || !menu.contains(filter) || !isMenuVisible(menu))) finishQuery();
+  const observer = watchMutations({
+    onRecords() {
+      if (menu && (!filter?.isConnected || !menu.contains(filter) || !isMenuVisible(menu))) finishQuery();
+    },
   });
 
   const onMenuClick = (event: MouseEvent) => {
@@ -297,10 +310,7 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
   };
 
   function attachFilter(nextFilter: HTMLInputElement, nextMenu: HTMLElement) {
-    if (filter === nextFilter) {
-      if (!isSheet() && document.activeElement === filter) focusTrigger();
-      return;
-    }
+    if (filter === nextFilter && menu === nextMenu && nextFilter.isConnected && nextMenu.contains(nextFilter)) return;
     if (filter) finishQuery();
     opening = false;
     filter = nextFilter;
@@ -318,8 +328,8 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     lastQueryKey = null;
     if (list) {
       syncHostSelectedFromMarkers();
-      focusObserver.observe(list, { subtree: true, attributes: true, attributeFilter: ['class'] });
-      checkObserver.observe(list, { childList: true, subtree: true });
+      focusObserver.observe(list);
+      checkObserver.observe(list);
     }
     const width = Math.ceil(wrapper.getBoundingClientRect().width);
     if (width > 0) menu.style.setProperty(HOST_MENU_MIN_WIDTH_PROPERTY, `${width}px`);
@@ -507,6 +517,9 @@ export function createHostSearchEntry(input: HTMLInputElement, wrapper: HTMLElem
     destroy() {
       abort.abort();
       finishQuery();
+      observer.dispose();
+      focusObserver.dispose();
+      checkObserver.dispose();
       if (originalOwnValue) Object.defineProperty(input, 'value', originalOwnValue);
       else Reflect.deleteProperty(input, 'value');
       for (const name of originalAttrs.keys()) restoreAttr(name);

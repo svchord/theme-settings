@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { DisposableStore, insertStyle, replaceMethod, toDisposable } from '@/lifecycle';
+import { DisposableStore, disposeAll, insertStyle, replaceMethod, toDisposable } from '@/lifecycle';
+
+describe('disposeAll', () => {
+  it('接受任意 Iterable，单项抛错继续释放其余项并以 AggregateError 汇总全部错误', () => {
+    const calls: string[] = [];
+    function* items() {
+      yield toDisposable(() => {
+        throw new Error('e1');
+      });
+      yield toDisposable(() => calls.push('middle'));
+      yield toDisposable(() => {
+        throw new Error('e2');
+      });
+      yield toDisposable(() => calls.push('last'));
+    }
+    let thrown: unknown;
+    try {
+      disposeAll(items());
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors).toHaveLength(2);
+    expect(calls).toEqual(['middle', 'last']);
+    expect(() => disposeAll([])).not.toThrow();
+  });
+});
 
 describe('toDisposable', () => {
   it('只执行一次', () => {

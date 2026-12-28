@@ -1,3 +1,5 @@
+import { watchElements } from '../dom-elements';
+import { watchMutations } from '../dom-mutation';
 import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -123,54 +125,55 @@ function mark(dialog: HTMLElement): void {
 export const dialogIdFeature: ThemeFeature = {
   id: 'dialog-id',
   mount({ root, disposables }) {
+    const scope = root.contains(document.body) ? document.body : root;
     const pending = new Set<HTMLElement>();
     let frame = 0;
 
     const flush = () => {
       frame = 0;
       for (const dialog of pending) {
-        if (root.contains(dialog)) mark(dialog);
+        if (scope.contains(dialog)) mark(dialog);
       }
       pending.clear();
     };
 
-    const contents = new MutationObserver((records) => {
-      for (const { target, attributeName } of records) {
-        if (!(target instanceof Element)) continue;
-        if (attributeName === 'class' && !target.matches('.b3-dialog__action, .b3-dialog')) continue;
-        const dialog = target.closest<HTMLElement>('.b3-dialog');
-        if (dialog) pending.add(dialog);
-      }
-      if (pending.size && !frame) frame = requestAnimationFrame(flush);
-    });
-
-    const watch = (dialog: HTMLElement) => {
-      contents.observe(dialog, { childList: true, subtree: true, attributeFilter: ['data-key', 'class'] });
-      mark(dialog);
-    };
-    // 插件可能稍后才向已有容器插入弹窗，只在弹窗内部订阅高频的 class 变化。
-    const observer = new MutationObserver((records) => {
-      for (const { addedNodes } of records) {
-        for (const node of addedNodes) {
-          if (!(node instanceof HTMLElement) || !root.contains(node)) continue;
-          if (node.matches('.b3-dialog')) watch(node);
-          if (node.childElementCount) node.querySelectorAll<HTMLElement>('.b3-dialog').forEach(watch);
-        }
-      }
-    });
-    observer.observe(root.contains(document.body) ? document.body : root, { childList: true, subtree: true });
-    root.querySelectorAll<HTMLElement>('.b3-dialog').forEach(watch);
-
-    disposables.add(
-      toDisposable(() => {
-        observer.disconnect();
-        contents.disconnect();
-        pending.clear();
-        if (frame) cancelAnimationFrame(frame);
-        for (const dialog of root.querySelectorAll<HTMLElement>('.b3-dialog')) {
+    // 根级只盯弹窗节点增删，高频 class 变化由每个弹窗自己的局部观察器负责；嵌套弹窗各自跟踪。
+    const elements = watchElements({
+      root: scope,
+      selector: '.b3-dialog',
+      mount(dialog) {
+        const contents = watchMutations({
+          childList: true,
+          subtree: true,
+          attributeFilter: ['data-key', 'class'],
+          onRecords(records) {
+            for (const { target, attributeName } of records) {
+              if (!(target instanceof Element)) continue;
+              if (attributeName === 'class' && !target.matches('.b3-dialog__action, .b3-dialog')) continue;
+              pending.add(dialog);
+            }
+            if (pending.size && !frame) frame = requestAnimationFrame(flush);
+          },
+        });
+        contents.observe(dialog);
+        mark(dialog);
+        return toDisposable(() => {
+          contents.dispose();
+          pending.delete(dialog);
           dialog.removeAttribute(ID_ATTR);
           dialog.removeAttribute(NOTICE_ATTR);
           dialog.removeAttribute(ACTIONS_ATTR);
+        });
+      },
+    });
+
+    disposables.add(
+      toDisposable(() => {
+        elements.dispose();
+        pending.clear();
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
         }
       })
     );

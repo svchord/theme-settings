@@ -1,5 +1,7 @@
-import { addDisposableListener } from '../dom';
-import { toDisposable } from '../lifecycle';
+import { ownedStyles } from '../dom';
+import { toDomChanges, watchMutations } from '../dom-mutation';
+import { cancelDomSync, DOM_SYNC_PRIORITY, scheduleDomSync } from '../dom-sync';
+import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
 const SELECTOR = '.b3-switch';
@@ -9,64 +11,87 @@ const DECORATION = 'span.theme-switch[data-switch-owner]';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CHECK_PATH = 'M6.3667 12L2.5667 8.2L3.5167 7.25L6.3667 10.1L12.4833 3.9833L13.4333 4.9333L6.3667 12Z';
 
+/* 双 :root 提升特异性；absolute 使包含块落在父级内以保留滚动容器原生裁剪，几何由 CSS Anchor 跟随。 */
+const STYLE_TEXT = `
+:root:root .b3-switch.theme-switch--enhanced + .theme-switch[data-switch-owner] {
+  position: absolute;
+  margin: 0;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+}`;
+
+let anchorSeq = 0;
+
+interface Visual {
+  span: HTMLSpanElement;
+  parent: HTMLElement;
+  inputStyles: ReturnType<typeof ownedStyles>;
+}
+
 interface ParentState {
-  wrote: boolean;
-  before: string;
-  priority: string;
+  owners: Set<HTMLInputElement>;
+  styles: ReturnType<typeof ownedStyles>;
 }
 
 export const switchFeature: ThemeFeature = {
   id: 'switch',
   mount({ root, disposables }) {
-    const visuals = new Map<HTMLInputElement, { span: HTMLSpanElement; parent: HTMLElement }>();
+    if (typeof CSS === 'undefined' || !CSS.supports?.('anchor-name: --a') || !CSS.supports?.('position-anchor: --a')) {
+      return;
+    }
+
+    disposables.add(insertStyle('theme-switch-anchor', STYLE_TEXT));
+    const visuals = new Map<HTMLInputElement, Visual>();
     const parentStates = new Map<HTMLElement, ParentState>();
-    const resizeObserver =
-      typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleSyncAll(true)) : undefined;
+    const syncKey = {};
+    let disposed = false;
 
     const eligible = (element: Element): element is HTMLInputElement =>
       element instanceof HTMLInputElement && element.type === 'checkbox' && element.matches(SELECTOR);
 
-    const hasVisualIn = (parent: HTMLElement): boolean => {
-      for (const visual of visuals.values()) if (visual.parent === parent) return true;
-      return false;
+    const retainParent = (parent: HTMLElement, input: HTMLInputElement): void => {
+      let state = parentStates.get(parent);
+      if (!state) {
+        const styles = ownedStyles(parent.style);
+        // 只为 absolute 视觉层建立包含块以落在滚动容器内，已非 static 的父级不碰。
+        if (getComputedStyle(parent).position === 'static') styles.write('position', 'relative');
+        state = { owners: new Set(), styles };
+        parentStates.set(parent, state);
+      }
+      state.owners.add(input);
     };
 
-    const releaseParent = (parent: HTMLElement): void => {
-      if (hasVisualIn(parent)) return;
-      resizeObserver?.unobserve(parent);
+    const releaseParent = (parent: HTMLElement, input: HTMLInputElement): void => {
       const state = parentStates.get(parent);
+      if (!state) return;
+      state.owners.delete(input);
+      if (state.owners.size > 0) return;
       parentStates.delete(parent);
-      if (!state?.wrote) return;
-      const style = parent.style;
-      if (style.getPropertyValue('position') === 'relative' && !style.getPropertyPriority('position')) {
-        style.setProperty('position', state.before, state.priority);
-      }
-    };
-
-    const ensurePositioned = (parent: HTMLElement): void => {
-      if (parentStates.has(parent)) return;
-      const style = parent.style;
-      if (getComputedStyle(parent).position !== 'static') {
-        parentStates.set(parent, { wrote: false, before: '', priority: '' });
-        return;
-      }
-      const before = style.getPropertyValue('position');
-      const priority = style.getPropertyPriority('position');
-      style.setProperty('position', 'relative');
-      parentStates.set(parent, { wrote: true, before, priority });
+      state.styles.restore();
     };
 
     const removeVisual = (input: HTMLInputElement): void => {
       const visual = visuals.get(input);
       if (!visual) return;
-      input.classList.remove(ENHANCED_CLASS);
-      resizeObserver?.unobserve(input);
-      visual.span.remove();
       visuals.delete(input);
-      releaseParent(visual.parent);
+      input.classList.remove(ENHANCED_CLASS);
+      visual.inputStyles.restore();
+      visual.span.remove();
+      releaseParent(visual.parent, input);
     };
 
-    const createVisual = (input: HTMLInputElement): HTMLSpanElement => {
+    const placeVisual = (input: HTMLInputElement, span: HTMLSpanElement): void => {
+      if (span.parentElement === input.parentElement && span.previousElementSibling === input) return;
+      input.after(span);
+    };
+
+    const createVisual = (input: HTMLInputElement): Visual => {
+      const parent = input.parentElement!;
+      const name = `--ts-switch-${++anchorSeq}`;
+      const inputStyles = ownedStyles(input.style);
+      inputStyles.write('anchor-name', name);
       const span = document.createElement('span');
       span.className = VISUAL_CLASS;
       span.setAttribute('aria-hidden', 'true');
@@ -74,6 +99,7 @@ export const switchFeature: ThemeFeature = {
       span.style.position = 'absolute';
       span.style.pointerEvents = 'none';
       span.style.zIndex = '1';
+      span.style.setProperty('position-anchor', name);
 
       const state = document.createElement('span');
       state.className = 'theme-switch__state';
@@ -89,125 +115,120 @@ export const switchFeature: ThemeFeature = {
       icon.append(path);
       thumb.append(icon);
       span.append(state, thumb);
+      retainParent(parent, input);
       input.after(span);
-      return span;
+      return { span, parent, inputStyles };
     };
 
-    const measure = (input: HTMLInputElement, span: HTMLSpanElement): void => {
-      span.style.left = input.offsetLeft + 'px';
-      span.style.top = input.offsetTop + 'px';
-      span.style.width = input.offsetWidth + 'px';
-      span.style.height = input.offsetHeight + 'px';
-    };
-
-    const sync = (input: HTMLInputElement, measureGeometry = false): void => {
+    const sync = (input: HTMLInputElement): void => {
       const parent = input.parentElement;
-      if (!parent || !eligible(input) || !root.contains(input)) return removeVisual(input);
-      let visual = visuals.get(input);
-      if (
-        visual &&
-        (visual.parent !== parent ||
-          visual.span.parentElement !== parent ||
-          visual.span.previousElementSibling !== input)
-      ) {
+      if (!parent || !eligible(input) || !root.contains(input)) {
         removeVisual(input);
-        visual = undefined;
+        return;
       }
+      const visual = visuals.get(input);
       if (!visual) {
-        measureGeometry = true;
-        ensurePositioned(parent);
-        const span = createVisual(input);
-        visual = { span, parent };
-        visuals.set(input, visual);
-        resizeObserver?.observe(input);
-        resizeObserver?.observe(parent);
+        visuals.set(input, createVisual(input));
+      } else if (visual.parent !== parent) {
+        releaseParent(visual.parent, input);
+        visual.parent = parent;
+        retainParent(parent, input);
+        placeVisual(input, visual.span);
+      } else if (visual.span.previousElementSibling !== input || visual.span.parentElement !== parent) {
+        placeVisual(input, visual.span);
       }
-      if (measureGeometry) measure(input, visual.span);
-      // 专属视觉节点和几何就绪后才隐藏宿主原生开关，避免异常时只剩空白。
+      // 专属视觉节点就绪后才隐藏宿主原生开关，避免异常时只剩空白。
       if (!input.classList.contains(ENHANCED_CLASS)) input.classList.add(ENHANCED_CLASS);
     };
 
-    let observer: MutationObserver | undefined;
-    const syncAll = (measureGeometry = false, scan = true): void => {
-      if (!scan) {
-        for (const input of visuals.keys()) sync(input, measureGeometry);
-        return;
-      }
+    const syncAll = (): void => {
       const candidates = new Set<HTMLInputElement>();
       for (const input of root.querySelectorAll(SELECTOR)) {
         if (eligible(input) && input.parentElement) candidates.add(input);
       }
       for (const input of [...visuals.keys()]) if (!candidates.has(input)) removeVisual(input);
-      for (const input of candidates) sync(input, measureGeometry);
-      // 同步扫描期间自己增删的节点不需要再触发一轮扫描。
-      observer?.takeRecords();
+      for (const input of candidates) sync(input);
     };
 
-    const hasMatchingDescendant = (node: Element): boolean =>
-      node.childElementCount > 0 && node.querySelector(SELECTOR) !== null;
-
-    let timer: number | undefined;
-    let pendingMeasure = false;
-    let pendingScan = false;
-    const scheduleSyncAll = (measureGeometry = false, scan = false): void => {
-      pendingScan ||= scan;
-      pendingMeasure = pendingMeasure || measureGeometry;
-      if (timer !== undefined) return;
-      timer = window.setTimeout(() => {
-        timer = undefined;
-        const measureNow = pendingMeasure;
-        pendingMeasure = false;
-        const scanNow = pendingScan;
-        pendingScan = false;
-        syncAll(measureNow, scanNow);
-      }, 0);
+    const scheduleSync = (): void => {
+      if (disposed) return;
+      scheduleDomSync(syncKey, DOM_SYNC_PRIORITY.ENHANCE, () => {
+        if (!disposed) syncAll();
+      });
     };
 
-    disposables.add(addDisposableListener(window, 'resize', () => scheduleSyncAll(true)));
-    observer = new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.type === 'attributes') {
-          const target = record.target;
-          if (target instanceof HTMLInputElement && (target.matches(SELECTOR) || visuals.has(target))) {
-            return scheduleSyncAll(true, true);
-          }
-          continue;
-        }
-        const target = record.target;
-        if (target instanceof Element) {
-          for (const [input, visual] of visuals) {
-            if (visual.parent === target && visual.span.previousElementSibling !== input) {
-              return scheduleSyncAll(false, true);
-            }
-          }
-        }
-        for (const node of record.removedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (
-            node.matches(DECORATION) ||
-            (node instanceof HTMLInputElement && visuals.has(node)) ||
-            hasMatchingDescendant(node)
-          )
-            return scheduleSyncAll(false, true);
-        }
-        for (const node of record.addedNodes) {
-          if (node instanceof Element && (node.matches(SELECTOR) || hasMatchingDescendant(node))) {
-            return scheduleSyncAll(false, true);
-          }
-        }
-      }
-    });
-    observer.observe(root, {
+    // 已跟踪 input 只在失格/离根/父级或 span 相邻错位/隐藏类缺失时需同步；未跟踪 input 只在合格且在 root 时需同步。
+    // 自身插 span / 写 anchor-name / 加隐藏类后契约已成立，不会自触发第二轮全根扫描。
+    const needsSync = (el: Element): boolean => {
+      if (!(el instanceof HTMLInputElement)) return false;
+      const visual = visuals.get(el);
+      if (!visual) return eligible(el) && root.contains(el);
+      return (
+        !eligible(el) ||
+        !root.contains(el) ||
+        visual.parent !== el.parentElement ||
+        el.nextElementSibling !== visual.span ||
+        visual.span.parentElement !== el.parentElement ||
+        !el.classList.contains(ENHANCED_CLASS)
+      );
+    };
+
+    const watch = watchMutations({
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['class', 'type'],
+      // 用标签名而非 .b3-switch：宿主摘掉 b3-switch 类的那条记录也必须能收到以清理视觉层。
+      targetFilter: 'input',
+      onRecords(records) {
+        const changes = toDomChanges(records);
+        for (const node of changes.added) {
+          if (needsSync(node)) {
+            scheduleSync();
+            return;
+          }
+          for (const el of node.querySelectorAll(SELECTOR)) {
+            if (needsSync(el)) {
+              scheduleSync();
+              return;
+            }
+          }
+        }
+        for (const target of changes.targets) {
+          if (needsSync(target)) {
+            scheduleSync();
+            return;
+          }
+        }
+        // 只审查发生 childList 变动的父级持有者，纯无关新增不遍历所有已挂载开关。
+        for (const parent of changes.parents) {
+          const state = parent instanceof HTMLElement ? parentStates.get(parent) : undefined;
+          if (!state) continue;
+          for (const input of state.owners) {
+            if (needsSync(input)) {
+              scheduleSync();
+              return;
+            }
+          }
+        }
+        // 整棵祖先子树被摘除或清空时，其直接父级未必在 parentStates 中，移除批次兜底核对已跟踪 input 作用域。
+        if (changes.removed.length) {
+          for (const input of visuals.keys()) {
+            if (needsSync(input)) {
+              scheduleSync();
+              return;
+            }
+          }
+        }
+      },
     });
+    watch.observe(root);
+
     disposables.add(
       toDisposable(() => {
-        observer?.disconnect();
-        resizeObserver?.disconnect();
-        if (timer !== undefined) window.clearTimeout(timer);
+        disposed = true;
+        cancelDomSync(syncKey);
+        watch.dispose();
         for (const input of [...visuals.keys()]) removeVisual(input);
       })
     );

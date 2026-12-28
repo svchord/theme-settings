@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VARS_CHANGED_EVENT } from '@/apply/applier';
 import { sliderFeature } from '@/features/slider';
 import { DisposableStore } from '@/lifecycle';
+import { afterMacrotask } from '../helpers/dom';
 
 const disposables = new DisposableStore();
 
@@ -13,11 +14,7 @@ function mount(options = {}) {
   });
 }
 
-async function waitForSync() {
-  // 先让 MutationObserver 安排下一次同步，再等定时器执行。
-  await Promise.resolve();
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
+// slider 根级同步由 setTimeout 定时器调度，以下同步断言统一显式等待一次 afterMacrotask。
 
 describe('sliderFeature', () => {
   afterEach(() => {
@@ -58,14 +55,14 @@ describe('sliderFeature', () => {
     document.body.innerHTML =
       '<div class="theme-settings-color-panel"><div><input class="b3-slider" type="range" value="2"></div></div>';
     mount();
-    await waitForSync();
+    await afterMacrotask();
     const input = document.querySelector('input')!;
     const scan = vi.spyOn(document.documentElement, 'querySelectorAll');
     try {
       input.value = '99';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.parentElement!.setAttribute('aria-label', '99');
-      await waitForSync();
+      await afterMacrotask();
       expect(scan).not.toHaveBeenCalled();
       expect(input.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('0.9900');
     } finally {
@@ -87,7 +84,7 @@ describe('sliderFeature', () => {
       second.style.color = 'rgb(9, 9, 9)';
     });
     first.dispatchEvent(new Event('input', { bubbles: true }));
-    await waitForSync();
+    await afterMacrotask();
     expect(secondHost?.style.getPropertyValue('--slider-color')).toBe('rgb(9, 9, 9)');
   });
 
@@ -104,7 +101,7 @@ describe('sliderFeature', () => {
     // 换种子色只重写变量样式表，不改滑块属性；颜色必须靠广播事件重读。
     input.style.color = 'rgb(4, 5, 6)';
     document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
-    await waitForSync();
+    await afterMacrotask();
     expect(host.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
   });
 
@@ -116,13 +113,13 @@ describe('sliderFeature', () => {
     mount({ selector: '.enhance[data-on] .b3-slider' });
     expect(group.querySelectorAll('.theme-slider-track')).toHaveLength(2);
     parent.append(group);
-    await waitForSync();
+    await afterMacrotask();
     expect(group.querySelector('.theme-slider-track')).toBeNull();
     parent.classList.add('enhance');
-    await waitForSync();
+    await afterMacrotask();
     expect(group.querySelectorAll('.theme-slider-track')).toHaveLength(2);
     parent.removeAttribute('data-on');
-    await waitForSync();
+    await afterMacrotask();
     expect(group.querySelector('.theme-slider-track')).toBeNull();
   });
 
@@ -130,10 +127,10 @@ describe('sliderFeature', () => {
     document.body.innerHTML = '<div><input type="range"></div><section></section>';
     const input = document.querySelector('input')!;
     mount({ selector: 'input:only-child, section input' });
-    await waitForSync();
+    await afterMacrotask();
     expect(document.querySelector('.theme-slider-track')).toBeNull();
     document.querySelector('section')!.append(input);
-    await waitForSync();
+    await afterMacrotask();
     expect(document.querySelectorAll('.theme-slider-track')).toHaveLength(2);
   });
 
@@ -159,12 +156,12 @@ describe('sliderFeature', () => {
     const input = document.querySelector('input')!;
     expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
     input.max = '100';
-    await waitForSync();
+    await afterMacrotask();
     expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
     expect(document.querySelector('.theme-slider-track')).toBeNull();
     expect(input.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('');
     input.max = '10';
-    await waitForSync();
+    await afterMacrotask();
     expect(input.classList.contains('theme-slider--enhanced')).toBe(true);
   });
 
@@ -191,13 +188,13 @@ describe('sliderFeature', () => {
     mount();
     const [first, second] = document.querySelectorAll('input');
     second.classList.remove('b3-slider');
-    await waitForSync();
+    await afterMacrotask();
     expect(first.classList.contains('theme-slider--enhanced')).toBe(true);
     second.classList.add('b3-slider');
-    await waitForSync();
+    await afterMacrotask();
     expect(document.querySelectorAll('.theme-slider--enhanced')).toHaveLength(0);
     second.type = 'text';
-    await waitForSync();
+    await afterMacrotask();
     expect(first.classList.contains('theme-slider--enhanced')).toBe(true);
     expect(second.classList.contains('theme-slider--enhanced')).toBe(false);
   });
@@ -213,12 +210,12 @@ describe('sliderFeature', () => {
     added.max = '10';
     added.value = '2';
     first.parentElement!.append(added);
-    await waitForSync();
+    await afterMacrotask();
     first.dispatchEvent(new Event('input', { bubbles: true }));
     expect(document.querySelectorAll('.theme-slider--enhanced')).toHaveLength(0);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(0);
     document.body.append(added);
-    await waitForSync();
+    await afterMacrotask();
     expect(added.classList.contains('theme-slider--enhanced')).toBe(true);
     expect(document.querySelectorAll('.theme-slider-thumb-visual')).toHaveLength(2);
     expect(first.parentElement!.style.getPropertyValue('--slider-ratio')).toBe('0.5000');
@@ -240,7 +237,7 @@ describe('sliderFeature', () => {
     // 复刻 setCurrentIndex：先写 value，再写 aria-label，全程不派发事件。
     input.value = '1';
     bar.setAttribute('aria-label', 'Blocks 1/20');
-    await waitForSync();
+    await afterMacrotask();
     expect(bar.style.getPropertyValue('--slider-ratio')).toBe('0.0000');
   });
 
@@ -284,13 +281,13 @@ describe('sliderFeature', () => {
     expect(changes.at(-1)?.target).toBe(input);
     expect(first.style.position).toBe('relative');
     second.append(input);
-    await waitForSync();
+    await afterMacrotask();
     expect(first.style.position).toBe('static');
     expect(first.style.getPropertyValue('--slider-ratio')).toBe('0.8');
     expect(first.children).toHaveLength(0);
     expect(second.querySelectorAll('.theme-slider-track')).toHaveLength(2);
     input.remove();
-    await waitForSync();
+    await afterMacrotask();
     expect(second.children).toHaveLength(0);
     expect(input.hasAttribute('data-slider-owner')).toBe(false);
     expect(input.classList.contains('theme-slider--enhanced')).toBe(false);
@@ -302,7 +299,7 @@ describe('sliderFeature', () => {
     mount();
     input.style.color = 'rgb(4, 5, 6)';
     document.documentElement.setAttribute('data-theme-mode', 'dark');
-    await waitForSync();
+    await afterMacrotask();
     expect(input.parentElement!.style.getPropertyValue('--slider-color')).toBe('rgb(4, 5, 6)');
   });
 
@@ -320,7 +317,7 @@ describe('sliderFeature', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
       document.dispatchEvent(new CustomEvent(VARS_CHANGED_EVENT));
-      await waitForSync();
+      await afterMacrotask();
 
       expect(host.style.getPropertyValue('--slider-ratio')).toBe('0.7500');
       expect(cwSpy).not.toHaveBeenCalled();

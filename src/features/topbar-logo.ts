@@ -1,3 +1,4 @@
+import { watchMutations } from '../dom-mutation';
 import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -34,7 +35,7 @@ export const topbarLogoFeature: ThemeFeature = {
     let bound: HTMLElement | null = null;
     let frame = 0;
 
-    const observer = new MutationObserver(schedule);
+    const observer = watchMutations({ childList: true, onRecords: () => schedule() });
 
     function schedule(): void {
       if (disposed || frame) return;
@@ -47,8 +48,8 @@ export const topbarLogoFeature: ThemeFeature = {
     function bind(): void {
       observer.disconnect();
       bound = document.getElementById(TOOLBAR_ID);
-      observer.observe(document.body, { childList: true });
-      if (bound) observer.observe(bound, { childList: true });
+      observer.observe(document.body);
+      if (bound) observer.observe(bound);
     }
 
     function ensure(): void {
@@ -65,7 +66,7 @@ export const topbarLogoFeature: ThemeFeature = {
     disposables.add(
       toDisposable(() => {
         disposed = true;
-        observer.disconnect();
+        observer.dispose();
         if (frame) cancelAnimationFrame(frame);
         for (const slot of root.querySelectorAll(`.${SLOT_CLASS}`)) slot.remove();
       })

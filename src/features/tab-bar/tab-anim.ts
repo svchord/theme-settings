@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../../dom';
+import { watchMutations, type MutationWatchHandle } from '../../dom-mutation';
 import { insertStyle, toDisposable, replaceMethod } from '../../lifecycle';
 import type { ThemeFeature } from '../types';
 
@@ -157,7 +158,7 @@ export const tabAnimFeature: ThemeFeature = {
     const barSelector =
       typeof options.selector === 'string' && options.selector.trim() ? options.selector.trim() : DEFAULT_BAR_SELECTOR;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const observers = new Map<HTMLElement, MutationObserver>();
+    const observers = new Map<HTMLElement, MutationWatchHandle>();
     const running = new Map<HTMLElement, () => void>();
     let scheduled = 0;
     const gapOf = (bar: HTMLElement): number => {
@@ -301,9 +302,15 @@ export const tabAnimFeature: ThemeFeature = {
 
     const observe = (bar: HTMLElement): void => {
       if (observers.has(bar)) return;
-      const observer = new MutationObserver((records) => handle(bar, records));
+      const observer = watchMutations({
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style'],
+        onRecords: (records) => handle(bar, records),
+      });
       /* 必须开 subtree：要监听的是条子下面每个 .item 的 style，不是条子自己。 */
-      observer.observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+      observer.observe(bar);
       observers.set(bar, observer);
     };
 
@@ -339,7 +346,7 @@ export const tabAnimFeature: ThemeFeature = {
       ensureDefer();
       for (const [bar, observer] of observers) {
         if (bar.isConnected) continue;
-        observer.disconnect();
+        observer.dispose();
         observers.delete(bar);
       }
       for (const bar of document.querySelectorAll<HTMLElement>(barSelector)) {
@@ -371,7 +378,7 @@ export const tabAnimFeature: ThemeFeature = {
         reducedMotion?.removeEventListener?.('change', onPreference);
         if (scheduled) cancelAnimationFrame(scheduled);
         userOpenDeadline = 0;
-        for (const observer of observers.values()) observer.disconnect();
+        for (const observer of observers.values()) observer.dispose();
         observers.clear();
         finishAll();
       })

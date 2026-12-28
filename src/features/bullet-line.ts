@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../dom';
+import { watchMutations } from '../dom-mutation';
 import { insertStyle, toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import bulletLineCss from './bullet-line.scss?inline';
@@ -158,28 +159,27 @@ export const bulletLineFeature: ThemeFeature = {
 
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     // 光标不动时，祖先项的文本变化也可能推移子项。排除自身写入的标记和样式。
-    const mutations = new MutationObserver((records) => {
-      if (
-        observedEditor &&
-        (!observedEditor.isConnected || records.some(({ target }) => observedEditor?.contains(target)))
-      )
-        schedule();
+    const mutations = watchMutations({
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['fold', 'data-subtype'],
+      onRecords(records) {
+        if (
+          observedEditor &&
+          (!observedEditor.isConnected || records.some(({ target }) => observedEditor?.contains(target)))
+        )
+          schedule();
+      },
     });
-    if (document.body) {
-      mutations.observe(document.body, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['fold', 'data-subtype'],
-      });
-    }
+    if (document.body) mutations.observe(document.body);
 
     disposables.add(addDisposableListener(document, 'selectionchange', schedule));
     disposables.add(addDisposableListener(window, 'resize', schedule));
     disposables.add(
       toDisposable(() => {
-        mutations.disconnect();
+        mutations.dispose();
         resize?.disconnect();
         if (frame) cancelAnimationFrame(frame);
         for (const el of active) el.removeAttribute(ACTIVE_ATTRIBUTE);

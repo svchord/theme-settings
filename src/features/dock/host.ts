@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../../dom';
+import { watchMutations } from '../../dom-mutation';
 import { toDisposable, type DisposableStore } from '../../lifecycle';
 import {
   captureDock,
@@ -70,11 +71,13 @@ interface Binding {
 }
 
 function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule: () => void): Binding {
-  const elObserver = new MutationObserver((records) => {
-    if (records.some((record) => record.type === 'childList' && record.target === el)) binding.syncChildren();
-    schedule();
+  const elObserver = watchMutations({
+    onRecords(records) {
+      if (records.some((record) => record.type === 'childList' && record.target === el)) binding.syncChildren();
+      schedule();
+    },
   });
-  const childObserver = new MutationObserver(schedule);
+  const childObserver = watchMutations({ attributes: true, attributeFilter: ['class'], onRecords: () => schedule() });
   const binding: Binding = {
     dock,
     el,
@@ -86,7 +89,7 @@ function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule
     syncChildren() {
       childObserver.disconnect();
       for (const child of Array.from(el.children)) {
-        childObserver.observe(child, { attributes: true, attributeFilter: ['class'] });
+        childObserver.observe(child);
       }
     },
     syncPadObserver() {
@@ -99,8 +102,8 @@ function createBinding(dock: Dock, el: HTMLElement, position: Position, schedule
       if (target) elObserver.observe(target, { attributes: true, attributeFilter: ['style'] });
     },
     dispose() {
-      elObserver.disconnect();
-      childObserver.disconnect();
+      elObserver.dispose();
+      childObserver.dispose();
       stopDock(el);
       el.classList.remove('layout__dock--resizing', 'layout__dock--pinning');
       delete el.dataset.tsDockFreeze;
@@ -306,9 +309,12 @@ export function watchDocks(disposables: DisposableStore): void {
 
   // 布局重建可能替换 #layouts 或其中的 dock 容器；只观察直接子节点，避免
   // 进入编辑器/日历面板的深层 DOM 变更。
-  const rootObserver = new MutationObserver(() => {
-    observeRoots();
-    schedule();
+  const rootObserver = watchMutations({
+    childList: true,
+    onRecords: () => {
+      observeRoots();
+      schedule();
+    },
   });
   let roots: Element[] = [];
   const observeRoots = (): void => {
@@ -317,7 +323,7 @@ export function watchDocks(disposables: DisposableStore): void {
     if (roots.length === next.length && roots.every((el, index) => el === next[index])) return;
     rootObserver.disconnect();
     roots = next;
-    for (const el of roots) rootObserver.observe(el, { childList: true });
+    for (const el of roots) rootObserver.observe(el);
   };
   observeRoots();
 
@@ -329,7 +335,7 @@ export function watchDocks(disposables: DisposableStore): void {
   disposables.add(
     toDisposable(() => {
       disposed = true;
-      rootObserver.disconnect();
+      rootObserver.dispose();
       resizeObserver?.disconnect();
       for (const binding of active.values()) binding.dispose();
       active.clear();

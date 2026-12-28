@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountSelect, selectFeature, type SelectHandle } from '@/features/select';
+import { mountMenuPopups } from '@/features/menu-popup';
 import { DisposableStore } from '@/lifecycle';
+import { flushMicrotasks, nextFrame } from '../helpers/dom';
 
 const disposables = new DisposableStore();
 const handles: SelectHandle[] = [];
@@ -13,11 +15,6 @@ function mountHandle(options: Parameters<typeof mountSelect>[0]) {
 
 function mountHost(options: Record<string, unknown> = {}) {
   selectFeature.mount({ root: document.documentElement, options, disposables });
-}
-
-async function waitForSync() {
-  await Promise.resolve();
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
 function key(target: Element, name: string, init: KeyboardEventInit = {}) {
@@ -71,6 +68,7 @@ describe('select component', () => {
     handle.trigger.click();
     const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
     expect(menu).not.toBeNull();
+    expect(menu.parentElement).toBe(document.body);
     expect(menu.style.getPropertyValue('--ts-select-menu-group-bg')).toBe('');
     expect(Array.from(menu.querySelectorAll('.theme-select-menu__group-label'), (el) => el.textContent)).toEqual([
       '跟随色相',
@@ -79,27 +77,42 @@ describe('select component', () => {
     const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="option"]'));
     expect(options.map((option) => option.dataset.value)).toEqual(['tonal-spot', 'expressive', 'gm3']);
     expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-    expect(document.activeElement).toBe(options[0]);
+    expect(handle.trigger.getAttribute('role')).toBe('combobox');
+    const ids = options.map((option) => option.id);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
 
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(options[1]);
-    key(document.activeElement!, 'End');
-    expect(document.activeElement).toBe(options[2]);
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(options[0]);
-    key(document.activeElement!, 'ArrowUp');
-    expect(document.activeElement).toBe(options[2]);
-    key(document.activeElement!, 'Home');
-    expect(document.activeElement).toBe(options[0]);
+    key(handle.trigger, 'ArrowDown');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[1]!.id);
+    expect(options[1]!.classList.contains('theme-select-menu__item--active')).toBe(true);
+    expect(options[0]!.classList.contains('theme-select-menu__item--active')).toBe(false);
+    expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    key(handle.trigger, 'End');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[2]!.id);
+    key(handle.trigger, 'ArrowDown');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
+    key(handle.trigger, 'ArrowUp');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[2]!.id);
+    key(handle.trigger, 'Home');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
 
-    key(document.activeElement!, 'Escape');
+    key(handle.trigger, 'Escape');
     expect(document.querySelector('.theme-select-menu')).toBeNull();
     expect(document.activeElement).toBe(handle.trigger);
     expect(handle.trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBeNull();
 
     handle.trigger.click();
     expect(document.querySelector('.theme-select-menu')).not.toBeNull();
-    key(document.activeElement!, 'Tab');
+    expect(document.activeElement).toBe(handle.trigger);
+    key(handle.trigger, 'Tab');
     expect(document.querySelector('.theme-select-menu')).toBeNull();
     expect(document.activeElement).toBe(nextButton);
 
@@ -123,12 +136,17 @@ describe('select component', () => {
     document.body.append(handle.trigger);
     const label = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__label')!;
     const value = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__value')!;
+    const arrow = handle.trigger.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
+    const arrowSvg = arrow.querySelector<SVGElement>('svg')!;
 
     expect(getComputedStyle(label).fontSize).toBe('11px');
     expect(getComputedStyle(label).lineHeight).toBe('16px');
     expect(getComputedStyle(value).fontSize).toBe('16px');
     expect(getComputedStyle(value).lineHeight).toBe('24px');
     expect(getComputedStyle(handle.trigger).minHeight).toBe('56px');
+    expect(getComputedStyle(handle.trigger).borderRadius).toBe('12px');
+    expect(getComputedStyle(arrow).width).toBe('24px');
+    expect(getComputedStyle(arrow).height).toBe('24px');
 
     document.body.className = 'body--windows';
     expect(getComputedStyle(label).fontSize).toBe('10px');
@@ -136,6 +154,11 @@ describe('select component', () => {
     expect(getComputedStyle(value).fontSize).toBe('13px');
     expect(getComputedStyle(value).lineHeight).toBe('20px');
     expect(getComputedStyle(handle.trigger).minHeight).toBe('50px');
+    expect(getComputedStyle(handle.trigger).borderRadius).toBe('8px');
+    expect(getComputedStyle(arrow).width).toBe('12px');
+    expect(getComputedStyle(arrow).height).toBe('7.4px');
+    expect(getComputedStyle(arrowSvg).width).toBe('12px');
+    expect(getComputedStyle(arrowSvg).height).toBe('7.4px');
   });
 
   it('菜单圆角以 select 为基准分档：未选中 < 选中 < 菜单，桌面与移动端各一档', () => {
@@ -244,9 +267,13 @@ describe('select component', () => {
     expect(menu.style.getPropertyValue('--ts-select-menu-selected-bg')).toBe('#ffd8e4');
     const disabledOption = menu.querySelector<HTMLButtonElement>('[data-value="b"]')!;
     expect(disabledOption.disabled).toBe(true);
-    // 禁用项不能通过方向键聚焦，也不能触发选择。
-    key(document.activeElement!, 'ArrowDown');
-    expect(document.activeElement).toBe(menu.querySelector('[data-value="a"]'));
+    // 禁用项不能通过方向键高亮，也不能触发选择。
+    expect(document.activeElement).toBe(handle.trigger);
+    key(handle.trigger, 'ArrowDown');
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(
+      menu.querySelector<HTMLButtonElement>('[data-value="a"]')!.id
+    );
     disabledOption.click();
     expect(changes).toEqual([]);
 
@@ -266,6 +293,76 @@ describe('select component', () => {
     handle.trigger.click();
     expect(Array.from(document.querySelectorAll('[role="option"]'), (el) => el.textContent)).toEqual(['C']);
   });
+
+  it('菜单打开时 Enter 与 Space 各只触发一次选择并归还焦点', () => {
+    const changes: string[] = [];
+    const handle = mountHandle({
+      value: 'a',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+        { value: 'c', label: 'C' },
+      ],
+      onChange: (next) => changes.push(next),
+    });
+    document.body.append(handle.trigger);
+
+    handle.trigger.click();
+    const options = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-select-menu [role="option"]'));
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
+
+    key(handle.trigger, 'ArrowDown');
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(options[1]!.id);
+    expect(key(handle.trigger, 'Enter')).toBe(false);
+    expect(changes).toEqual(['b']);
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+    expect(handle.trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBeNull();
+    expect(document.activeElement).toBe(handle.trigger);
+
+    handle.trigger.click();
+    const reopened = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-select-menu [role="option"]'));
+    key(handle.trigger, 'ArrowDown');
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(reopened[2]!.id);
+    expect(key(handle.trigger, ' ')).toBe(false);
+    expect(changes).toEqual(['b', 'c']);
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBeNull();
+    expect(document.activeElement).toBe(handle.trigger);
+  });
+
+  it('菜单项 pointerdown/mousedown 不抢焦点，pointerenter 同步 aria-activedescendant 但不画键盘高亮', () => {
+    const handle = mountHandle({
+      value: 'a',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+      onChange: vi.fn(),
+    });
+    document.body.append(handle.trigger);
+    handle.trigger.click();
+
+    const itemB = document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="b"]')!;
+    itemB.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+    expect(handle.trigger.getAttribute('aria-activedescendant')).toBe(itemB.id);
+    expect(itemB.classList.contains('theme-select-menu__item--active')).toBe(false);
+
+    const pointerDown = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+    itemB.dispatchEvent(pointerDown);
+    expect(pointerDown.defaultPrevented).toBe(true);
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    itemB.dispatchEvent(mouseDown);
+    expect(mouseDown.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(handle.trigger);
+    expect(document.querySelector('.theme-select-menu')).not.toBeNull();
+
+    itemB.click();
+    expect(handle.trigger.querySelector('.theme-select-trigger__value')?.textContent).toBe('B');
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+    expect(document.activeElement).toBe(handle.trigger);
+  });
 });
 
 describe('selectFeature（宿主 .b3-select 替换）', () => {
@@ -275,25 +372,38 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     vi.restoreAllMocks();
   });
 
-  it('替换单值 select，保留原生命令事件并同步选项、禁用、隐藏和程序化赋值', async () => {
+  it('替换单值 select，祖先事件委托只收一次冒泡 input/change，并同步禁用、隐藏和程序化赋值', async () => {
     document.body.innerHTML = `
-      <label class="b3-label">
-        <span class="b3-label__text">排序</span>
-        <select id="sort" class="b3-select fn__size200" aria-label="排序方式">
-          <optgroup label="常用">
-            <option value="viewed" selected>最近查看</option>
-            <option value="created">创建时间</option>
-          </optgroup>
-          <option value="updated">更新时间</option>
-        </select>
-      </label>
-      <select class="b3-select" multiple size="3"><option value="x">X</option></select>
-      <select class="other"><option value="o">O</option></select>
+      <div id="wrap">
+        <label class="b3-label">
+          <span class="b3-label__text">排序</span>
+          <select id="sort" class="b3-select fn__size200" aria-label="排序方式">
+            <optgroup label="常用">
+              <option value="viewed" selected>最近查看</option>
+              <option value="created">创建时间</option>
+            </optgroup>
+            <option value="updated">更新时间</option>
+          </select>
+        </label>
+        <div><select id="multi" class="b3-select" multiple><option value="x">X</option></select></div>
+        <div><select id="size-list" class="b3-select" size="3"><option value="s">S</option></select></div>
+        <select class="other"><option value="o">O</option></select>
+      </div>
     `;
+    const wrap = document.getElementById('wrap')!;
     const select = document.querySelector<HTMLSelectElement>('#sort')!;
-    const events: string[] = [];
-    select.addEventListener('input', () => events.push('input'));
-    select.addEventListener('change', () => events.push('change'));
+    const multi = document.getElementById('multi') as HTMLSelectElement;
+    const sizeList = document.getElementById('size-list') as HTMLSelectElement;
+    const events: Array<{ type: string; target: EventTarget | null; value: string }> = [];
+    for (const type of ['input', 'change']) {
+      wrap.addEventListener(type, (event) => {
+        events.push({
+          type: event.type,
+          target: event.target,
+          value: (event.target as HTMLSelectElement).value,
+        });
+      });
+    }
     mountHost();
 
     const trigger = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
@@ -304,7 +414,17 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(trigger.className).not.toContain('b3-select');
     expect(trigger.getAttribute('aria-label')).toBe('排序方式');
     expect(trigger.textContent).toBe('最近查看');
-    // 多选和无关 select 保持宿主原生。
+
+    // multiple 与单选 size>1 拆成两个独立样本：均不增强且未隐藏
+    expect(multi.multiple).toBe(true);
+    expect(sizeList.multiple).toBe(false);
+    expect(sizeList.size).toBeGreaterThan(1);
+    for (const skipped of [multi, sizeList]) {
+      expect(skipped.classList.contains('theme-select-native')).toBe(false);
+      expect(skipped.hidden).toBe(false);
+      expect(getComputedStyle(skipped).display).not.toBe('none');
+      expect(skipped.parentElement!.querySelector('.theme-select-trigger')).toBeNull();
+    }
     expect(document.querySelectorAll('.theme-select-trigger')).toHaveLength(1);
 
     trigger.click();
@@ -313,27 +433,32 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     ]);
     document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="updated"]')!.click();
     expect(select.value).toBe('updated');
-    expect(events).toEqual(['input', 'change']);
+    expect(events.map((e) => e.type)).toEqual(['input', 'change']);
+    expect(events.every((e) => e.target === select)).toBe(true);
+    expect(events.map((e) => e.value)).toEqual(['updated', 'updated']);
     expect(trigger.textContent).toBe('更新时间');
 
     select.append(new Option('最新修改', 'latest'));
-    await waitForSync();
+    await flushMicrotasks();
     trigger.click();
     expect(document.querySelector('.theme-select-menu [data-value="latest"]')).not.toBeNull();
     document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="latest"]')!.click();
     expect(select.value).toBe('latest');
+    expect(events.map((e) => e.type)).toEqual(['input', 'change', 'input', 'change']);
+    expect(events.every((e) => e.target === select)).toBe(true);
+    expect(events.map((e) => e.value)).toEqual(['updated', 'updated', 'latest', 'latest']);
     expect(trigger.textContent).toBe('最新修改');
 
     select.disabled = true;
-    await waitForSync();
+    await flushMicrotasks();
     expect(trigger.disabled).toBe(true);
     select.disabled = false;
     select.classList.add('fn__none');
-    await waitForSync();
+    await flushMicrotasks();
     expect(trigger.hidden).toBe(true);
     expect(trigger.classList.contains('fn__none')).toBe(true);
     select.classList.remove('fn__none');
-    await waitForSync();
+    await flushMicrotasks();
     expect(trigger.hidden).toBe(false);
 
     // 宿主直接写 value 不派发事件时，打开前同步当前值。
@@ -342,8 +467,10 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(trigger.textContent).toBe('创建时间');
     const selected = document.querySelector<HTMLButtonElement>('.theme-select-menu [aria-selected="true"]');
     expect(selected?.dataset.value).toBe('created');
-    expect(document.activeElement).toBe(selected);
-    key(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-activedescendant')).toBe(selected?.id);
+    key(trigger, 'Escape');
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
 
     disposables.clear();
     expect(select.classList.contains('theme-select-native')).toBe(false);
@@ -356,9 +483,10 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     mountHost();
     const select = document.createElement('select');
     select.className = 'b3-select fn__block';
-    select.innerHTML = '<option value="a">A</option><option value="b" disabled>B</option>';
+    select.innerHTML =
+      '<option value="a">A</option><option value="b" disabled>B</option><option value="c" hidden>隐藏项</option>';
     document.body.append(select);
-    await waitForSync();
+    await flushMicrotasks();
 
     const trigger = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
     expect(trigger).not.toBeNull();
@@ -369,6 +497,8 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
       ['a', false],
       ['b', true],
     ]);
+    expect(document.querySelector('.theme-select-menu [data-value="c"]')).toBeNull();
+    expect(document.querySelector('.theme-select-menu')?.textContent).not.toContain('隐藏项');
 
     // 点击外部关闭菜单且不改值。
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -386,7 +516,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     const input = document.querySelector<HTMLInputElement>('#font')!;
     const host = input.parentElement!;
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     const wrapper = input.parentElement!;
     expect(wrapper.classList.contains('theme-select-host-field')).toBe(true);
@@ -473,7 +603,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
       filter.focus();
     });
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     const wrapper = input.parentElement!;
     expect(wrapper.parentElement).toBe(host);
@@ -483,7 +613,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(input.getAttribute('aria-expanded')).toBe('false');
 
     input.click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
@@ -500,7 +630,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     // 菜单已开时再点触发字段：不触发宿主二次 toggle，光标移到末尾并保持菜单打开。
     input.setSelectionRange(0, 0);
     input.click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
     expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
@@ -525,7 +655,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     // 已有筛选词时再次点击触发字段，也要把光标移到末尾且不重开宿主菜单。
     input.setSelectionRange(1, 1);
     input.click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe(`${prefix}sego`);
     expect(input.selectionStart).toBe(input.value.length);
     expect(input.selectionEnd).toBe(input.value.length);
@@ -547,7 +677,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(filterQueries.at(-1)).toBe('');
 
     clickKey(input, 'Escape');
-    await waitForSync();
+    await flushMicrotasks();
     expect(filterKeys.at(-1)).toBe('Escape');
     expect(input.getAttribute('aria-expanded')).toBe('false');
     expect(input.value).toBe('Segoe UI');
@@ -690,7 +820,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     typeInto(input, 'JetBrains Mono, Sans');
     expect(document.querySelector<HTMLInputElement>('[data-type="font-search"]')!.value).toBe('Sans');
     document.querySelector('.b3-menu')!.remove();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('JetBrains Mono');
     expect(input.placeholder).toBe('');
     expect(input.getAttribute('aria-expanded')).toBe('false');
@@ -730,11 +860,11 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
       filter.focus();
     });
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     input.focus();
     typeInto(input, 'arial');
-    await waitForSync();
+    await flushMicrotasks();
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(input.value).toBe('arial');
@@ -743,7 +873,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(menu.querySelector<HTMLInputElement>('[data-type="font-family-search"]')!.value).toBe('arial');
 
     clickKey(input, 'Escape');
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('HarmonyOS Sans SC');
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
   });
@@ -786,7 +916,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
       filter.focus();
     });
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     let scrollLeft = 0;
     Object.defineProperty(input, 'scrollWidth', { configurable: true, value: 420 });
@@ -799,7 +929,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     });
 
     input.click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, ');
     expect(input.selectionStart).toBe(input.value.length);
     expect(input.selectionEnd).toBe(input.value.length);
@@ -938,21 +1068,21 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     const rows = Array.from(menu.querySelectorAll<HTMLElement>('.b3-list-item'));
 
     rows[2].click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('HarmonyOS Sans SC, Segoe UI, Arial, ');
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
 
     rows[0].click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('Segoe UI, Arial, ');
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
 
     clickKey(input, 'ArrowDown');
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.querySelector('.b3-list-item--focus')?.textContent).toBe('HarmonyOS Sans SC');
 
     typeInto(input, 'Segoe UI, Aria');
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.querySelector('.b3-list-item--focus')).toBeNull();
     expect(menu.querySelector('.b3-list-item:not(.fn__none)')?.textContent).toBe('Arial');
   });
@@ -970,7 +1100,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     mountHost();
     filter.focus();
     typeInto(filter, '宋体');
-    await waitForSync();
+    await flushMicrotasks();
     expect(document.activeElement).toBe(filter);
     expect(filter.value).toBe('宋体');
     expect(trigger.value).toBe('Mono');
@@ -995,14 +1125,13 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
       `;
     });
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     input.focus();
     expect(input.selectionStart).toBe('HarmonyOS Sans SC'.length);
     expect(input.selectionEnd).toBe('HarmonyOS Sans SC'.length);
     input.click();
-    await waitForSync();
-    await waitForSync();
+    await flushMicrotasks();
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-expanded')).toBe('true');
     expect(input.value).toBe('HarmonyOS Sans SC, ');
@@ -1014,7 +1143,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(filter.value).toBe('sans');
 
     menu.classList.add('fn__none');
-    await waitForSync();
+    await flushMicrotasks();
     expect(input.value).toBe('HarmonyOS Sans SC');
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
   });
@@ -1049,7 +1178,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     };
     input.addEventListener('click', openMenu);
     mountHost();
-    await waitForSync();
+    await flushMicrotasks();
 
     const wrapper = input.parentElement!;
     const arrow = wrapper.querySelector<HTMLElement>('.theme-select-trigger__arrow')!;
@@ -1076,24 +1205,24 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     };
 
     input.click();
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
 
     clickArrow();
     expect(filterKeys).toEqual(['Escape']);
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
     expect(input.getAttribute('aria-expanded')).toBe('false');
 
     clickArrow();
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
 
     clickText();
-    await waitForSync();
+    await flushMicrotasks();
     expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
 
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await nextFrame();
     expect(menu.classList.contains('theme-select-host-menu--ready')).toBe(true);
     const rows = Array.from(menu.querySelectorAll<HTMLElement>('.b3-list-item'));
     const checked = rows.find((row) => row.querySelector('.b3-menu__checked'))!;
@@ -1110,7 +1239,7 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     // 宿主勾选/取消时会增删自己的 .b3-menu__checked；前导槽与图标随状态反向切换。
     checked.querySelector('.b3-menu__checked')!.remove();
     unchecked.insertAdjacentHTML('beforeend', '<svg class="b3-menu__checked"></svg>');
-    await waitForSync();
+    await flushMicrotasks();
     expect(checkSlot(checked)).toBe('0px');
     expect(checkSlot(unchecked)).toBe('28px');
 
@@ -1120,5 +1249,502 @@ describe('selectFeature（宿主 .b3-select 替换）', () => {
     expect(getComputedStyle(checked).paddingTop).toBe('8px');
     expect(getComputedStyle(unchecked).paddingTop).toBe('8px');
     document.body.className = '';
+  });
+
+  it('菜单打开期间 tab 容器始终持有 activeElement，focusout 与 pointerup 不导致菜单关闭', async () => {
+    document.body.innerHTML = `
+      <div class="config__tab-container">
+        <label><select id="m1" class="b3-select">
+          <option value="a" selected>A</option>
+          <option value="b">B</option>
+        </select></label>
+      </div>`;
+    const tab = document.querySelector<HTMLElement>('.config__tab-container')!;
+    mountHost();
+
+    const trigger = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
+    trigger.click();
+    expect(document.querySelector('.theme-select-menu')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(tab.contains(document.activeElement)).toBe(true);
+
+    document.activeElement!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    document.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    await flushMicrotasks();
+
+    expect(document.querySelector('.theme-select-menu')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(tab.contains(document.activeElement)).toBe(true);
+  });
+
+  it('宿主 innerHTML 重挂载 tab 时按 id 迁移 handle：菜单不关、trigger 复用且事件绑定到新 select', async () => {
+    const tabHtml = (modeSelected: string) => `
+      <select id="mode" class="b3-select">
+        <option value="a" ${modeSelected === 'a' ? 'selected' : ''}>模式 A</option>
+        <option value="b" ${modeSelected === 'b' ? 'selected' : ''}>模式 B</option>
+      </select>
+      <select id="other" class="b3-select">
+        <option value="x" selected>X</option>
+        <option value="y">Y</option>
+      </select>`;
+    document.body.innerHTML = `<div class="config__tab-container" id="tab">${tabHtml('a')}</div>`;
+    const tab = document.querySelector<HTMLElement>('#tab')!;
+    mountHost();
+
+    const initialMode = tab.querySelector<HTMLSelectElement>('#mode')!;
+    const triggerNode = initialMode.nextElementSibling as HTMLButtonElement;
+    expect(triggerNode.matches('.theme-select-trigger')).toBe(true);
+    triggerNode.click();
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    const menuId = menu.id;
+    expect(menuId).toBeTruthy();
+
+    tab.innerHTML = tabHtml('a');
+    await flushMicrotasks();
+
+    const openMenu = document.querySelector<HTMLElement>('.theme-select-menu');
+    expect(openMenu).toBe(menu);
+    expect(menu.isConnected).toBe(true);
+    expect(menu.id).toBe(menuId);
+    expect(document.querySelectorAll('.theme-select-trigger')).toHaveLength(2);
+    const newMode = tab.querySelector<HTMLSelectElement>('#mode')!;
+    const newOther = tab.querySelector<HTMLSelectElement>('#other')!;
+    expect(newMode).not.toBe(initialMode);
+    expect(triggerNode.previousElementSibling).toBe(newMode);
+    expect(newMode.nextElementSibling).toBe(triggerNode);
+    expect(newMode.classList.contains('theme-select-native')).toBe(true);
+    expect(document.activeElement).toBe(triggerNode);
+    expect(tab.contains(document.activeElement)).toBe(true);
+    expect(newOther.nextElementSibling?.matches('.theme-select-trigger')).toBe(true);
+    expect(newOther.nextElementSibling).not.toBe(triggerNode);
+
+    const changeSpy = vi.fn();
+    newMode.addEventListener('change', changeSpy);
+    document.querySelector<HTMLButtonElement>('.theme-select-menu [data-value="b"]')!.click();
+    expect(newMode.value).toBe('b');
+    expect(changeSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+    expect(document.activeElement).toBe(triggerNode);
+  });
+
+  it('同 id 重挂选中值改变：同一菜单节点与 trigger 复用，文案/ARIA/活动项同步且事件只归属新 select', async () => {
+    const tabHtml = (selected: string) => `
+      <select id="mode" class="b3-select">
+        <option value="a" ${selected === 'a' ? 'selected' : ''}>模式 A</option>
+        <option value="b" ${selected === 'b' ? 'selected' : ''}>模式 B</option>
+      </select>`;
+    document.body.innerHTML = `<div class="config__tab-container" id="tab">${tabHtml('a')}</div>`;
+    const tab = document.querySelector<HTMLElement>('#tab')!;
+    mountHost();
+
+    const oldSelect = tab.querySelector<HTMLSelectElement>('#mode')!;
+    const triggerNode = oldSelect.nextElementSibling as HTMLButtonElement;
+    triggerNode.click();
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    expect(triggerNode.textContent).toBe('模式 A');
+
+    tab.innerHTML = tabHtml('b');
+    await flushMicrotasks();
+
+    const newMode = tab.querySelector<HTMLSelectElement>('#mode')!;
+    expect(newMode).not.toBe(oldSelect);
+    expect(newMode.value).toBe('b');
+    expect(newMode.nextElementSibling).toBe(triggerNode);
+    expect(triggerNode.previousElementSibling).toBe(newMode);
+    expect(triggerNode.textContent).toBe('模式 B');
+    expect(document.querySelector('.theme-select-menu')).toBe(menu);
+    expect(menu.isConnected).toBe(true);
+    expect(triggerNode.getAttribute('aria-expanded')).toBe('true');
+    const controls = triggerNode.getAttribute('aria-controls')!;
+    expect(controls).toBe(menu.id);
+    expect(document.getElementById(controls)).toBe(menu);
+
+    const activeDesc = triggerNode.getAttribute('aria-activedescendant')!;
+    const activeEl = document.getElementById(activeDesc);
+    expect(activeEl && menu.contains(activeEl)).toBe(true);
+    expect(activeEl?.dataset.value).toBe('b');
+    expect(activeEl?.getAttribute('aria-selected')).toBe('true');
+    expect(menu.querySelector('[data-value="a"]')?.getAttribute('aria-selected')).toBe('false');
+
+    const newChange = vi.fn();
+    const oldChange = vi.fn();
+    newMode.addEventListener('change', newChange);
+    oldSelect.addEventListener('change', oldChange);
+    key(triggerNode, 'ArrowUp');
+    key(triggerNode, 'Enter');
+    expect(newMode.value).toBe('a');
+    expect(triggerNode.textContent).toBe('模式 A');
+    expect(newChange).toHaveBeenCalledTimes(1);
+    expect(oldChange).not.toHaveBeenCalled();
+
+    oldSelect.value = 'b';
+    oldSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks();
+    expect(triggerNode.textContent).toBe('模式 A');
+  });
+
+  it('菜单开着时移除 select 且无替代节点：销毁 trigger 并关闭菜单', async () => {
+    document.body.innerHTML =
+      '<select id="solo" class="b3-select"><option value="a">A</option><option value="b">B</option></select>';
+    const select = document.querySelector<HTMLSelectElement>('#solo')!;
+    mountHost();
+
+    const trigger = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
+    trigger.click();
+    expect(document.querySelector('.theme-select-menu')).not.toBeNull();
+
+    select.remove();
+    await flushMicrotasks();
+
+    expect(document.querySelector('.theme-select-trigger')).toBeNull();
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+  });
+
+  it('错位修复保留插入节点位置并恢复焦点；外部主动聚焦其它控件不抢焦点且重绑时同样不抢', async () => {
+    document.body.innerHTML =
+      '<div id="tab"><select id="s" class="b3-select"><option value="a">A</option><option value="b">B</option></select></div>' +
+      '<input id="other" type="text">';
+    mountHost();
+    const select = document.getElementById('s') as HTMLSelectElement;
+    const trigger = select.nextElementSibling as HTMLButtonElement;
+    trigger.click();
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    expect(document.activeElement).toBe(trigger);
+
+    const inserted = document.createElement('span');
+    select.after(inserted);
+    await flushMicrotasks();
+    expect(select.nextElementSibling).toBe(trigger);
+    expect(trigger.previousElementSibling).toBe(select);
+    expect(trigger.nextElementSibling).toBe(inserted);
+    expect(document.querySelector('.theme-select-menu')).toBe(menu);
+    expect(document.activeElement).toBe(trigger);
+
+    const other = document.getElementById('other') as HTMLInputElement;
+    other.focus();
+    select.after(document.createElement('i'));
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(other);
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+
+    trigger.click();
+    expect(document.querySelector('.theme-select-menu')).not.toBeNull();
+    document.getElementById('tab')!.innerHTML =
+      '<select id="s" class="b3-select"><option value="a">A</option><option value="b">B</option></select>';
+    other.focus();
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(other);
+    expect(document.querySelector('.theme-select-menu')).toBeNull();
+  });
+
+  it('wrapMenuInput 已 attach 到可见字体菜单后，无关 childList 重扫不重复 attach 重置光标', async () => {
+    document.body.innerHTML = `
+      <div class="config-item" data-font-config-key="globalFontFamilies">
+        <input id="font-idem" class="b3-select fn__flex-center" data-menu="true" readonly value="HarmonyOS Sans SC">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none" data-name="appearanceFontFamily-globalFontFamilies"></div>
+      <div id="side"></div>`;
+    const input = document.querySelector<HTMLInputElement>('#font-idem')!;
+    const menu = document.querySelector<HTMLElement>('#commonMenu')!;
+    const side = document.querySelector<HTMLElement>('#side')!;
+    input.addEventListener('click', () => {
+      input.setAttribute('aria-expanded', 'true');
+      menu.classList.remove('fn__none');
+      menu.innerHTML = `
+        <div class="b3-menu__filter"><input data-type="font-search"></div>
+        <div class="b3-list"><div class="b3-list-item">HarmonyOS Sans SC</div></div>`;
+      menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!.focus();
+    });
+    mountHost();
+    await flushMicrotasks();
+
+    input.click();
+    await flushMicrotasks();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(input);
+
+    input.setSelectionRange(1, 1);
+    const focusSpy = vi.spyOn(input, 'focus');
+    for (let round = 0; round < 3; round++) {
+      const extra = document.createElement('select');
+      extra.className = 'b3-select';
+      extra.append(new Option('临时', 'tmp'));
+      side.append(extra);
+      await flushMicrotasks();
+      extra.remove();
+      await flushMicrotasks();
+    }
+
+    expect(document.querySelectorAll('.theme-select-host-field')).toHaveLength(1);
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(input.selectionStart).toBe(1);
+    expect(input.selectionEnd).toBe(1);
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('无关变更不重扫，外部新增 select 最多一轮根级候选扫描且实际增强成功并收敛', async () => {
+    document.body.innerHTML = '<select id="self-a" class="b3-select"><option>A</option></select>';
+    const root = document.documentElement;
+    const querySpy = vi.spyOn(root, 'querySelectorAll');
+    const candidateScans = () => querySpy.mock.calls.filter(([q]) => q === 'select.b3-select').length;
+    mountHost();
+    querySpy.mockClear();
+
+    await flushMicrotasks();
+    expect(querySpy).not.toHaveBeenCalled();
+
+    const unrelated = document.createElement('div');
+    document.body.append(unrelated);
+    unrelated.remove();
+    await flushMicrotasks();
+    expect(candidateScans()).toBe(0);
+    expect(querySpy).not.toHaveBeenCalled();
+
+    const extra = document.createElement('select');
+    extra.className = 'b3-select';
+    extra.append(new Option('B', 'b'));
+    document.body.append(extra);
+    await flushMicrotasks();
+    expect(candidateScans()).toBeLessThanOrEqual(1);
+    expect(extra.nextElementSibling?.matches('.theme-select-trigger')).toBe(true);
+    expect(extra.classList.contains('theme-select-native')).toBe(true);
+
+    querySpy.mockClear();
+    await flushMicrotasks();
+    expect(querySpy).not.toHaveBeenCalled();
+  });
+
+  it('同一任务先改旧 select 属性再 innerHTML 同 id 重挂：局部回调不提前销毁打开中的菜单', async () => {
+    const html = (value: string) => `
+      <select id="race" class="b3-select">
+        <option value="a" ${value === 'a' ? 'selected' : ''}>A</option>
+        <option value="b" ${value === 'b' ? 'selected' : ''}>B</option>
+      </select>`;
+    document.body.innerHTML = `<div id="tab">${html('a')}</div>`;
+    const tab = document.getElementById('tab')!;
+    mountHost();
+
+    const oldSelect = document.getElementById('race') as HTMLSelectElement;
+    const trigger = oldSelect.nextElementSibling as HTMLButtonElement;
+    const oldChange = vi.fn();
+    oldSelect.addEventListener('change', oldChange);
+    trigger.click();
+    const menu = document.querySelector<HTMLElement>('.theme-select-menu')!;
+    expect(menu.id).toBeTruthy();
+
+    oldSelect.title = 'changed-before-replace';
+    tab.innerHTML = html('b');
+    await flushMicrotasks();
+
+    const nextSelect = document.getElementById('race') as HTMLSelectElement;
+    expect(nextSelect).not.toBe(oldSelect);
+    expect(nextSelect.nextElementSibling).toBe(trigger);
+    expect(document.querySelector<HTMLElement>('.theme-select-menu')).toBe(menu);
+    expect(menu.isConnected).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.textContent).toBe('B');
+    expect(oldSelect.classList.contains('theme-select-native')).toBe(false);
+
+    const newChange = vi.fn();
+    nextSelect.addEventListener('change', newChange);
+    key(trigger, 'ArrowDown');
+    key(trigger, 'Enter');
+    expect(nextSelect.value).toBe('a');
+    expect(newChange).toHaveBeenCalledTimes(1);
+    expect(oldChange).not.toHaveBeenCalled();
+  });
+
+  it('字体菜单隐藏后复用同一 filter DOM：focusin 或根级重扫均可重连并返回 trigger 焦点', async () => {
+    document.body.innerHTML = `
+      <div class="config-item" data-font-config-key="editor.fontFamilies">
+        <input id="editor.fontFamilies" class="b3-select fn__flex-center" data-menu="true" readonly value="HarmonyOS Sans SC">
+      </div>
+      <div id="commonMenu" class="b3-menu fn__none" data-name="appearanceFontFamily-editor.fontFamilies">
+        <div class="b3-menu__filter"><input data-type="font-search"></div><div class="b3-list"></div>
+      </div>`;
+    const input = document.getElementById('editor.fontFamilies') as HTMLInputElement;
+    const menu = document.getElementById('commonMenu')!;
+    const filterNode = menu.querySelector<HTMLInputElement>('[data-type="font-search"]')!;
+    mountHost();
+    await flushMicrotasks();
+
+    input.setAttribute('aria-expanded', 'true');
+    menu.classList.remove('fn__none');
+    filterNode.focus();
+    expect(document.activeElement).toBe(input);
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(input.value).toBe('HarmonyOS Sans SC, ');
+
+    input.setAttribute('aria-expanded', 'false');
+    menu.classList.add('fn__none');
+    await flushMicrotasks();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
+    expect(input.value).toBe('HarmonyOS Sans SC');
+
+    // 第一次重开：filter 元素完全复用，通过 focusin 重连并把焦点还给 trigger
+    input.setAttribute('aria-expanded', 'true');
+    menu.classList.remove('fn__none');
+    filterNode.focus();
+    expect(document.activeElement).toBe(input);
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(menu.querySelector('[data-type="font-search"]')).toBe(filterNode);
+
+    // 第二次重开：不触发 focusin，由根级重扫发现可见菜单并自动重连
+    input.setAttribute('aria-expanded', 'false');
+    menu.classList.add('fn__none');
+    await flushMicrotasks();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(false);
+
+    input.setAttribute('aria-expanded', 'true');
+    menu.classList.remove('fn__none');
+    // 根级 watcher 只响应相关选择器节点：用一个临时 select 触发一次真实根级重扫
+    const triggerRescan = document.createElement('select');
+    triggerRescan.className = 'b3-select';
+    triggerRescan.append(new Option('临时', 'tmp'));
+    document.body.append(triggerRescan);
+    await flushMicrotasks();
+    triggerRescan.remove();
+    await flushMicrotasks();
+    expect(menu.classList.contains('theme-select-host-menu')).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(menu.querySelector('[data-type="font-search"]')).toBe(filterNode);
+  });
+
+  it('快速重开叠加退场克隆：aria-controls 与 aria-activedescendant 在整份文档唯一且指向当前菜单', async () => {
+    disposables.add(mountMenuPopups());
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 240, 200));
+    document.body.innerHTML =
+      '<select id="fast" class="b3-select"><option value="a" selected>A</option><option value="b">B</option></select>';
+    mountHost();
+    const trigger = document.querySelector<HTMLButtonElement>('.theme-select-trigger')!;
+
+    for (let cycle = 0; cycle < 3; cycle++) {
+      trigger.click();
+      const opened = document.querySelector<HTMLElement>('.theme-select-menu:not([data-theme-menu-clone])')!;
+      trigger.click();
+      expect(opened.isConnected).toBe(false);
+
+      const clone = document.querySelector<HTMLElement>('[data-theme-menu-clone]')!;
+      expect(clone).toBeTruthy();
+      expect(clone.isConnected).toBe(true);
+
+      trigger.click();
+      const current = document.querySelector<HTMLElement>('.theme-select-menu:not([data-theme-menu-clone])')!;
+      expect(current).toBeTruthy();
+      expect(current.isConnected).toBe(true);
+      expect(clone.isConnected).toBe(true);
+
+      const controls = trigger.getAttribute('aria-controls')!;
+      expect(controls).toBeTruthy();
+      expect(controls).toBe(current.id);
+      const controlsMatches = document.querySelectorAll(`[id="${CSS.escape(controls)}"]`);
+      expect(controlsMatches).toHaveLength(1);
+      expect(controlsMatches[0]).toBe(current);
+      expect(document.getElementById(controls)).toBe(current);
+
+      const desc = trigger.getAttribute('aria-activedescendant')!;
+      expect(desc).toBeTruthy();
+      const descMatches = document.querySelectorAll(`[id="${CSS.escape(desc)}"]`);
+      expect(descMatches).toHaveLength(1);
+      expect(document.getElementById(desc)).toBe(descMatches[0]);
+      expect(current.contains(descMatches[0]!)).toBe(true);
+      expect(descMatches[0]!.getAttribute('role')).toBe('option');
+
+      if (cycle < 2) trigger.click();
+    }
+
+    disposables.clear();
+    expect(document.querySelectorAll('.theme-select-menu, [data-theme-menu-clone]')).toHaveLength(0);
+  });
+
+  it('36 个同 id select 批量重建复用原 trigger、observe 线性有界，重绑后新节点变化实时同步且旧节点失效', async () => {
+    const buildHtml = () =>
+      Array.from(
+        { length: 36 },
+        (_, i) =>
+          `<select id="batch-${i}" class="b3-select"><option value="a">A</option><option value="b">B</option></select>`
+      ).join('');
+    document.body.innerHTML = `<div id="batch">${buildHtml()}</div>`;
+    const batch = document.getElementById('batch')!;
+    mountHost();
+
+    const oldSelects = Array.from({ length: 36 }, (_, i) => document.getElementById(`batch-${i}`) as HTMLSelectElement);
+    const oldTriggers = Array.from(
+      { length: 36 },
+      (_, i) => document.getElementById(`batch-${i}`)!.nextElementSibling as HTMLButtonElement
+    );
+    expect(new Set(oldTriggers).size).toBe(36);
+
+    const observeSpy = vi.spyOn(MutationObserver.prototype, 'observe');
+    batch.innerHTML = buildHtml();
+    await flushMicrotasks();
+
+    expect(observeSpy.mock.calls.length).toBeLessThanOrEqual(36);
+    const newSelects = Array.from({ length: 36 }, (_, i) => document.getElementById(`batch-${i}`) as HTMLSelectElement);
+    for (let i = 0; i < 36; i++) {
+      expect(newSelects[i]!.nextElementSibling).toBe(oldTriggers[i]);
+      expect(newSelects[i]!.classList.contains('theme-select-native')).toBe(true);
+    }
+
+    for (const select of newSelects) select.disabled = true;
+    await flushMicrotasks();
+    for (const trigger of oldTriggers) expect(trigger.disabled).toBe(true);
+
+    for (let i = 0; i < 36; i += 2) newSelects[i]!.disabled = false;
+    newSelects[0]!.querySelector('option')!.textContent = '新节点标签';
+    await flushMicrotasks();
+    for (let i = 0; i < 36; i++) {
+      expect(oldTriggers[i]!.disabled).toBe(i % 2 === 1);
+    }
+    expect(oldTriggers[0]!.textContent).toContain('新节点标签');
+
+    for (const select of oldSelects) {
+      select.disabled = false;
+      select.options[0]!.textContent = '旧节点残留标签';
+      select.value = 'b';
+    }
+    oldSelects[0]!.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushMicrotasks();
+    for (let i = 0; i < 36; i++) {
+      expect(oldTriggers[i]!.disabled).toBe(i % 2 === 1);
+      expect(newSelects[i]!.disabled).toBe(i % 2 === 1);
+    }
+    expect(oldTriggers[0]!.textContent).toBe('新节点标签');
+
+    observeSpy.mockClear();
+    disposables.clear();
+    expect(document.querySelectorAll('.theme-select-trigger')).toHaveLength(0);
+    expect(batch.querySelectorAll('.theme-select-native')).toHaveLength(0);
+    expect(observeSpy).not.toHaveBeenCalled();
+  });
+
+  it('重复歧义 id 场景旧 handle 不绑定任一候选，原 trigger 断开且两个新 trigger 各自相邻', async () => {
+    document.body.innerHTML =
+      '<div id="amb"><select id="dup" class="b3-select"><option value="a">A</option></select></div>';
+    const amb = document.getElementById('amb')!;
+    mountHost();
+    const originalTrigger = amb.querySelector<HTMLElement>('.theme-select-trigger')!;
+    expect(originalTrigger).toBeTruthy();
+    expect(originalTrigger.isConnected).toBe(true);
+
+    amb.innerHTML =
+      '<select id="dup" class="b3-select" data-k="1"><option value="a">A</option></select>' +
+      '<select id="dup" class="b3-select" data-k="2"><option value="a">A</option></select>';
+    await flushMicrotasks();
+
+    const triggers = amb.querySelectorAll<HTMLElement>('.theme-select-trigger');
+    expect(triggers).toHaveLength(2);
+    expect(triggers[0]).not.toBe(originalTrigger);
+    expect(triggers[1]).not.toBe(originalTrigger);
+    expect(originalTrigger.isConnected).toBe(false);
+
+    const first = amb.querySelector<HTMLSelectElement>('[data-k="1"]')!;
+    const second = amb.querySelector<HTMLSelectElement>('[data-k="2"]')!;
+    expect(first.nextElementSibling).toBe(triggers[0]);
+    expect(second.nextElementSibling).toBe(triggers[1]);
+    expect(first.classList.contains('theme-select-native')).toBe(true);
+    expect(second.classList.contains('theme-select-native')).toBe(true);
   });
 });

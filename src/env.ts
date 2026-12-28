@@ -1,4 +1,5 @@
 import type { SettingValues } from './config/types';
+import { watchMutations } from './dom-mutation';
 
 // 宿主环境只参与条件求值，用独立前缀避免混入用户设置。
 export const ENV_PREFIX = 'env.';
@@ -47,13 +48,15 @@ export function readEnv(): SettingValues {
 export function watchEnv(onChange: (env: SettingValues) => void): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};
   let previous = readEnv();
-  const observer = new MutationObserver(() => {
-    const next = readEnv();
-    if (Object.keys(previous).every((key) => next[key] === previous[key])) return;
-    previous = next;
-    onChange(next);
+  const observer = watchMutations({
+    onRecords() {
+      const next = readEnv();
+      if (Object.keys(previous).every((key) => next[key] === previous[key])) return;
+      previous = next;
+      onChange(next);
+    },
   });
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-mode'] });
-  return () => observer.disconnect();
+  return () => observer.dispose();
 }

@@ -1,3 +1,4 @@
+import { watchMutations } from '../dom-mutation';
 import { toDisposable } from '../lifecycle';
 import type { ThemeFeature } from './types';
 
@@ -48,9 +49,13 @@ export const layoutCornersFeature: ThemeFeature = {
     const panes = new Map<HTMLElement, HTMLElement[]>();
     let observed = new Set<Element>();
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    const layout = new MutationObserver((records) => {
-      if (records.some((record) => record.attributeName === 'class')) dirty = true;
-      schedule();
+    const layout = watchMutations({
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+      onRecords(records) {
+        if (records.some((record) => record.attributeName === 'class')) dirty = true;
+        schedule();
+      },
     });
 
     // 分屏交换位置时尺寸可能不变。只监听布局路径，编辑器内容和其他窗口的变化不影响四角。
@@ -74,7 +79,7 @@ export const layoutCornersFeature: ThemeFeature = {
       }
       for (const el of next) {
         if (!observed.has(el)) resize?.observe(el);
-        layout.observe(el, { attributeFilter: ['class', 'style'] });
+        layout.observe(el);
       }
       observed = next;
     }
@@ -95,29 +100,33 @@ export const layoutCornersFeature: ThemeFeature = {
       (observed.has(node) ||
         node.matches('.layout__center, .layout-tab-container') ||
         node.querySelector('.layout__center, .layout-tab-container'));
-    const structure = new MutationObserver((records) => {
-      if (dirty) return;
-      for (const record of records) {
-        if (!(record.target instanceof Element) || record.target.closest(CONTAINER)) continue;
-        if (
-          observed.has(record.target) ||
-          Array.from(record.addedNodes).some(containsLayout) ||
-          Array.from(record.removedNodes).some(containsLayout)
-        ) {
-          dirty = true;
-          schedule();
-          return;
+    const structure = watchMutations({
+      childList: true,
+      subtree: true,
+      onRecords(records) {
+        if (dirty) return;
+        for (const record of records) {
+          if (!(record.target instanceof Element) || record.target.closest(CONTAINER)) continue;
+          if (
+            observed.has(record.target) ||
+            Array.from(record.addedNodes).some(containsLayout) ||
+            Array.from(record.removedNodes).some(containsLayout)
+          ) {
+            dirty = true;
+            schedule();
+            return;
+          }
         }
-      }
+      },
     });
-    structure.observe(root, { childList: true, subtree: true });
+    structure.observe(root);
     window.addEventListener('resize', schedule);
     apply();
 
     disposables.add(
       toDisposable(() => {
-        structure.disconnect();
-        layout.disconnect();
+        structure.dispose();
+        layout.dispose();
         resize?.disconnect();
         window.removeEventListener('resize', schedule);
         if (frame) cancelAnimationFrame(frame);

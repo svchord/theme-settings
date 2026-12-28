@@ -1,4 +1,5 @@
 import { menuDuration, motionFrame, onFadeOut, startFrom } from './motion';
+import { watchMutations } from '../dom-mutation';
 import { insertStyle, toDisposable, replaceMethod } from '../lifecycle';
 import type { ThemeFeature } from './types';
 import submenuAnimCss from './submenu-anim.scss?inline';
@@ -83,59 +84,61 @@ export const submenuAnimFeature: ThemeFeature = {
     const exits = new Map<HTMLElement, () => void>();
 
     /* 子菜单显示/隐藏都由父项的 --show 类驱动，且宿主没有可 patch 的收起方法。 */
-    const submenuObserver = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        const item = mutation.target;
-        if (!(item instanceof HTMLElement) || !item.classList.contains('b3-menu__item') || !item.isConnected) continue;
-        const root = item.closest('.b3-menu');
-        if (root?.classList.contains('b3-menu--fullscreen') || root?.classList.contains('b3-menu--sheet')) continue;
-        if (root && root.classList.contains('theme-menu--closing')) continue;
-        const wasShown = (mutation.oldValue ?? '').split(/\s+/).includes('b3-menu__item--show');
-        const isShown = item.classList.contains('b3-menu__item--show');
-        if (wasShown === isShown) continue;
-        const submenu = item.querySelector(':scope > .b3-menu__submenu');
-        if (!(submenu instanceof HTMLElement)) continue;
-        const frame = !isShown || exits.has(submenu) ? motionFrame(submenu) : undefined;
-        exits.get(submenu)?.();
-        submenu.classList.remove(SUBMENU_ENTERING_CLASS);
-        startFrom(submenu);
-        if (isShown) {
-          finishRootEntry(root);
-          placeSubmenuOrigin(item, submenu);
-          if (menuDuration(submenu, 'enter')) {
-            startFrom(submenu, frame);
-            submenu.classList.add(SUBMENU_ENTERING_CLASS);
-          }
-          /* showSubMenu 在类变更之后才写 left/top，下一帧再校正一次才能拿到稳定几何。 */
-          window.requestAnimationFrame(() => {
-            if (context.disposables.disposed || !item.isConnected || !item.classList.contains('b3-menu__item--show'))
-              return;
-            alignSubmenu(item, submenu);
-            placeSubmenuOrigin(item, submenu);
-          });
-        } else {
-          const duration = menuDuration(submenu, 'exit');
-          if (!duration) continue;
-          startFrom(submenu, frame);
-          submenu.classList.add(SUBMENU_CLOSING_CLASS);
-          exits.set(
-            submenu,
-            onFadeOut(submenu, duration, () => {
-              submenu.classList.remove(SUBMENU_CLOSING_CLASS);
-              startFrom(submenu);
-              exits.delete(submenu);
-            })
-          );
-        }
-      }
-    });
-    context.disposables.add(toDisposable(() => submenuObserver.disconnect()));
-    submenuObserver.observe(document.body, {
+    const submenuObserver = watchMutations({
       subtree: true,
       attributes: true,
       attributeFilter: ['class'],
       attributeOldValue: true,
+      onRecords(mutations) {
+        for (const mutation of mutations) {
+          const item = mutation.target;
+          if (!(item instanceof HTMLElement) || !item.classList.contains('b3-menu__item') || !item.isConnected)
+            continue;
+          const root = item.closest('.b3-menu');
+          if (root?.classList.contains('b3-menu--fullscreen') || root?.classList.contains('b3-menu--sheet')) continue;
+          if (root && root.classList.contains('theme-menu--closing')) continue;
+          const wasShown = (mutation.oldValue ?? '').split(/\s+/).includes('b3-menu__item--show');
+          const isShown = item.classList.contains('b3-menu__item--show');
+          if (wasShown === isShown) continue;
+          const submenu = item.querySelector(':scope > .b3-menu__submenu');
+          if (!(submenu instanceof HTMLElement)) continue;
+          const frame = !isShown || exits.has(submenu) ? motionFrame(submenu) : undefined;
+          exits.get(submenu)?.();
+          submenu.classList.remove(SUBMENU_ENTERING_CLASS);
+          startFrom(submenu);
+          if (isShown) {
+            finishRootEntry(root);
+            placeSubmenuOrigin(item, submenu);
+            if (menuDuration(submenu, 'enter')) {
+              startFrom(submenu, frame);
+              submenu.classList.add(SUBMENU_ENTERING_CLASS);
+            }
+            /* showSubMenu 在类变更之后才写 left/top，下一帧再校正一次才能拿到稳定几何。 */
+            window.requestAnimationFrame(() => {
+              if (context.disposables.disposed || !item.isConnected || !item.classList.contains('b3-menu__item--show'))
+                return;
+              alignSubmenu(item, submenu);
+              placeSubmenuOrigin(item, submenu);
+            });
+          } else {
+            const duration = menuDuration(submenu, 'exit');
+            if (!duration) continue;
+            startFrom(submenu, frame);
+            submenu.classList.add(SUBMENU_CLOSING_CLASS);
+            exits.set(
+              submenu,
+              onFadeOut(submenu, duration, () => {
+                submenu.classList.remove(SUBMENU_CLOSING_CLASS);
+                startFrom(submenu);
+                exits.delete(submenu);
+              })
+            );
+          }
+        }
+      },
     });
+    context.disposables.add(submenuObserver);
+    submenuObserver.observe(document.body);
 
     const menu = window.siyuan?.menus?.menu as unknown as Record<string, unknown> | undefined;
     if (menu) {

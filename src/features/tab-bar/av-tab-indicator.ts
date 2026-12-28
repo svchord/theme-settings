@@ -1,6 +1,7 @@
 import { motionTiming, spatialTrack } from '../motion';
 import { insertStyle, toDisposable } from '../../lifecycle';
 import { addDisposableListener } from '../../dom';
+import { watchMutations } from '../../dom-mutation';
 import type { ThemeFeature } from '../types';
 
 /**
@@ -99,26 +100,30 @@ export const avTabIndicatorFeature: ThemeFeature = {
 
       let hidden = bar;
       hidden.setAttribute(HIDE_ATTR, '');
-      const observer = new MutationObserver((records) => {
-        if (hidden.isConnected) return;
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            if (!(node instanceof HTMLElement) || !node.isConnected) continue;
-            const next = node.matches(BAR) ? node : node.querySelector<HTMLElement>(BAR);
-            if (!next) continue;
-            hidden.removeAttribute(HIDE_ATTR);
-            hidden = next;
-            hidden.setAttribute(HIDE_ATTR, '');
-            return;
+      const observer = watchMutations({
+        childList: true,
+        subtree: true,
+        onRecords(records) {
+          if (hidden.isConnected) return;
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof HTMLElement) || !node.isConnected) continue;
+              const next = node.matches(BAR) ? node : node.querySelector<HTMLElement>(BAR);
+              if (!next) continue;
+              hidden.removeAttribute(HIDE_ATTR);
+              hidden = next;
+              hidden.setAttribute(HIDE_ATTR, '');
+              return;
+            }
           }
-        }
+        },
       });
-      observer.observe(owner, { childList: true, subtree: true });
+      observer.observe(owner);
 
       const finish = () => {
         if (running.get(owner)?.el !== el) return;
         running.delete(owner);
-        observer.disconnect();
+        observer.dispose();
         window.clearTimeout(timer);
         anim.onfinish = anim.oncancel = null;
         anim.cancel();

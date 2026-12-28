@@ -15,3 +15,27 @@ export function addDisposableListener<E extends Event = Event>(
   node.addEventListener(type, listener, options);
   return toDisposable(() => node.removeEventListener(type, listener, options));
 }
+
+/** 只恢复仍由插件持有的内联写入（宿主中途改过或加了 priority 就不覆盖），保留接管前的值与 !important。 */
+export function ownedStyles(style: CSSStyleDeclaration) {
+  const properties = new Map<string, { before: string; priority: string; written: string }>();
+  return {
+    write(name: string, value: string) {
+      const current = style.getPropertyValue(name);
+      const priority = style.getPropertyPriority(name);
+      const previous = properties.get(name);
+      if (previous && (current !== previous.written || priority)) return;
+      if (current === value && !priority) return;
+      style.setProperty(name, value);
+      if (previous) previous.written = value;
+      else properties.set(name, { before: current, priority, written: value });
+    },
+    restore() {
+      for (const [name, { before, priority, written }] of properties) {
+        if (style.getPropertyValue(name) === written && !style.getPropertyPriority(name)) {
+          style.setProperty(name, before, priority);
+        }
+      }
+    },
+  };
+}
