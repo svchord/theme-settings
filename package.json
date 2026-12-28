@@ -6,7 +6,7 @@
   "description": "Topbar theme settings panel driven by theme-setting.json, plus cross-theme enhancements",
   "packageManager": "pnpm@11.28.5",
   "engines": {
-    "node": ">=22.18.0"
+    "node": "^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "vite build --watch",
