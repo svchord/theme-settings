@@ -12,6 +12,7 @@ import { scrollCapsuleFeature } from './scroll-capsule';
 import { selectFeature } from './select';
 import { sliderFeature } from './slider';
 import { submenuAnimFeature } from './submenu-anim';
+import { switchFeature } from './switch';
 import { avTabIndicatorFeature } from './tab-bar/av-tab-indicator';
 import { tabAnimFeature } from './tab-bar/tab-anim';
 import { tabBarFeature } from './tab-bar/tab-bar';
@@ -26,6 +27,7 @@ export const paletteExtensions: ReadonlyMap<string, PaletteExtension> = new Map(
 export const featureRegistry: ReadonlyMap<string, ThemeFeature> = new Map([
   [rippleFeature.id, rippleFeature],
   [sliderFeature.id, sliderFeature],
+  [switchFeature.id, switchFeature],
   [selectFeature.id, selectFeature],
   [scrollCapsuleFeature.id, scrollCapsuleFeature],
   [dialogIdFeature.id, dialogIdFeature],
